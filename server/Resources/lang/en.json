@@ -27,7 +27,7 @@
 	"friendlyScavEncounters": {"Name": "Friendly Scav encounters", "Description": "In Allegiance mode only, allow friendly Scav encounters that follow the same rules as opposite-faction encounters."},
 	"healthMultiplier": { "Name": "Squad Health Multiplier", "Description": "Health multiplier for the followers you spawn with. This is applied per each body part." },
 	"pickup": { "Name": "Pickup", "Description": "Enable or disable the ability to recruit same-side bots during a raid." },
-	"tieredPickup": { "Name": "Tiered Pickup", "Description": "Use the player-vs-bot level difference rules when deciding whether a bot accepts a pickup request." },
+	"tieredPickup": { "Name": "Tiered Pickup", "Description": "In Guns for Hire, use the level difference and your PMC karma to decide whether the PMC accepts. Allegiance always keeps this setting off." },
 	"maximumPickup": { "Name": "Maximum Pickup", "Description": "Maximum number of non-squad same-side bots you can pick up during a raid." },
 	"recruitPickup": { "Name": "Recruit Pickup", "Description": "Allow picked-up followers that were successfully extracted with to send friend requests.\nThis uses player-vs-bot level difference rules when deciding." },
 	"teamEscape": { "Name": "Team Escape", "Description": "Allow surviving squadmates to attempt an escape after you die.\nEscaped teammates can return eligible follower loot and recoverable gear that would otherwise be lost." },

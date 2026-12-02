@@ -33,7 +33,7 @@ namespace pitTeam.Modules
                 BossPlayers.IsFollower(bot) || bot.GetPlayer?.HealthController?.IsAlive != true ||
                 human?.HealthController?.IsAlive != true ||
                 !AllegiancePmcFriendship.IsEnabled || AllegiancePmcFriendship.HasRecruitmentGuardDuty(bot) ||
-                (!refusing && bot.Side != EPlayerSide.Savage && BossPlayers.HasDeniedRecruitment(bot.ProfileId)))
+                (!refusing && AllegiancePmcFriendship.HasRecruitmentDenial(bot)))
             {
                 End(bot);
                 return false;

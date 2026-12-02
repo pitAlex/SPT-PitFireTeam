@@ -16,6 +16,18 @@ Run-through counts as extraction. Player death, missing-in-action, abandonment a
 
 Transit grants neither extraction nor quiet recovery and preserves the current deployment's kill/recruitment history and recruit identities until final raid completion.
 
+## Tiered Pickup
+
+With Tiered Pickup on in Guns for Hire, ordinary friendly PMCs use the level and karma acceptance curve. Add the karma bonus to the level curve, then clamp the result to 0–100%. Allegiance keeps Tiered Pickup off and eligible friendly PMCs from either faction accept automatically.
+
+```text
+level difference = player level - bot level
+karma bonus = 0.25 × clamp(PMC karma - 0.20, 0, 0.80)
+acceptance chance = clamp((level difference + 10) / 20 + karma bonus, 0, 1)
+```
+
+A same-level PMC has a 50% chance at 0.20 karma or below, 60% at 0.60 karma, and 70% at 1.00. At full karma, a PMC five levels higher has a 45% chance, and a PMC six levels lower has a 100% chance. The first roll samples current karma and the bot keeps its answer for the raid. Scav and Going Rogue recruitment use their own policies.
+
 ## Ownership and persistence
 
 - [PmcKarmaRuntime](../client/Modules/PmcKarmaRuntime.cs) captures relationships, successful recruitment and living followers before native cleanup.

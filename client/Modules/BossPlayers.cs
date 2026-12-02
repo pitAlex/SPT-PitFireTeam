@@ -68,6 +68,7 @@ namespace pitTeam.Modules
         {
             FollowerEnemyTracking.BeginRaid();
             FollowerSoundAwareness.ClearRaid();
+            FollowerGroupHostility.Reset();
             if (Instance == null)
             {
                 Instance = this;
@@ -84,6 +85,7 @@ namespace pitTeam.Modules
 
         public static void Dispose()
         {
+            FollowerGroupHostility.Reset();
             FollowerHazardAvoidance.Reset();
             AllegiancePmcFriendship.Reset();
             AllegianceScavCargo.Reset();

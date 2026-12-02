@@ -25,6 +25,15 @@ try {
     $damage=@($player.Methods | Where-Object {$_.Name -eq 'ApplyDamageInfo' -and $_.IsPublic -and $_.ReturnType.FullName -eq 'System.Void' -and
         ($_.Parameters.ParameterType.FullName -join '|') -eq 'EFT.Ballistics.DamageInfo|EBodyPart|EBodyPartColliderType|System.Single'})
     if($damage.Count -ne 1 -or ($damage[0].Parameters.Name -join '|') -ne 'damageInfo|bodyPartType|colliderType|absorbed'){throw 'Pre-health trust damage boundary changed'}
+    $memory=$assembly.MainModule.GetType('EFT.BotMemory')
+    $hit=@($memory.Methods | Where-Object {$_.Name -eq 'GetHit' -and ($_.Parameters.ParameterType.FullName -join '|') -eq 'EFT.Ballistics.DamageInfo'})
+    $inner=@($memory.Methods | Where-Object {$_.Name -eq 'GetHitInner' -and ($_.Parameters.ParameterType.FullName -join '|') -eq 'EFT.Ballistics.DamageInfo'})
+    $damageInfo=$assembly.MainModule.GetType('EFT.Ballistics.DamageInfo')
+    if($hit.Count -ne 1 -or $hit[0].Parameters[0].Name -ne 'damageInfo' -or
+       !($memory.Fields | Where-Object {$_.Name -eq '_owner' -and $_.FieldType.FullName -eq 'EFT.BotOwner'}) -or
+       !($damageInfo.Fields | Where-Object {$_.Name -eq 'DidBodyDamage' -and $_.FieldType.FullName -eq 'System.Single'}) -or
+       $inner.Count -ne 1 -or !($inner[0].Body.Instructions | Where-Object {$_.Operand -is [Mono.Cecil.MethodReference] -and $_.Operand.Name -eq 'CheckAndAddEnemy'}) -or
+       !($damage[0].Body.Instructions | Where-Object {$_.OpCode.Name -eq 'stfld' -and $_.Operand.Name -eq 'DidBodyDamage'})){throw 'Native post-health chip damage/retaliation boundary changed'}
     if(!($group.Methods | Where-Object {$_.Name -eq 'AddAlly' -and $_.IsPublic -and
         ($_.Parameters.ParameterType.FullName -join '|') -eq 'EFT.Player'}) -or
        !($owner.Properties | Where-Object {$_.Name -eq 'BotsGroup' -and $_.PropertyType.FullName -eq 'BotsGroup'})) {throw 'Independent Scav group/allied player boundary changed'}
@@ -57,6 +66,10 @@ try {
     if($start -lt 0 -or $end -le $start){throw 'Group patch extraction boundary changed'}
     $prefix=$source.Substring(0,$source.IndexOf('    internal class BotGroupUsecEnemyPatch'))
     Set-Content (Join-Path $temporary 'GroupPatch.cs') ($prefix+$source.Substring($start,$end-$start)+'}')
+    $memoryPatch=Get-Content -Raw (Join-Path $RepositoryRoot 'client/Patches/BotMemoryPatch.cs')
+    $end=$memoryPatch.IndexOf('    internal sealed class FollowerGoalEnemyClearRetentionPatch')
+    if($end -lt 0){throw 'Memory damage patch extraction boundary changed'}
+    Set-Content (Join-Path $temporary 'MemoryPatch.cs') ($memoryPatch.Substring(0,$end).Replace('using pitTeam.BigBrain;','')+'}')
     $enemy=Get-Content -Raw (Join-Path $RepositoryRoot 'client/Utils/Enemy.cs')
     $start=$enemy.IndexOf('        public static bool RequiresAcquisitionAwarenessGate(')
     $end=$enemy.IndexOf('        public static void RepairPersonalMemory(', $start)
@@ -99,7 +112,8 @@ try {
         Where-Object Name -ne '0Harmony.dll' | Copy-Item -Destination $temporary
     $arguments=@($compiler,'/nologo','/target:exe','/langversion:latest','/nullable:annotations','/nostdlib+',"/out:$exe","/reference:$harmony")
     foreach($reference in @('mscorlib.dll','System.dll','System.Core.dll')){$arguments+='/reference:'+(Join-Path $framework $reference)}
-    $arguments+=@((Join-Path $temporary 'GroupPatch.cs'),(Join-Path $temporary 'Fixture.cs'),(Join-Path $RepositoryRoot 'client/Modules/FollowerGroupHostility.cs'),(Join-Path $RepositoryRoot 'client/Modules/AllegiancePmcFriendship.cs'),(Join-Path $RepositoryRoot 'client/Modules/AllegianceScavRelations.cs'),(Join-Path $RepositoryRoot 'client/Modules/ScavFenceKarma.cs'),(Join-Path $RepositoryRoot 'client/Patches/AllegianceScavTrustDamagePatch.cs'),(Join-Path $RepositoryRoot 'client/Modules/BotOwnerUpdateHub.cs'),(Join-Path $RepositoryRoot 'shared/FriendlyEncounterPenaltyPolicy.cs'))
+    $arguments+=@((Join-Path $temporary 'GroupPatch.cs'),(Join-Path $temporary 'MemoryPatch.cs'),(Join-Path $temporary 'Fixture.cs'),(Join-Path $RepositoryRoot 'client/Modules/FollowerGroupHostility.cs'),(Join-Path $RepositoryRoot 'client/Modules/AllegiancePmcFriendship.cs'),(Join-Path $RepositoryRoot 'client/Modules/AllegianceScavRelations.cs'),(Join-Path $RepositoryRoot 'client/Modules/ScavFenceKarma.cs'),(Join-Path $RepositoryRoot 'client/Patches/AllegianceScavTrustDamagePatch.cs'),(Join-Path $RepositoryRoot 'client/Modules/BotOwnerUpdateHub.cs'),(Join-Path $RepositoryRoot 'shared/FriendlyEncounterPenaltyPolicy.cs'))
+    $arguments+=(Join-Path $RepositoryRoot 'shared/PmcKarmaPolicy.cs')
     $population=Get-Content -Raw (Join-Path $RepositoryRoot 'client/Modules/FriendlyEncounterPopulation.cs')
     $population=[regex]::Replace($population,'\bFriendlyEncounterPopulation\b','FriendlyEncounterPopulationCounter')
     Set-Content -LiteralPath (Join-Path $temporary 'Population.cs') -Value $population

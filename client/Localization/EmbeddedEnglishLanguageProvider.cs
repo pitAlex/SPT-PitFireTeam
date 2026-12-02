@@ -86,7 +86,7 @@ namespace pitTeam.Localization
                     "Enable or disable the ability to recruit same-side bots during a raid."),
                 tieredPickup = Entry(
                     "Tiered Pickup",
-                    "Use the player-vs-bot level difference rules when deciding whether a bot accepts a pickup request."),
+                    "In Guns for Hire, use the level difference and your PMC karma to decide whether the PMC accepts. Allegiance always keeps this setting off."),
                 maximumPickup = Entry(
                     "Maximum Pickup",
                     "Maximum number of non-squad same-side bots you can pick up during a raid."),

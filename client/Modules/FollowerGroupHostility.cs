@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using EFT;
 using pitTeam.Components;
 using pitTeam.Patches;
@@ -9,8 +10,12 @@ namespace pitTeam.Modules
     // Relationship policy only. Never assigns goals, sight, positions, or firing permission.
     internal static class FollowerGroupHostility
     {
+        private const float ChipDamageTolerance = 10f;
+        private static readonly Dictionary<(string BossId, string AttackerId), float> ChipDamage = new();
         [ThreadStatic] private static bool sharing;
         internal static bool IsSharing => sharing;
+
+        internal static void Reset() => ChipDamage.Clear();
 
         internal static bool IsExplicitHostility(EBotEnemyCause cause) =>
             !Enemy.RequiresAcquisitionAwarenessGate(cause) ||
@@ -45,6 +50,18 @@ namespace pitTeam.Modules
             if (group is BotsGroupPlayer playerGroup)
                 return ShouldBlockCandidate(playerGroup.Boss, person);
 
+            // Native GetHitInner can be delayed and use the same cause as a sight scan.
+            // Independent recruited Scav groups need this guard as well as the main group.
+            if (cause == EBotEnemyCause.checkAddTODO && ChipDamage.Count > 0 &&
+                AllegianceScavRelations.IsCompanionGroup(group))
+                for (int i = 0; i < group.MembersCount; i++)
+                {
+                    var victim = group.Member(i);
+                    var owner = victim == null ? null : BossPlayers.GetFollowerByProfileId(victim.ProfileId)?.GetBoss();
+                    if (owner?.realPlayer != null && HasToleratedGroupDamage(owner.realPlayer.ProfileId, person) &&
+                        TryGetNeutralDamagePair(victim, person, out _)) return true;
+                }
+
             // Native setup/sight scans must classify a follower using the human leader.
             // Direct aggression and explicit Contact are handled separately above.
             var boss = FindBoss(person);
@@ -75,6 +92,78 @@ namespace pitTeam.Modules
             if (boss?.realPlayer == null || attacker?.IsAI != true || FindBoss(attacker) != null ||
                 IsProtected(attacker.Profile.Info.Settings.Role)) return;
             ShareHostility(attacker.AIData?.BotOwner?.BotsGroup, boss, EBotEnemyCause.followGetHit);
+        }
+
+        // Only the incoming, native post-health hit callback consumes this allowance.
+        // Damage, medical reactions, explicit aggression and pre-existing enemies are untouched.
+        internal static bool TryTolerateChipDamage(BotOwner victim, IPlayer attacker, float bodyDamage)
+        {
+            if (bodyDamage < 0f || float.IsNaN(bodyDamage) || float.IsInfinity(bodyDamage) ||
+                !TryGetNeutralDamagePair(victim, attacker, out var boss)) return false;
+
+            var key = (boss.realPlayer.ProfileId, attacker.ProfileId);
+            ChipDamage.TryGetValue(key, out float total);
+            total += bodyDamage;
+            ChipDamage[key] = total;
+            return total <= ChipDamageTolerance;
+        }
+
+        private static bool HasToleratedGroupDamage(string bossId, IPlayer candidate)
+        {
+            var group = candidate?.AIData?.BotOwner?.BotsGroup;
+            if (group == null) return false;
+            bool tolerated = false;
+            // Native group revenge may try to add other members of the shooter's group.
+            for (int i = 0; i < group.MembersCount; i++)
+            {
+                var member = group.Member(i);
+                if (member == null || !ChipDamage.TryGetValue((bossId, member.ProfileId), out float total)) continue;
+                if (total > ChipDamageTolerance) return false;
+                tolerated = true;
+            }
+            return tolerated;
+        }
+
+        private static bool TryGetNeutralDamagePair(BotOwner victim, IPlayer attacker, out pitAIBossPlayer boss)
+        {
+            boss = null;
+            if (victim?.GetPlayer?.HealthController?.IsAlive != true || victim.IsDead ||
+                attacker?.IsAI != true || attacker.HealthController?.IsAlive != true ||
+                string.IsNullOrEmpty(attacker.ProfileId) || FindBoss(attacker) != null) return false;
+
+            var follower = BossPlayers.GetFollowerByProfileId(victim.ProfileId);
+            boss = follower?.GetBoss();
+            var attackerBot = attacker.AIData?.BotOwner;
+            var outside = attackerBot?.BotsGroup;
+            if (follower?.GetBot() != victim || boss?.realPlayer == null || boss.bossGroup == null ||
+                victim.BotsGroup == null || attackerBot == null || attackerBot.IsDead || outside == null ||
+                outside == boss.bossGroup || outside == victim.BotsGroup || !outside.Contains(attackerBot) ||
+                IsProtected(outside.InitialBotType) || IsHostileToPlayer(outside, boss) ||
+                HasEnemy(attackerBot, victim.GetPlayer) || HasEnemy(victim, attacker)) return false;
+
+            // Any existing group relationship or personal enemy record wins over tolerance.
+            for (int i = 0; i < outside.MembersCount; i++)
+            {
+                var member = outside.Member(i);
+                if (member?.GetPlayer?.HealthController?.IsAlive != true || member.IsDead) continue;
+                if (HasEnemy(member, boss.realPlayer) || boss.bossGroup.IsEnemy(member.GetPlayer) ||
+                    HasEnemy(victim, member.GetPlayer) || HasEnemy(member, victim.GetPlayer)) return false;
+                if (boss.Followers == null) continue;
+                foreach (var squadmate in boss.Followers)
+                    if (squadmate?.GetPlayer?.HealthController?.IsAlive == true && !squadmate.IsDead &&
+                        (HasEnemy(member, squadmate.GetPlayer) || HasEnemy(squadmate, member.GetPlayer))) return false;
+            }
+            return true;
+        }
+
+        private static bool HasEnemy(BotOwner owner, IPlayer person)
+        {
+            if (owner.BotsGroup?.IsEnemy(person) == true || owner.Memory?.GoalEnemy?.ProfileId == person.ProfileId) return true;
+            var infos = owner.EnemiesController?.EnemyInfos;
+            if (infos != null)
+                foreach (var enemy in infos.Values)
+                    if (enemy?.ProfileId == person.ProfileId) return true;
+            return false;
         }
 
         internal static void OnDamage(BotOwner victim, IPlayer attacker)

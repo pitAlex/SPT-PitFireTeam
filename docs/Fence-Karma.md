@@ -14,7 +14,7 @@ These rules do not change PMC `karmaValue` or the independent 24-hour encounter 
 
 ## Player-Scav recruitment capacity
 
-With Tiered Pickup enabled, a player-Scav can recruit one active Scav per full point of Fence reputation, capped at six: `floor(clamp(standing, 0, 6))`. Reputation below 1 gives no slots; 1.99 gives one and 6 or higher gives six. Missing/non-finite standing gives no slots. In Allegiance this replaces the PMC player's two-recruit cap. In Guns for Hire, configured Maximum Pickup can further reduce the allowance; disabling Tiered Pickup retains its configured-cap behavior. Pickup must be enabled, same-side admission and combat safety still apply, and the friendly Scav encounter checkbox does not affect player-Scav hiring.
+In Allegiance, a player-Scav can recruit one active Scav per full point of Fence reputation. The allowance is capped at six: `floor(clamp(standing, 0, 6))`. Reputation below 1 gives no slots, 1.99 gives one, and 6 or higher gives six. Missing or non-finite standing gives no slots. In Guns for Hire, configured Maximum Pickup sets capacity, and Tiered Pickup adds the Fence-based cap when enabled. Pickup must be enabled, and same-side admission and combat safety still apply. The friendly Scav encounter checkbox applies to human PMC encounters.
 
 The request, contextual capacity check, deferred conversion and first-group delayed completion share this calculation. Each conversion rechecks current standing and active recruits; saved squadmates, dead and inactive recruits do not consume slots. A later standing loss blocks additional recruitment without dismissing existing followers.
 
