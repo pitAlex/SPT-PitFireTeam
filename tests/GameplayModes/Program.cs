@@ -205,9 +205,9 @@ internal static class Program
         Check(!GameplayModeRuntime.GetEffectiveValue(pitFireTeam.badGuy) && !GameplayModeRuntime.GetEffectiveValue(pitFireTeam.pitFireTeamFLAG), "Allegiance friendliness locks");
         Check(GameplayModeRuntime.GetEffectiveValue(pitFireTeam.enemyTracking) == EnemyTrackingMode.Realistic, "realistic tracking");
         Check(GameplayModeRuntime.GetEffectiveValue(pitFireTeam.pickupEnabled) && GameplayModeRuntime.GetEffectiveValue(pitFireTeam.recruitPickup), "pickup locks");
-        Check(GameplayModeRuntime.IsSettingUnavailableInCurrentMode(pitFireTeam.tieredPickup) && !GameplayModeRuntime.GetEffectiveValue(pitFireTeam.tieredPickup),
-            "Allegiance disables the Tiered Pickup control and locks it off");
-        pitFireTeam.tieredPickup.Value = true;
+        Check(GameplayModeRuntime.IsSettingUnavailableInCurrentMode(pitFireTeam.tieredPickup) &&
+            GameplayModeRuntime.GetEffectiveValue(pitFireTeam.tieredPickup) && !pitFireTeam.tieredPickup.Value,
+            "Allegiance locks Tiered Pickup on and preserves the saved Guns for Hire preference");
         Check(GameplayModeRuntime.GetEffectiveValue(pitFireTeam.teamEscape) && !GameplayModeRuntime.GetEffectiveValue(pitFireTeam.teamEscapeUseAnyExtract),
             "Allegiance enables Team Escape and restricts it to player extraction points");
         Check(GameplayModeRuntime.IsLocked(pitFireTeam.teamEscape) && GameplayModeRuntime.IsLocked(pitFireTeam.teamEscapeUseAnyExtract),
@@ -240,7 +240,7 @@ internal static class Program
         Check(pitFireTeam.maximumPickup.Value == 9, "edited cfg really reloads into the saved preference");
         Check(GameplayModeRuntime.GetEffectiveValue(pitFireTeam.maximumPickup) == 2, "cfg reload cannot increase Allegiance recruitment capacity");
         Check(GameplayModeRuntime.GetEffectiveValue(pitFireTeam.enemyTracking) == EnemyTrackingMode.Realistic &&
-            GameplayModeRuntime.GetEffectiveValue(pitFireTeam.pickupEnabled) && !GameplayModeRuntime.GetEffectiveValue(pitFireTeam.tieredPickup) &&
+            GameplayModeRuntime.GetEffectiveValue(pitFireTeam.pickupEnabled) && GameplayModeRuntime.GetEffectiveValue(pitFireTeam.tieredPickup) &&
             GameplayModeRuntime.GetEffectiveValue(pitFireTeam.recruitPickup), "cfg reload cannot change tracking or recruitment rules");
         Check(!GameplayModeRuntime.GetEffectiveValue(pitFireTeam.badGuy) && !GameplayModeRuntime.GetEffectiveValue(pitFireTeam.pitFireTeamFLAG),
             "cfg reload cannot change friendliness rules");

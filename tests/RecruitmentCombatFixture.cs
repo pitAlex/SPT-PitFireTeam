@@ -202,7 +202,7 @@ namespace pitTeam.Modules
         public static T GetEffectiveValue<T>(Setting<T> entry) {
             if (IsAllegiance && ReferenceEquals(entry,pitFireTeam.maximumPickup)) return (T)(object)2;
             if (IsAllegiance && ReferenceEquals(entry,pitFireTeam.pickupEnabled)) return (T)(object)true;
-            if (IsAllegiance && ReferenceEquals(entry,pitFireTeam.tieredPickup)) return (T)(object)false;
+            if (IsAllegiance && ReferenceEquals(entry,pitFireTeam.tieredPickup)) return (T)(object)true;
             return entry.Value;
         }
     }
@@ -353,7 +353,7 @@ public static class RecruitmentCombatChecks
         Check(!FollowRequestPatch.HasPickupCapacity(BossPlayers.Boss.Value),"Non-tiered player-Scav hiring still respects configured Maximum Pickup");
         Fresh();GameplayModeRuntime.IsAllegiance=true;pitFireTeam.tieredPickup.Value=false;
         var scavPlayer=BossPlayers.Boss.Value;scavPlayer.Side=EPlayerSide.Savage;scavPlayer.Profile.FenceInfo.Standing=0;
-        Check(!FollowRequestPatch.HasPickupCapacity(scavPlayer),"Allegiance player-Scavs still use Fence capacity with Tiered Pickup off");
+        Check(!FollowRequestPatch.HasPickupCapacity(scavPlayer),"Allegiance player-Scavs use Fence capacity even with the saved Tiered Pickup preference off");
         foreach(bool allegiance in new[]{false,true}) {
             var candidate=Fresh();GameplayModeRuntime.IsAllegiance=allegiance;candidate.Side=EPlayerSide.Savage;
             var human=BossPlayers.Boss.Value;human.Side=EPlayerSide.Savage;human.Profile.FenceInfo.Standing=6;
@@ -407,7 +407,7 @@ public static class RecruitmentCombatChecks
         Check(guard.BotTalk.Last==EPhraseTrigger.Negative && BotOwnerManualUpdatePatch.BotOwnerUpdate.Count==0 && BossPlayers.Denied.Count==0,"Guard duty says Negative before any recruitment/level decision");
         FenceCapacityChecks();
         CompanionCapacityChecks();
-        var previouslyRefused=Fresh();GameplayModeRuntime.IsAllegiance=true;pitFireTeam.tieredPickup.Value=false;
+        var previouslyRefused=Fresh();pitFireTeam.tieredPickup.Value=false;
         BossPlayers.Denied.Add(previouslyRefused.ProfileId);
         Ask(previouslyRefused);Deferred(previouslyRefused);pitTeam.Utils.Utils.Pending();
         Check(BossPlayers.Added==1,"Tiered Pickup off bypasses a saved level refusal through final conversion");
@@ -463,8 +463,9 @@ public static class RecruitmentCombatChecks
         Check(BossPlayers.Added==1 && cross.Side==EPlayerSide.Bear,"Selected BEAR passes USEC request and both deferred conversion gates");
         cross=Fresh();GameplayModeRuntime.IsAllegiance=true;cross.Side=EPlayerSide.Bear;cross.Profile.Info.Level=1;AllegiancePmcFriendship.Allowed=false;Ask(cross);
         Check(BotOwnerManualUpdatePatch.BotOwnerUpdate.Count==0,"Unselected opposite faction cannot queue conversion");
-        cross=Fresh();GameplayModeRuntime.IsAllegiance=true;cross.Side=EPlayerSide.Bear;cross.Profile.Info.Level=40;Ask(cross);Deferred(cross);pitTeam.Utils.Utils.Pending();
-        Check(!BossPlayers.HasDeniedRecruitment(cross.ProfileId) && BossPlayers.Added==1,"Allegiance recruits an eligible higher-level opposite-faction PMC with Tiered Pickup locked off");
+        cross=Fresh();GameplayModeRuntime.IsAllegiance=true;cross.Side=EPlayerSide.Bear;cross.Profile.Info.Level=40;Ask(cross);
+        Check(BossPlayers.HasDeniedRecruitment(cross.ProfileId) && BotOwnerManualUpdatePatch.BotOwnerUpdate.Count==0,
+            "Allegiance evaluates an eligible higher-level opposite-faction PMC with Tiered Pickup locked on");
         cross=Fresh();GameplayModeRuntime.IsAllegiance=true;cross.Side=EPlayerSide.Bear;cross.Profile.Info.Level=1;SAIN.Plugin.SAINEnableClass.Bot.ActiveEnemy=true;Ask(cross);
         Check(cross.BotTalk.Last==EPhraseTrigger.DontKnow && BossPlayers.Denied.Count==0,"Opposite-faction SAIN combat refusal stays temporary");
         cross=Fresh();GameplayModeRuntime.IsAllegiance=true;cross.Side=EPlayerSide.Bear;cross.Profile.Info.Level=1;Ask(cross);Deferred(cross);AllegiancePmcFriendship.Allowed=false;pitTeam.Utils.Utils.Pending();

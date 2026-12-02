@@ -29,9 +29,16 @@ These are source, binary and controlled-callback checks. Live raid behavior, inc
 - Ask eligible friendly PMCs to cooperate with Tiered Pickup on and off. Check saved refusals, untiered acceptance, and player-initiated versus proactive invitations. Controlled checks cover the probability values.
 - In a raid, observe a neutral bot deal minor accidental damage and then cross the 10 HP allowance. Confirm the squad stays neutral through the allowance and responds when it is exceeded. Check an already hostile attacker separately.
 
-## 2026-12-02 — Allegiance Tiered Pickup lock
+## 2026-12-02 — Earlier locked-off build
 
 - The Debug client built with zero warnings or errors. The installed DLL hash matched the build, and the Tiered Pickup descriptions were updated in all three bundled locales.
 - The gameplay-mode fixture passed 218 checks, including the disabled Allegiance control, forcing the effective value off after a config reload, restoring the Guns for Hire preference, and reading a snapshot that omits Tiered Pickup.
 - The hostility and recruitment fixtures passed. They cover automatic acceptance in Allegiance for eligible PMCs from either faction, Guns for Hire karma-based rolls, and Fence-based Scav capacity in Allegiance.
 - The 2026-11-30 Release test ZIP contains the earlier editable setting. The deployed Debug client contains the lock. Live verification is pending.
+
+## 2026-12-02 — Restored the Allegiance Tiered Pickup lock to On
+
+- The gameplay-mode fixture passed 218 checks. Allegiance disables the control and forces Tiered Pickup on while preserving the player's Guns for Hire preference.
+- The hostility fixture passed 6,108 checks. The production acceptance path was exercised just below and above the 50% and 70% thresholds at 0.20 and 1.00 karma for both BEAR and USEC in Allegiance.
+- Recruitment and interaction checks passed (1,029), including combat and capacity gates, saved refusals, and Fence-based Scav capacity in Allegiance. The PMC karma client fixture passed 87 checks.
+- In game, switch between Allegiance and Guns for Hire to verify the locked On state and restored preference. Check Cooperate and proactive offers from eligible friendlies of both factions.

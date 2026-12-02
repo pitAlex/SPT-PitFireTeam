@@ -16,7 +16,7 @@ Allegiance disables these controls, with the tooltip `this option is not availab
 | Friendly PMC Side | Off |
 | Enemy Tracking | Realistic |
 | Pickup | On |
-| Tiered Pickup | Off |
+| Tiered Pickup | On |
 | Maximum Pickup | 2 for PMC players; player-Scavs use Fence capacity |
 | Recruit Pickup | On |
 | Team Escape | On |
@@ -24,7 +24,7 @@ Allegiance disables these controls, with the tooltip `this option is not availab
 
 The pickup limit counts living, active field recruits only. Roster-deployed members, including Rogues and Goons, and temporary boss quest companions do not consume those slots. Thus all three Goons can accompany the player while two field-recruit slots remain available. A field-recruited Rogue consumes a slot normally. Contextual invitations, acceptance admission and deferred conversion share this count.
 
-**My Squad → Settings → Raid Settings → Tiered Pickup** is locked off in Allegiance. Eligible friendly PMCs from either faction accept without a level or karma roll. Returning to Guns for Hire restores its Tiered Pickup preference.
+**My Squad → Settings → Raid Settings → Tiered Pickup** is locked on in Allegiance. Eligible friendly PMCs from either faction use the same [level and PMC karma curve](PMC-Karma.md#tiered-pickup). Returning to Guns for Hire restores its Tiered Pickup preference.
 
 Heal Followers remains available as a manual emergency shortcut in Allegiance. Its key can be configured normally; ordinary follower healing behavior is unchanged.
 
@@ -88,7 +88,7 @@ Qualification for independent Scav groups: the production hostility and optional
 
 **Cooperate** remains a regular phrase in Help, assignable by right-click. Playback and the Hello gesture work without a bot in front of the player. Recruitment is checked by the receiver: an eligible candidate must be within 5 m, in the interaction view cone and visible through the shared sight gate. The contextual quick prompt retains its 2.5 m interaction range. **Follow Me** does not request recruitment. See [Commands](Commands.md#follow-me--cooperation) for the complete request and reply contract.
 
-Eligible friendly PMCs accept automatically in Allegiance after passing friendship, combat and active pickup capacity checks. The Going Rogue addon retains its alliance requirements. The contextual Cooperate prompt appears for all friendly or neutral non-follower Scavs within native interaction range, independently of recruitment eligibility. Showing the prompt does not make a neutral group member or excluded role recruitable. Allegiance permits at most two active field pickups independently of the live friendly-encounter population limit.
+Eligible friendly PMCs get a single acceptance roll per raid after passing friendship, combat and active pickup capacity checks. The Going Rogue addon retains its alliance requirements. The contextual Cooperate prompt appears for all friendly or neutral non-follower Scavs within native interaction range, independently of recruitment eligibility. Showing the prompt does not make a neutral group member or excluded role recruitable. Allegiance permits at most two active field pickups independently of the live friendly-encounter population limit.
 
 Selected candidates become neutral to the player and squad without changing shared bot settings, visibility or shot permission. After each follower finishes group reassignment and registration, Allegiance refreshes neutrality in both directions between that follower and every living, still-friendly selected candidate. This covers BEAR, USEC and selected Scavs equally, including the first recruit forming a squad. The existing profile-alias cleanup removes stale BotOwner/Player enemy keys, clears only those friendly-pair memories and publishes native enemy-removal notifications for external SAIN caches. It never rerolls selection, restores revoked friendship or removes unrelated enemies. Ambient enemy scans cannot undo this relationship, but real aggression or explicit Contact permanently revokes it for the raid. Recruitment requires a selected, unrevoked candidate at request and deferred conversion time; existing temporary combat refusals, raid-sticky PMC level and Scav chance refusals and the two-active-pickup limit still apply. Selection and recruitment-refresh diagnostics use the `[Allegiance]` log prefix.
 
@@ -116,7 +116,7 @@ Selected friends also have one additional combat-help sequence per raid, indepen
 
 ## Bot invitations and saved acceptance
 
-Eligible friendly PMCs can offer to join without a roll in Allegiance. In Guns for Hire, Tiered Pickup uses the [level and PMC karma curve](PMC-Karma.md#tiered-pickup). Scavs use the slider-based curve above. For candidates with a probabilistic answer, chances of at least 60% can roll on close-layer entry. Candidates below 60% roll only when the player asks. The answer and sampled probability persist for the raid and are reused by player requests.
+With Tiered Pickup on, eligible friendly PMCs use the [level and PMC karma curve](PMC-Karma.md#tiered-pickup). Scavs use the slider-based curve above. Candidates with at least a 60% chance can roll on close-layer entry. Candidates below 60% roll only when the player asks. The answer and sampled probability persist for the raid and are reused by player requests.
 
 A saved YES permits one invitation per wait while the player remains visible within 17 m, pickup is enabled and squad capacity remains available. PMCs use `Cooperation`; Scavs use `FollowMe`. Direct native audio avoids Cooperation's implicit extra Hello and avoids broadcasting an AI recruitment command. Busy/missing playback defers the invitation without arming a response. At most one bot owns a pending invitation across the raid at a time; timeout, interruption, death, recruitment, revocation and reset release ownership.
 

@@ -233,8 +233,7 @@ namespace pitTeam.Patches
         private static int GetHardPickupLimit(IPlayer player)
         {
             int configured = Math.Min(10, Math.Max(0, GameplayModeRuntime.GetEffectiveValue(pitFireTeam.maximumPickup)));
-            if (player?.Side != EPlayerSide.Savage ||
-                (!GameplayModeRuntime.IsAllegiance && !GameplayModeRuntime.GetEffectiveValue(pitFireTeam.tieredPickup))) return configured;
+            if (player?.Side != EPlayerSide.Savage || !GameplayModeRuntime.GetEffectiveValue(pitFireTeam.tieredPickup)) return configured;
             double standing = player.Profile?.FenceInfo?.Standing ?? 0d;
             int fenceLimit = double.IsNaN(standing) || double.IsInfinity(standing)
                 ? 0 : (int)Math.Floor(Math.Max(0d, Math.Min(6d, standing)));
