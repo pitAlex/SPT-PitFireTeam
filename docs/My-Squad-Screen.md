@@ -591,6 +591,8 @@ For teammate profiles the patch:
 - moves the faction badge down to fit the custom rows
 - clones the stock hideout button for `EDIT NAME`, beside a native-style voice dropdown
 
+When Interface11Backport is installed, its clothing-cell patch is skipped for panels inside the active managed teammate profile. Both the actual outfit row and the templates for tactics, equipment and voice keep their native dropdowns. The player's Character tab can still use the backport's clothing cells.
+
 ### Persisted profile actions
 
 Verified persisted actions today:

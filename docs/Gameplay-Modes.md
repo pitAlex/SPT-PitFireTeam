@@ -9,7 +9,7 @@ pitFireTeam has two built-in gameplay modes. Each player profile chooses one on 
 | Settings | Saved preferences and ordinary restrictions | Fixed values for the settings listed in its guide |
 | Loadout Management | Editable outside raids; Immersive default | Editable outside raids; Immersive default |
 | PMC recruitment | Existing same-side rules; encounter rolls only for same-faction solos | Selected solo friendlies from either faction |
-| Player-Scav recruitment with Tiered Pickup | One slot per full Fence point up to six, also capped by configured Maximum Pickup | One slot per full Fence point up to six; PMC players retain their two-recruit cap |
+| Player-Scav recruitment capacity | Configured Maximum Pickup. With Tiered Pickup on, also capped at one slot per full Fence point up to six | One slot per full Fence point up to six |
 | Scav encounters | No randomized Scav encounters | Default-on Friendly Scav encounters checkbox enables solo regular Scav friendship; extract together at any exit for cargo returns through Fence |
 | Friendly Encounter Chance | 5–80%, default 30%; same-side PMCs only, no effect while Friendly PMC Side or Bad Guy is on | Same-side percentage; opposite-side curve converges at 10%; Scav base multiplied by Fence standing |
 | Friendly Encounters penalties | No new penalties or effect | Independent 24-hour recruited-friendly kill penalties |
@@ -39,7 +39,7 @@ Switching clears the outgoing squad selection, refreshes roster/social data and 
 
 ## Saved settings and restoration
 
-The selected mode persists in the hidden `00 GameplayMode` config entry. Before entering Allegiance, [GameplayModeRuntime](../client/Modules/GameplayModeRuntime.cs) atomically snapshots only the nine settings in [Allegiance's fixed-value policy](Allegiance.md#settings-policy) to `<config path>.guns-for-hire.json`. Returning to Guns for Hire restores those preferences, including after restarting the game. Every setting outside that policy is shared: changing it in either mode keeps the latest saved value in the other mode. Shared settings and the mode itself are never captured or restored; shared entries in older, broader snapshots are ignored during validation and restoration.
+The selected mode persists in the hidden `00 GameplayMode` config entry. Before entering Allegiance, [GameplayModeRuntime](../client/Modules/GameplayModeRuntime.cs) atomically snapshots only the settings in [Allegiance's fixed-value policy](Allegiance.md#settings-policy), including Tiered Pickup, to `<config path>.guns-for-hire.json`. Returning to Guns for Hire restores those preferences, including after restarting the game. A snapshot without a Tiered Pickup entry leaves the saved preference in place. Every setting outside the fixed-value policy is shared. Changing it in either mode keeps the latest saved value in the other mode. Shared entries in older, broader snapshots are ignored during validation and restoration.
 
 Allegiance leaves saved config preferences intact. Gameplay consumers, the Settings UI and server synchronization resolve its fixed values through `GameplayModeRuntime.GetEffectiveValue`. Editing or reloading the BepInEx cfg cannot override those values while Allegiance is active. The fixed-value table belongs to [Allegiance](Allegiance.md#settings-policy).
 

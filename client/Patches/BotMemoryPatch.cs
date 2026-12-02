@@ -41,7 +41,13 @@ namespace pitTeam.Patches
                 // Native AI retaliation may use checkAddTODO, the same cause as a sight
                 // scan. Establish real damage intent before applying ambient neutrality.
                 if (damageInfo.Damage > 0f)
+                {
+                    // Keep native hit/health processing, but do not publish hostility or
+                    // promote the tolerated neutral shooter through FollowerAwareness.
+                    if (FollowerGroupHostility.TryTolerateChipDamage(botOwner_0, damageInfo.Player.iPlayer, damageInfo.DidBodyDamage))
+                        return;
                     FollowerGroupHostility.OnDamage(botOwner_0, damageInfo.Player.iPlayer);
+                }
 
                 bool isfollower = BossPlayers.IsFollower(botOwner_0);
                 if (!isfollower) return;

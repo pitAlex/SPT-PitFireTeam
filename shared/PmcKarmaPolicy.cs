@@ -12,6 +12,14 @@ namespace pitTeam.Shared
         public static double Apply(double karma, double delta) =>
             Math.Round(Math.Max(0d, Math.Min(1d, karma + delta)), 6);
 
+        public static float TieredRecruitmentChance(int playerLevel, int botLevel, float karma)
+        {
+            float karmaBonus = float.IsNaN(karma) || float.IsInfinity(karma)
+                ? 0f
+                : Math.Max(0f, Math.Min(1f, karma) - 0.20f) * 0.25f;
+            return Math.Max(0f, Math.Min(1f, (playerLevel - botLevel + 10) / 20f + karmaBonus));
+        }
+
         public static double RaidGain(int escapedRecruits, bool allegiance, bool hadFriendlies,
             bool killedFriendly, bool recruitedAny) => escapedRecruits > 0
                 ? escapedRecruits * RecruitExtractionGain

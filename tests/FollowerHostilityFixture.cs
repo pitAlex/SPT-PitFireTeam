@@ -27,7 +27,7 @@ namespace SPT.Reflection.Patching {
     public class PatchPostfix : Attribute { }
 }
 namespace EFT {
-    public enum EPhraseTrigger {Roger,Negative,Cooperation,FollowMe}
+    public enum EPhraseTrigger {Roger,Negative,Cooperation,FollowMe,FriendlyFire}
     public enum EInteraction {OkGesture,NoGesture}
     public enum BodyPartType {body}
     public class BodyPart {public UnityEngine.Vector3 Position;}
@@ -48,7 +48,7 @@ namespace EFT {
     }
     public class Settings { public WildSpawnType Role; }
     public class ProfileInfo { public int Level=20; public EPlayerSide Side; public string GroupId,TeamId; public Settings Settings = new Settings(); }
-    public class Profile { public ProfileInfo Info = new ProfileInfo(); public bool KnightFriend; public FenceData FenceInfo = new FenceData(); }
+    public class Profile { public ProfileInfo Info = new ProfileInfo(); public bool KnightFriend; public FenceData FenceInfo = new FenceData(); public float KarmaValue=0.20f; }
     public class FenceData { public double Standing=0.2; public int Changes;
         public void AddStanding(double delta,EFT.Counters.EFenceStandingSource source,bool discount) {
             if(discount || source!=EFT.Counters.EFenceStandingSource.ScavKill)throw new Exception("Expected exact Fence kill penalty");
@@ -71,6 +71,7 @@ namespace EFT {
             // Native order: health (including death) precedes BotMemory.GetHit,
             // which in turn precedes the global BotsController.OnBeingHit event.
             if (!HealthController.IsAlive) return;
+            damageInfo.DidBodyDamage = Math.Min(HealthController.Remaining, damageInfo.Damage);
             HealthController.Remaining -= damageInfo.Damage;
             if (HealthController.Remaining <= 0f) {
                 HealthController.IsAlive=false; BeforeDeath?.Invoke();
@@ -78,23 +79,36 @@ namespace EFT {
                 HealthController.RaiseDeath();
             }
             if (AIData.BotOwner != null && damageInfo.Damage > 0f && damageInfo.Player != null)
-                FollowerGroupHostility.OnDamage(AIData.BotOwner,damageInfo.Player.iPlayer);
+                AIData.BotOwner.Memory.GetHit(damageInfo);
         }
     }
     public class BotOwner : Player {
         public WeaponManager WeaponManager = new WeaponManager();
         public EBotState BotState=EBotState.Active;
-        public BotOwner() { IsAI = true; AIData.BotOwner = this; }
+        public BotOwner() { IsAI = true; AIData.BotOwner = this; Memory = new BotMemory(this); }
         public Player PlayerObject; public Player GetPlayer => PlayerObject ?? this; public bool IsDead; public BotsGroup BotsGroup;
         public SpawnData SpawnProfileData = new SpawnData();
-        public BotFollower BotFollower = new BotFollower(); public Memory Memory = new Memory();
+        public BotFollower BotFollower = new BotFollower(); public BotMemory Memory; public BotTalk BotTalk = new BotTalk();
         public EnemiesController EnemiesController = new EnemiesController();
     }
     public class BotFollower { public pitAIBossPlayer BossToFollow; }
     public class MovementContext { public bool IsStationaryWeaponInHands; }
     public class WeaponManager { public Stationary Stationary = new Stationary(); }
     public class Stationary { public bool Taken, HaveLink, WantToTake; }
-    public class Memory { public EnemyInfo GoalEnemy; public bool HaveEnemy => GoalEnemy != null; public void DeleteInfoAboutEnemy(IPlayer player) { if (GoalEnemy?.ProfileId == player.ProfileId) GoalEnemy = null; } }
+    public class BotTalk { public void TrySay(EPhraseTrigger phrase, bool value) { } }
+    public class BotMemory {
+        private readonly BotOwner _owner;
+        public BotMemory(BotOwner owner) { _owner = owner; }
+        public EnemyInfo GoalEnemy; public bool HaveEnemy => GoalEnemy != null;
+        public int NativeHits; public bool SimulateRetaliation;
+        public void DeleteInfoAboutEnemy(IPlayer player) { if (GoalEnemy?.ProfileId == player.ProfileId) GoalEnemy = null; }
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        public void GetHit(EFT.Ballistics.DamageInfo damageInfo) {
+            NativeHits++;
+            if (SimulateRetaliation && damageInfo.Player != null)
+                _owner.BotsGroup.AddEnemy(damageInfo.Player.iPlayer, EBotEnemyCause.checkAddTODO);
+        }
+    }
     public class GameWorld { public Player MainPlayer; public List<Player> AllAlivePlayersList = new List<Player>(); }
     public class SpawnData { public SpawnParams SpawnParams = new SpawnParams(); }
     public class SpawnParams { public GroupParams ShallBeGroup = new GroupParams(); }
@@ -104,7 +118,7 @@ namespace EFT {
         public string ProfileId; public bool IsVisible, CanShoot, HaveSeenPersonal; public float PersonalLastSeenTime;
     }
 }
-namespace EFT.Ballistics { public struct DamageInfo { public EFT.Player Player; public float Damage; } }
+namespace EFT.Ballistics { public struct DamageInfo { public EFT.Player Player; public float Damage, DidBodyDamage; } }
 namespace EFT.Counters { public enum EFenceStandingSource { ScavKill } }
 namespace EFT.UI { public class GUISounds { public int Negative; public void PlayKarmaSound(bool positive) { if(positive)throw new Exception("Scavs must not play positive karma sound");Negative++; } } }
 public class BotGroupEnemyInfo { }
@@ -204,7 +218,11 @@ namespace pitTeam.Modules {
     public static class FriendlyEncounterPenaltyRuntime { public static int Points; public static int GetReductionPercent() => Points; }
     public static class Logger { public static int Errors; public static void LogError(object s) { Errors++; } public static void LogInfo(string s) { } }
     public static class BattleRecorder { public static void RecordFriendlyEncounter(BotOwner bot,string stage,Func<object> details) { } }
-    public static class GameplayModeRuntime { public static bool IsAllegiance;public static bool GetEffectiveValue(pitTeam.pitFireTeam.BoolSetting entry)=>entry.Value; }
+    public static class GameplayModeRuntime {
+        public static bool IsAllegiance;
+        public static bool GetEffectiveValue(pitTeam.pitFireTeam.BoolSetting entry) =>
+            entry.Value && (!IsAllegiance || entry != pitTeam.pitFireTeam.tieredPickup);
+    }
     public static class GameplayModeAddons {
         public static bool IsRogueRaid, OnlyRogues; public static bool HasSelectedBossCompanions=>IsRogueRaid&&!OnlyRogues;
         public static bool? RogueFriend; public static float? RogueChance; public static bool RogueAllowed=true;
@@ -250,12 +268,17 @@ namespace pitTeam {
         public static IntSetting friendlyEncounterChance=new IntSetting();
     }
 }
-namespace pitTeam.Utils { public static class FollowerAwareness { public static void RegisterBossRangedThreatWatch(BotOwner follower,BotOwner enemy) {} } }
+namespace pitTeam.Utils { public static class FollowerAwareness {
+    public static int Hits;
+    public static void RegisterBossRangedThreatWatch(BotOwner follower,BotOwner enemy) {}
+    public static void FollowerHit(BotOwner follower,EFT.Ballistics.DamageInfo damage) {Hits++;}
+} }
 public static class HostilityChecks {
     private static int checks;
     private static pitAIBossPlayer boss; private static BotsGroup outside; private static BotOwner rogue, first, second;
     private static void Check(bool value, string name) { checks++; if (!value) throw new Exception(name); }
     private static void Setup() {
+        FollowerGroupHostility.Reset(); FollowerAwareness.Hits=0;
         FriendlyEncounterPopulation.Allowed=true;FriendlyEncounterPopulation.UseReal=false;FriendlyEncounterPopulation.Queries=0;
         GameplayModeAddons.IsRogueRaid=false;
         GameplayModeAddons.OnlyRogues=false;
@@ -281,6 +304,87 @@ public static class HostilityChecks {
     }
     private static BotOwner Scav(string id) {
         var bot=Solo(id,EPlayerSide.Savage);bot.Profile.Info.Settings.Role=WildSpawnType.assault;bot.BotsGroup.InitialBotType=WildSpawnType.assault;return bot;
+    }
+    private static void Damage(BotOwner victim, Player attacker, float amount) =>
+        victim.ApplyDamageInfo(new EFT.Ballistics.DamageInfo {Player=attacker,Damage=amount},EBodyPart.Chest,EBodyPartColliderType.Chest,0);
+
+    private static void ChipDamageChecks() {
+        Setup();GameplayModeRuntime.IsAllegiance=true;
+        var neutral=Solo("chip-neutral");AllegiancePmcFriendship.Apply(neutral);
+        first.Memory.SimulateRetaliation=second.Memory.SimulateRetaliation=true;
+        Damage(first,neutral,3);Damage(second,neutral,5);Damage(first,neutral,2);
+        Check(first.HealthController.Remaining==95 && second.HealthController.Remaining==95,
+            "Tolerated hits still apply full health damage across followers");
+        Check(first.Memory.NativeHits==2 && second.Memory.NativeHits==1 && FollowerAwareness.Hits==0,
+            "Memory patch preserves native hit processing but skips follower threat promotion");
+        Check(AllegiancePmcFriendship.CanRecruit(neutral,boss.realPlayer) &&
+            !neutral.BotsGroup.IsEnemy(first) && !boss.bossGroup.IsEnemy(neutral),
+            "10 HP total retains reciprocal neutrality and friendship despite native retaliation attempt");
+        Check(!boss.bossGroup.AddEnemy(neutral,EBotEnemyCause.checkAddTODO),
+            "Delayed native retaliation also preserves neutrality");
+        Damage(second,neutral,0.5f);
+        Check(!AllegiancePmcFriendship.CanRecruit(neutral,boss.realPlayer) &&
+            neutral.BotsGroup.IsEnemy(boss.realPlayer) && neutral.BotsGroup.IsEnemy(first) &&
+            neutral.BotsGroup.IsEnemy(second) && boss.bossGroup.IsEnemy(neutral) && FollowerAwareness.Hits==1,
+            "Threshold crossing immediately restores reciprocal squad hostility and normal hit response");
+
+        Setup();GameplayModeRuntime.IsAllegiance=true;
+        var a=Solo("chip-a");var b=Solo("chip-b");AllegiancePmcFriendship.Apply(a);AllegiancePmcFriendship.Apply(b);
+        Damage(first,a,6);Damage(first,b,6);
+        Check(!boss.bossGroup.IsEnemy(a)&&!boss.bossGroup.IsEnemy(b),"Separate aggressors have independent budgets");
+        FollowerGroupHostility.Reset();Damage(first,a,6);
+        Check(!boss.bossGroup.IsEnemy(a),"Raid reset clears chip damage totals");
+        FollowerGroupHostility.DeclareContact(first,a);Damage(first,a,1);
+        Check(boss.bossGroup.IsEnemy(a)&&FollowerAwareness.Hits==1,"Explicit hostility overrides an unused allowance");
+
+        Setup();outside.PolicyEnemy=true;Damage(first,rogue,1);
+        Check(outside.IsEnemy(boss.realPlayer)&&FollowerAwareness.Hits==1,"Native hostile faction is never tolerated");
+        Setup();outside.Enemies[second]=new();Damage(first,rogue,1);
+        Check(outside.IsEnemy(boss.realPlayer)&&FollowerAwareness.Hits==1,"Hostility to another squadmate is never tolerated");
+        Setup();rogue.Memory.GoalEnemy=new EnemyInfo{ProfileId=first.ProfileId};Damage(first,rogue,1);
+        Check(outside.IsEnemy(boss.realPlayer)&&FollowerAwareness.Hits==1,"Existing enemy goal bypasses tolerance");
+        Setup();first.EnemiesController.EnemyInfos[rogue]=new EnemyInfo{ProfileId=rogue.ProfileId};Damage(first,rogue,1);
+        Check(outside.IsEnemy(boss.realPlayer)&&FollowerAwareness.Hits==1,"Existing follower enemy record bypasses tolerance");
+        Setup();Damage(first,rogue,11);
+        Check(outside.IsEnemy(boss.realPlayer)&&FollowerAwareness.Hits==1,"Single hit above tolerance remains hostile");
+        Setup();first.HealthController.Remaining=2;Damage(first,rogue,3);
+        Check(outside.IsEnemy(boss.realPlayer),"Lethal hit is never tolerated");
+        Setup();Damage(rogue,first,1);
+        Check(outside.IsEnemy(boss.realPlayer),"Outgoing follower damage does not consume incoming chip allowance");
+        Setup();FollowerGroupHostility.OnBossDamage(boss,rogue);
+        Check(outside.IsEnemy(boss.realPlayer),"Human boss damage still declares immediate hostility");
+        Setup();var companion=RecruitScavCompanion();var neutralPmc=Solo("companion-chip");
+        AllegiancePmcFriendship.Apply(neutralPmc);companion.Memory.SimulateRetaliation=true;Damage(companion,neutralPmc,4);
+        Check(!companion.BotsGroup.IsEnemy(neutralPmc)&&!neutralPmc.BotsGroup.IsEnemy(boss.realPlayer)&&
+            AllegiancePmcFriendship.CanRecruit(neutralPmc,boss.realPlayer),"Independent Scav companion tolerates a neutral PMC hit");
+        Damage(companion,neutralPmc,7);
+        Check(boss.bossGroup.IsEnemy(neutralPmc)&&neutralPmc.BotsGroup.IsEnemy(companion),"Independent companion threshold also escalates");
+        Setup();companion=RecruitScavCompanion();
+        // A native-neutral Rogue group, not a selected encounter or a calmed Scav group,
+        // can still take the native independent-group checkAddTODO retaliation path.
+        var otherRogue=new BotOwner{ProfileId="chip-group-member",BotsGroup=outside};
+        outside.Members.Add(otherRogue);
+        companion.Memory.SimulateRetaliation=true;Damage(companion,rogue,4);
+        Check(!companion.BotsGroup.IsEnemy(rogue)&&!companion.BotsGroup.IsEnemy(otherRogue),
+            "Independent-group chip gate protects native-neutral attackers");
+        Check(!companion.BotsGroup.AddEnemy(otherRogue,EBotEnemyCause.checkAddTODO),
+            "Native retaliation against a member of the tolerated attacker's group is also gated");
+        Check(companion.BotsGroup.AddEnemy(rogue,EBotEnemyCause.followGetHit),
+            "Independent-group chip gate never blocks explicit hostility");
+        Setup();GameplayModeRuntime.IsAllegiance=true;
+        var neutralScav=Scav("chip-scav");AllegiancePmcFriendship.Apply(neutralScav);Damage(first,neutralScav,5);
+        Check(AllegiancePmcFriendship.CanRecruit(neutralScav,boss.realPlayer)&&!neutralScav.BotsGroup.IsEnemy(first),
+            "Selected friendly Scav retains friendship after chip damage");
+        Setup();companion=RecruitScavCompanion();var neutralCalmedScav=Scav("chip-calmed");
+        AllegianceScavRelations.Apply(neutralCalmedScav);Damage(first,neutralCalmedScav,5);
+        Check(AllegianceScavRelations.IsCalmedGroup(neutralCalmedScav.BotsGroup)&&!neutralCalmedScav.BotsGroup.IsEnemy(first),
+            "Chip damage does not revoke borrowed Scav neutrality");
+        Setup();first.Memory.GetHit(new EFT.Ballistics.DamageInfo{Player=rogue,Damage=20,DidBodyDamage=2});
+        Check(!boss.bossGroup.IsEnemy(rogue)&&FollowerAwareness.Hits==0,"Tolerance uses actual post-health damage rather than raw hit amount");
+        Setup();
+        Check(!FollowerGroupHostility.TryTolerateChipDamage(first,rogue,float.NaN)&&
+            !FollowerGroupHostility.TryTolerateChipDamage(first,rogue,float.PositiveInfinity)&&
+            !FollowerGroupHostility.TryTolerateChipDamage(first,rogue,-1),"Invalid damage does not consume or qualify for tolerance");
     }
     private static void EncounterChanceChecks() {
         foreach(var sample in new[]{(5,0.05f),(10,0.10f),(15,0.1125f),(20,0.125f),(25,0.1375f),(30,0.15f),(40,0.20f),(60,0.30f),(80,0.40f)}) {
@@ -353,13 +457,15 @@ public static class HostilityChecks {
         var baseline=Scav("baseline-acceptance");AllegiancePmcFriendship.Apply(baseline);int rolls=UnityEngine.Random.Rolls;
         boss.realPlayer.Profile.FenceInfo.Standing=6;pitTeam.pitFireTeam.friendlyEncounterChance.Value=80;UnityEngine.Random.NextValue=1f;
         Check(AllegiancePmcFriendship.AcceptScavRecruitment(baseline,boss.realPlayer) && UnityEngine.Random.Rolls==rolls,"Original 15% slider guarantees acceptance despite later settings changes");
-        foreach(int chancePercent in new[]{50,80}) foreach(float roll in new[]{0.499f,0.5f,0.999f}) {
+        foreach(bool tieredPickup in new[]{false,true}) foreach(int chancePercent in new[]{50,80}) foreach(float roll in new[]{0.499f,0.5f,0.999f}) {
             Setup();GameplayModeRuntime.IsAllegiance=true;boss.realPlayer.Profile.FenceInfo.Standing=6;pitTeam.pitFireTeam.friendlyEncounterChance.Value=chancePercent;
+            pitTeam.pitFireTeam.tieredPickup.Value=tieredPickup;
             var candidate=Scav("cached-acceptance");AllegiancePmcFriendship.Apply(candidate);rolls=UnityEngine.Random.Rolls;
             UnityEngine.Random.NextValue=roll;bool accepted=AllegiancePmcFriendship.AcceptScavRecruitment(candidate,boss.realPlayer);
-            Check(accepted==(roll<0.5f) && UnityEngine.Random.Rolls==rolls+1,"Slider values of 50% and 80% both have 50% acceptance");
+            Check(accepted==(roll<0.5f) && UnityEngine.Random.Rolls==rolls+1,"Slider values of 50% and 80% both have 50% Scav acceptance with either Tiered Pickup setting");
             UnityEngine.Random.NextValue=accepted ? 1f : 0f;boss.realPlayer.Profile.FenceInfo.Standing=0;pitTeam.pitFireTeam.friendlyEncounterChance.Value=30;
-            Check(AllegiancePmcFriendship.AcceptScavRecruitment(candidate,boss.realPlayer)==accepted && UnityEngine.Random.Rolls==rolls+1,"Acceptance or refusal stays cached without rerolling");
+            pitTeam.pitFireTeam.tieredPickup.Value=!tieredPickup;
+            Check(AllegiancePmcFriendship.AcceptScavRecruitment(candidate,boss.realPlayer)==accepted && UnityEngine.Random.Rolls==rolls+1,"Scav acceptance or refusal stays cached after changing Tiered Pickup");
             FollowerGroupHostility.DeclareContact(first,candidate);
             Check(!AllegiancePmcFriendship.AcceptScavRecruitment(candidate,boss.realPlayer) && UnityEngine.Random.Rolls==rolls+1,"Revocation overrides cached acceptance");
         }
@@ -1137,6 +1243,35 @@ public static class HostilityChecks {
     }
     private static void RecruitmentOfferChecks()
     {
+        foreach (var sample in new[] {
+            (0, -0.1f, 0.50f), (0, 0.20f, 0.50f), (0, 0.40f, 0.55f), (0, 0.60f, 0.60f),
+            (0, 1f, 0.70f), (0, float.NaN, 0.50f), (0, float.PositiveInfinity, 0.50f),
+            (-5, 0.20f, 0.25f), (-5, 1f, 0.45f), (5, 1f, 0.95f),
+            (-10, 0.20f, 0f), (-10, 1f, 0.20f), (-14, 1f, 0f), (6, 1f, 1f)
+        })
+        {
+            Setup();
+            var bot=Solo("karma-curve");
+            boss.realPlayer.Profile.Info.Level=bot.Profile.Info.Level+sample.Item1;
+            boss.realPlayer.Profile.KarmaValue=sample.Item2;
+            Check(Math.Abs(AllegiancePmcFriendship.GetLevelBasedAcceptanceChance(bot,boss.realPlayer)-sample.Item3)<0.000001f,
+                "PMC karma adjusts the level curve before clamping: "+sample);
+        }
+        {
+            Setup();
+            var bot=Solo("karma-offer");
+            AllegiancePmcFriendship.Apply(bot);
+            UnityEngine.Random.NextValue=0.59f;
+            int before=UnityEngine.Random.Rolls;
+            Check(!AllegiancePmcFriendship.TryResolveRecruitmentAcceptance(bot,boss.realPlayer,true,out _) &&
+                UnityEngine.Random.Rolls==before,"Starting karma keeps a same-level PMC below the offer threshold");
+            boss.realPlayer.Profile.KarmaValue=0.60f;
+            Check(AllegiancePmcFriendship.TryResolveRecruitmentAcceptance(bot,boss.realPlayer,true,out bool accepted) &&
+                accepted && UnityEngine.Random.Rolls==before+1,"Karma can raise a same-level PMC to the 60% offer threshold");
+            boss.realPlayer.Profile.KarmaValue=0.20f;
+            Check(AllegiancePmcFriendship.TryResolveRecruitmentAcceptance(bot,boss.realPlayer,false,out accepted) &&
+                accepted && UnityEngine.Random.Rolls==before+1,"An accepted offer keeps its answer after a karma change");
+        }
         foreach(int difference in new[]{-10,-2,0,1,2,3,10})
         foreach(float roll in new[]{0f,1f})
         {
@@ -1171,9 +1306,46 @@ public static class HostilityChecks {
             int before=UnityEngine.Random.Rolls;
             Check(AllegiancePmcFriendship.AcceptScavRecruitment(bot,boss.realPlayer) && UnityEngine.Random.Rolls==before,"Scav request reuses its proactive answer");
         }
-        Setup();var selected=Solo("offer-no-tier");AllegiancePmcFriendship.Apply(selected);pitTeam.pitFireTeam.tieredPickup.Value=false;
-        Check(AllegiancePmcFriendship.TryResolveRecruitmentAcceptance(selected,boss.realPlayer,true,out bool noTier) && noTier,"Disabled tiering preserves guaranteed acceptance");
-        Setup();selected=Solo("reply-target");AllegiancePmcFriendship.Apply(selected);
+        foreach (var side in new[]{EPlayerSide.Usec,EPlayerSide.Bear})
+        {
+            Setup();GameplayModeRuntime.IsAllegiance=true;
+            var friendly=Solo("allegiance-untiered-pmc",side);
+            friendly.Profile.Info.Level=100;
+            AllegiancePmcFriendship.Apply(friendly);
+            UnityEngine.Random.NextValue=1f;
+            int rolls=UnityEngine.Random.Rolls;
+            Check(AllegiancePmcFriendship.TryResolveRecruitmentAcceptance(friendly,boss.realPlayer,true,out bool offeredWithoutTier) &&
+                offeredWithoutTier && UnityEngine.Random.Rolls==rolls,"Allegiance allows a PMC offer from either faction without rolling");
+            Check(AllegiancePmcFriendship.TryResolveRecruitmentAcceptance(friendly,boss.realPlayer,false,out bool acceptsWithoutTier) &&
+                acceptsWithoutTier && UnityEngine.Random.Rolls==rolls,"Allegiance accepts eligible PMCs despite an enabled saved Tiered Pickup preference");
+        }
+        Setup();
+        var untieredPmc=Solo("untiered-pmc");
+        untieredPmc.Profile.Info.Level=100;
+        AllegiancePmcFriendship.Apply(untieredPmc);
+        UnityEngine.Random.NextValue=1f;
+        pitTeam.pitFireTeam.tieredPickup.Value=false;
+        int rollsBefore=UnityEngine.Random.Rolls;
+        Check(AllegiancePmcFriendship.TryResolveRecruitmentAcceptance(untieredPmc,boss.realPlayer,true,out bool offered) && offered &&
+            UnityEngine.Random.Rolls==rollsBefore,"Tiered Pickup off allows a proactive PMC YES without rolling");
+        pitTeam.pitFireTeam.tieredPickup.Value=true;
+        Check(AllegiancePmcFriendship.TryResolveRecruitmentAcceptance(untieredPmc,boss.realPlayer,false,out bool pmcAccepted) && !pmcAccepted,
+            "Turning tiering on still evaluates the PMC level difference");
+        AllegiancePmcFriendship.NoteRequestedRefusal(untieredPmc);
+        rollsBefore=UnityEngine.Random.Rolls;
+        pitTeam.pitFireTeam.tieredPickup.Value=false;
+        Check(!AllegiancePmcFriendship.HasRecruitmentDenial(untieredPmc) &&
+            AllegiancePmcFriendship.TryResolveRecruitmentAcceptance(untieredPmc,boss.realPlayer,false,out pmcAccepted) && pmcAccepted &&
+            UnityEngine.Random.Rolls==rollsBefore,"Tiered Pickup off bypasses a saved PMC refusal without rolling again");
+        var unselected=Solo("untiered-unselected-pmc");
+        AllegiancePmcFriendship.Apply(unselected);
+        Check(!AllegiancePmcFriendship.TryResolveRecruitmentAcceptance(unselected,boss.realPlayer,false,out _),
+            "Tiered Pickup off still requires successful friendship selection");
+        rollsBefore=UnityEngine.Random.Rolls;
+        pitTeam.pitFireTeam.tieredPickup.Value=true;
+        Check(AllegiancePmcFriendship.TryResolveRecruitmentAcceptance(untieredPmc,boss.realPlayer,false,out pmcAccepted) && !pmcAccepted &&
+            UnityEngine.Random.Rolls==rollsBefore,"Re-enabling Tiered Pickup restores the saved PMC answer without rerolling");
+        Setup();var selected=Solo("reply-target");AllegiancePmcFriendship.Apply(selected);
         AllegiancePmcFriendship.TryGetInteraction(selected,out var pending,out _);pending.Waiting=true;FriendlyEncounterInteraction.InvitingBot=selected;
         Check(!AllegiancePmcFriendship.HandleEncounterPhrase(new Player{ProfileId=boss.realPlayer.ProfileId},EPhraseTrigger.Roger),"A foreign player object cannot answer the human leader's invitation");
         Check(AllegiancePmcFriendship.HandleEncounterGesture(boss.realPlayer,EInteraction.NoGesture) && !pending.Waiting && BossPlayers.Denied.Count==0,
@@ -1332,6 +1504,7 @@ public static class HostilityChecks {
         Check(!AllegiancePmcFriendship.IsSelectedFriendly(rogue,boss.realPlayer),"Betrayal/conflicting task revokes existing Rogue friendship");
         Setup();GameplayModeRuntime.IsAllegiance=true;GameplayModeAddons.RogueFriend=true;GameplayModeAddons.RogueChance=0.7f;
         AllegiancePmcFriendship.Apply(rogue);GameplayModeAddons.RogueChance=0.595f;UnityEngine.Random.NextValue=0.65f;
+        pitTeam.pitFireTeam.tieredPickup.Value=false;
         Check(!AllegiancePmcFriendship.TryResolveRecruitmentAcceptance(rogue,boss.realPlayer,true,out accepted)&&UnityEngine.Random.Rolls==0,"unrolled Rogue uses reduced current chance before proactive invitation threshold");
         Check(AllegiancePmcFriendship.TryResolveRecruitmentAcceptance(rogue,boss.realPlayer,false,out accepted)&&!accepted&&UnityEngine.Random.Rolls==1,"first requested Rogue acceptance observes a penalty added after spawn");
         GameplayModeAddons.RogueChance=1f;
@@ -1375,6 +1548,8 @@ public static class HostilityChecks {
         var h=new Harmony("pit.tests.hostility");
         h.Patch(AccessTools.Method(typeof(Player),nameof(Player.ApplyDamageInfo)),new HarmonyMethod(typeof(AllegianceScavTrustDamagePatch),"PatchPrefix"));
         h.Patch(AccessTools.Method(typeof(BotsGroup),nameof(BotsGroup.AddEnemy)),new HarmonyMethod(typeof(BotGroupAddEnemyPatch),"PatchPrefix"),new HarmonyMethod(typeof(BotGroupAddEnemyPatch),"PatchPostfix"));
+        h.Patch(AccessTools.Method(typeof(BotMemory),nameof(BotMemory.GetHit)),new HarmonyMethod(typeof(BotMemoryDamagePatch),"PatchPrefix"));
+        ChipDamageChecks();
         foreach(var cause in new[]{EBotEnemyCause.initial,EBotEnemyCause.AddNewMember,EBotEnemyCause.checkAddTODO,EBotEnemyCause.addPlayerToBoss,EBotEnemyCause.initCauseEnemy}) {
             Setup();Check(!outside.AddEnemy(first,cause),"neutral rogue must not acquire follower: "+cause);
             Check(!boss.bossGroup.AddEnemy(rogue,cause),"follower must not acquire neutral rogue: "+cause);

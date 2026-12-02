@@ -79,7 +79,7 @@
   },
   "tieredPickup": {
     "Name": "招募等级对比",
-    "Description": "启用后，玩家与人机的等级差会影响招募请求是否接受。"
+    "Description": "在雇佣兵模式中，PMC 会根据双方的等级差和玩家的 PMC 声望决定是否接受招募。效忠模式始终关闭此设置。"
   },
   "maximumPickup": {
     "Name": "最大招募数",

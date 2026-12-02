@@ -264,6 +264,16 @@ namespace pitTeam.Modules
         internal static bool IsSelectedFriendly(BotOwner bot, IPlayer player) =>
             IsEnabled && !AllegianceScavRelations.RefusesRecruitment(bot) && player != null && player.ProfileId == Human?.ProfileId && IsCandidate(bot) && IsFriendly(bot);
 
+        internal static bool HasRecruitmentDenial(BotOwner bot) => bot != null && bot.Side != EPlayerSide.Savage &&
+            BossPlayers.HasDeniedRecruitment(bot.ProfileId) && !BypassesLevelBasedAcceptance(bot);
+
+        private static bool BypassesLevelBasedAcceptance(BotOwner bot) => IsPmc(bot) &&
+            !GameplayModeRuntime.GetEffectiveValue(pitFireTeam.tieredPickup) && !IsAllianceRecruit(bot);
+
+        internal static float GetLevelBasedAcceptanceChance(BotOwner bot, IPlayer player) =>
+            Shared.PmcKarmaPolicy.TieredRecruitmentChance(player.Profile.Info.Level, bot.Profile.Info.Level,
+                IsPmc(bot) ? player.Profile.KarmaValue : 0f);
+
         internal static bool AcceptScavRecruitment(BotOwner bot, IPlayer player)
         {
             return IsRegularScav(bot) && TryResolveRecruitmentAcceptance(bot, player, false, out bool accepted) && accepted;
@@ -285,6 +295,14 @@ namespace pitTeam.Modules
             accepted = false;
             if (!CanRecruit(bot, player)) return false;
             if (!IsSelectedFriendly(bot, player) || !Decisions.TryGetValue(bot.ProfileId, out var decision)) return false;
+
+            if (BypassesLevelBasedAcceptance(bot))
+            {
+                // Leave the sampled tiered answer intact in case tiering is enabled again.
+                accepted = true;
+                return true;
+            }
+
             // Sampled answers stay stable unless an addon now explicitly guarantees
             // acceptance (for example, a Goon has joined the Rogue recruitment).
             float? addonChance = GameplayModeAddons.RecruitmentChance(bot.Profile.Info.Settings.Role.ToString());
@@ -292,8 +310,8 @@ namespace pitTeam.Modules
                 decision.RecruitmentAccepted = null;
             float? currentChance = !decision.RecruitmentAccepted.HasValue
                 ? addonChance : null;
-            float chance = currentChance ?? decision.RecruitmentChance ?? (GameplayModeRuntime.GetEffectiveValue(pitFireTeam.tieredPickup)
-                ? Math.Max(0f, Math.Min(1f, (player.Profile.Info.Level - bot.Profile.Info.Level + 10) / 20f)) : 1f);
+            float chance = currentChance ?? decision.RecruitmentChance ??
+                GetLevelBasedAcceptanceChance(bot, player);
             if (proactive && chance < 0.6f) return false;
             if (!decision.RecruitmentAccepted.HasValue)
             {

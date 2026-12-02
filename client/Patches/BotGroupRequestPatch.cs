@@ -25,13 +25,6 @@ namespace pitTeam.Patches
               (player.Side == EPlayerSide.Usec || player.Side == EPlayerSide.Bear) &&
               AllegiancePmcFriendship.CanRecruit(bot, player)));
 
-        private static double MathClamp(double value, double min, double max)
-        {
-            if (value < min) return min;
-            if (value > max) return max;
-            return value;
-        }
-
         protected override MethodBase GetTargetMethod()
         {
             return AccessTools.Method(typeof(BotGroupRequestController), "TryAskFollowMeRequest");
@@ -105,9 +98,9 @@ namespace pitTeam.Patches
                     bool canPickup = false;
                     int hardPickupLimit = GetHardPickupLimit(player);
                     int currentPickups = GetActivePickupCount(player.ProfileId);
-                    if (HasLevelBasedRecruitmentDenial(posibleExecuter))
+                    if (AllegiancePmcFriendship.HasRecruitmentDenial(posibleExecuter))
                     {
-                        // A tiered level-based refusal is final for this bot for the current raid.
+                        // Reuse the candidate's saved refusal while its recruitment policy applies.
                         canPickup = false;
                     }
                     else if (currentPickups >= hardPickupLimit)
@@ -125,7 +118,7 @@ namespace pitTeam.Patches
                         canPickup = currentPickups < hardPickupLimit &&
                             AllegiancePmcFriendship.AcceptScavRecruitment(posibleExecuter, player);
                     }
-                    // Tiered pickup uses the old player-vs-bot acceptance rules.
+                    // Friendly encounters resolve their saved roll above. Other eligible requests use the same level curve.
                     else if (GameplayModeRuntime.GetEffectiveValue(pitFireTeam.tieredPickup))
                     {
                         // - SCAV : based on fence level
@@ -136,41 +129,9 @@ namespace pitTeam.Patches
                         // - PMC:
                         else
                         {
-                            int playerLevel = player.Profile.Info.Level;
-                            int botLevel = posibleExecuter.Profile.Info.Level;
-                            int levelDiff = playerLevel - botLevel;
-                            bool rememberDenial = false;
-                            // - - limit reached → deny
-                            if (currentPickups >= hardPickupLimit)
-                            {
-                                canPickup = false;
-                            }
-                            else if (levelDiff >= 10)
-                            {
-                                // - - player much stronger → always allow
-                                canPickup = true;
-                            }
-                            else if (levelDiff <= -10)
-                            {
-                                // - - bot much stronger → always deny
-                                canPickup = false;
-                                rememberDenial = true;
-                            }
-                            else if (playerLevel == botLevel)
-                            {
-                                // -- equal levels → 50/50 chance
-                                canPickup = new System.Random().NextDouble() < 0.5;
-                                rememberDenial = !canPickup;
-                            }
-                            else
-                            {
-                                // -- different levels → 0% to 100% chance based on level difference
-                                double chance = MathClamp((levelDiff + 10) / 20.0, 0.0, 1.0);
-                                canPickup = new System.Random().NextDouble() < chance;
-                                rememberDenial = !canPickup;
-                            }
-
-                            if (rememberDenial)
+                            float chance = AllegiancePmcFriendship.GetLevelBasedAcceptanceChance(posibleExecuter, player);
+                            canPickup = chance >= 1f || (chance > 0f && new System.Random().NextDouble() < chance);
+                            if (!canPickup)
                             {
                                 BossPlayers.RememberRecruitmentDenial(posibleExecuter.ProfileId);
                             }
@@ -203,7 +164,7 @@ namespace pitTeam.Patches
                                     return;
                                 }
 
-                                if (!AllegiancePmcFriendship.CanRecruit(me, player) || HasLevelBasedRecruitmentDenial(me))
+                                if (!AllegiancePmcFriendship.CanRecruit(me, player) || AllegiancePmcFriendship.HasRecruitmentDenial(me))
                                 {
                                     TrySayRecruitmentResponse(me, EPhraseTrigger.Negative, false);
                                     me.Gesture.TryGestus(EInteraction.NoGesture, true);
@@ -269,13 +230,11 @@ namespace pitTeam.Patches
             return bot.Memory?.HaveEnemy == true || SainGoalEnemyBridge.HasEnemy(bot);
         }
 
-        private static bool HasLevelBasedRecruitmentDenial(BotOwner bot) =>
-            bot != null && bot.Side != EPlayerSide.Savage && BossPlayers.HasDeniedRecruitment(bot.ProfileId);
-
         private static int GetHardPickupLimit(IPlayer player)
         {
             int configured = Math.Min(10, Math.Max(0, GameplayModeRuntime.GetEffectiveValue(pitFireTeam.maximumPickup)));
-            if (player?.Side != EPlayerSide.Savage || !GameplayModeRuntime.GetEffectiveValue(pitFireTeam.tieredPickup)) return configured;
+            if (player?.Side != EPlayerSide.Savage ||
+                (!GameplayModeRuntime.IsAllegiance && !GameplayModeRuntime.GetEffectiveValue(pitFireTeam.tieredPickup))) return configured;
             double standing = player.Profile?.FenceInfo?.Standing ?? 0d;
             int fenceLimit = double.IsNaN(standing) || double.IsInfinity(standing)
                 ? 0 : (int)Math.Floor(Math.Max(0d, Math.Min(6d, standing)));
@@ -315,7 +274,7 @@ namespace pitTeam.Patches
                 return;
             }
 
-            if (!AllegiancePmcFriendship.CanRecruit(bot, playerBoss.Player()) || HasLevelBasedRecruitmentDenial(bot) ||
+            if (!AllegiancePmcFriendship.CanRecruit(bot, playerBoss.Player()) || AllegiancePmcFriendship.HasRecruitmentDenial(bot) ||
                 GetActivePickupCount(playerBoss.Player().ProfileId) >= GetHardPickupLimit(playerBoss.Player()))
             {
                 FollowerForcedPhraseGate.ArmRecruitmentResponse(bot, EPhraseTrigger.Negative, 1.5f);

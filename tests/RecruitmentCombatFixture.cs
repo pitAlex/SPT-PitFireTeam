@@ -31,7 +31,7 @@ namespace EFT
     public enum EPlayerSide { Usec, Bear, Savage }
     public enum EBotState { Active, Inactive }
     public enum BotLogicDecision {holdPosition,heal,healStimulators}
-    public class Medicine {public FirstAid FirstAid=new();public Surgery SurgicalKit=new();public Stimulators Stimulators=new();}
+    public class Medicine {public FirstAid FirstAid=new();public Surgery SurgicalKit=new();public Stimulators Stimulators=new();public bool Using {get;set;}}
     public class FirstAid {public bool Have2Do,Using;}
     public class Surgery {public bool HaveWork,Using;}
     public class Stimulators {public bool Using;}
@@ -39,7 +39,7 @@ namespace EFT
     public class Agent {public DecisionResult Result=new();public DecisionResult LastResult()=>Result;}
     public class DecisionResult {public BotLogicDecision Action;}
     public interface IPlayer { string ProfileId { get; } EPlayerSide Side { get; } Profile Profile { get; } Vector3 Position { get; } }
-    public class Profile { public string Nickname="candidate"; public Info Info = new(); public FenceInfo FenceInfo = new(); }
+    public class Profile { public string Nickname="candidate"; public Info Info = new(); public FenceInfo FenceInfo = new(); public float KarmaValue=0.20f; }
     public class Info { public int Level = 20; public EPlayerSide Side; }
     public class FenceInfo { public double Standing = 6; }
     public class Health { public bool IsAlive = true; }
@@ -53,6 +53,7 @@ namespace EFT
     }
     public class Player : IPlayer
     {
+        public class MedsController : HandsController { }
         public bool IsAI = true;
         public AIData AIData = new();
         public EPhraseTrigger Spoken;
@@ -194,22 +195,28 @@ namespace pitTeam
 }
 namespace pitTeam.Modules
 {
+    internal static class CompanionTeamCommands { internal static bool AllowsCurrentInput(BotOwner bot) => true; }
     internal static class PmcKarmaRuntime { internal static void NoteRecruitment(BotOwner bot, IPlayer leader, bool squadMate) { } }
     public static class GameplayModeRuntime {
         public static bool IsAllegiance;
         public static T GetEffectiveValue<T>(Setting<T> entry) {
             if (IsAllegiance && ReferenceEquals(entry,pitFireTeam.maximumPickup)) return (T)(object)2;
-            if (IsAllegiance && (ReferenceEquals(entry,pitFireTeam.pickupEnabled) || ReferenceEquals(entry,pitFireTeam.tieredPickup))) return (T)(object)true;
+            if (IsAllegiance && ReferenceEquals(entry,pitFireTeam.pickupEnabled)) return (T)(object)true;
+            if (IsAllegiance && ReferenceEquals(entry,pitFireTeam.tieredPickup)) return (T)(object)false;
             return entry.Value;
         }
     }
     public static class AllegiancePmcFriendship {
         public static bool GuardDuty;
         public static bool HasRecruitmentGuardDuty(BotOwner bot)=>GuardDuty;
+        public static bool HasRecruitmentDenial(BotOwner bot) => bot != null && bot.Side != EPlayerSide.Savage &&
+            GameplayModeRuntime.GetEffectiveValue(pitFireTeam.tieredPickup) && BossPlayers.HasDeniedRecruitment(bot.ProfileId);
         public static bool Allowed=true, IsEnabled=true, Acceptance=true, ResolveHandled, ResolveAccepted=true;
         public static int AcceptanceCalls, ResolveCalls, Refusals; public static Player EncounterPlayer;
         internal static FriendlyEncounterInteraction Interaction; internal static AllegianceFriendlyGreeting Greeting; public static BotOwner InteractionBot;
         public static bool AcceptScavRecruitment(BotOwner bot,IPlayer player) { AcceptanceCalls++; return Allowed && Acceptance; }
+        public static float GetLevelBasedAcceptanceChance(BotOwner bot,IPlayer player) =>
+            pitTeam.Shared.PmcKarmaPolicy.TieredRecruitmentChance(player.Profile.Info.Level,bot.Profile.Info.Level,player.Profile.KarmaValue);
         public static bool TryResolveRecruitmentAcceptance(BotOwner bot,IPlayer player,bool proactive,out bool accepted) {
             ResolveCalls++;accepted=ResolveAccepted;
             if(ResolveHandled)return true;
@@ -344,6 +351,9 @@ public static class RecruitmentCombatChecks
         Check(FollowRequestPatch.HasPickupCapacity(BossPlayers.Boss.Value),"Guns for Hire without Tiered Pickup keeps configured capacity rather than requiring Fence standing");
         BossPlayers.Active.Add(new BotFollowerPlayer{Bot=unrestricted});
         Check(!FollowRequestPatch.HasPickupCapacity(BossPlayers.Boss.Value),"Non-tiered player-Scav hiring still respects configured Maximum Pickup");
+        Fresh();GameplayModeRuntime.IsAllegiance=true;pitFireTeam.tieredPickup.Value=false;
+        var scavPlayer=BossPlayers.Boss.Value;scavPlayer.Side=EPlayerSide.Savage;scavPlayer.Profile.FenceInfo.Standing=0;
+        Check(!FollowRequestPatch.HasPickupCapacity(scavPlayer),"Allegiance player-Scavs still use Fence capacity with Tiered Pickup off");
         foreach(bool allegiance in new[]{false,true}) {
             var candidate=Fresh();GameplayModeRuntime.IsAllegiance=allegiance;candidate.Side=EPlayerSide.Savage;
             var human=BossPlayers.Boss.Value;human.Side=EPlayerSide.Savage;human.Profile.FenceInfo.Standing=6;
@@ -386,10 +396,21 @@ public static class RecruitmentCombatChecks
     }
     public static int Run()
     {
+        var karmaCandidate = Fresh();
+        karmaCandidate.Profile.Info.Level = 14;
+        BossPlayers.Boss.Value.Profile.KarmaValue = 1f;
+        Ask(karmaCandidate);
+        Check(BotOwnerManualUpdatePatch.BotOwnerUpdate.ContainsKey(karmaCandidate.ProfileId),
+            "Fallback tiered recruitment reaches guaranteed acceptance six levels above the candidate at full PMC karma");
+
         var guard=Fresh();AllegiancePmcFriendship.GuardDuty=true;Ask(guard);
         Check(guard.BotTalk.Last==EPhraseTrigger.Negative && BotOwnerManualUpdatePatch.BotOwnerUpdate.Count==0 && BossPlayers.Denied.Count==0,"Guard duty says Negative before any recruitment/level decision");
         FenceCapacityChecks();
         CompanionCapacityChecks();
+        var previouslyRefused=Fresh();GameplayModeRuntime.IsAllegiance=true;pitFireTeam.tieredPickup.Value=false;
+        BossPlayers.Denied.Add(previouslyRefused.ProfileId);
+        Ask(previouslyRefused);Deferred(previouslyRefused);pitTeam.Utils.Utils.Pending();
+        Check(BossPlayers.Added==1,"Tiered Pickup off bypasses a saved level refusal through final conversion");
         foreach(int level in new[]{0,20,100}) {
             var fieldScav=Fresh();GameplayModeRuntime.IsAllegiance=true;fieldScav.Side=EPlayerSide.Savage;
             fieldScav.Profile.Info.Level=level;BossPlayers.Denied.Add(fieldScav.ProfileId);
@@ -442,8 +463,8 @@ public static class RecruitmentCombatChecks
         Check(BossPlayers.Added==1 && cross.Side==EPlayerSide.Bear,"Selected BEAR passes USEC request and both deferred conversion gates");
         cross=Fresh();GameplayModeRuntime.IsAllegiance=true;cross.Side=EPlayerSide.Bear;cross.Profile.Info.Level=1;AllegiancePmcFriendship.Allowed=false;Ask(cross);
         Check(BotOwnerManualUpdatePatch.BotOwnerUpdate.Count==0,"Unselected opposite faction cannot queue conversion");
-        cross=Fresh();GameplayModeRuntime.IsAllegiance=true;cross.Side=EPlayerSide.Bear;cross.Profile.Info.Level=40;Ask(cross);cross.Profile.Info.Level=1;Ask(cross);
-        Check(BossPlayers.HasDeniedRecruitment(cross.ProfileId) && BotOwnerManualUpdatePatch.BotOwnerUpdate.Count==0,"Cross-faction tiered refusal stays sticky");
+        cross=Fresh();GameplayModeRuntime.IsAllegiance=true;cross.Side=EPlayerSide.Bear;cross.Profile.Info.Level=40;Ask(cross);Deferred(cross);pitTeam.Utils.Utils.Pending();
+        Check(!BossPlayers.HasDeniedRecruitment(cross.ProfileId) && BossPlayers.Added==1,"Allegiance recruits an eligible higher-level opposite-faction PMC with Tiered Pickup locked off");
         cross=Fresh();GameplayModeRuntime.IsAllegiance=true;cross.Side=EPlayerSide.Bear;cross.Profile.Info.Level=1;SAIN.Plugin.SAINEnableClass.Bot.ActiveEnemy=true;Ask(cross);
         Check(cross.BotTalk.Last==EPhraseTrigger.DontKnow && BossPlayers.Denied.Count==0,"Opposite-faction SAIN combat refusal stays temporary");
         cross=Fresh();GameplayModeRuntime.IsAllegiance=true;cross.Side=EPlayerSide.Bear;cross.Profile.Info.Level=1;Ask(cross);Deferred(cross);AllegiancePmcFriendship.Allowed=false;pitTeam.Utils.Utils.Pending();

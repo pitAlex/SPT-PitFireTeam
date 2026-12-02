@@ -204,7 +204,10 @@ internal static class Program
             "Field Upkeep is shared, editable and synchronized in Allegiance");
         Check(!GameplayModeRuntime.GetEffectiveValue(pitFireTeam.badGuy) && !GameplayModeRuntime.GetEffectiveValue(pitFireTeam.pitFireTeamFLAG), "Allegiance friendliness locks");
         Check(GameplayModeRuntime.GetEffectiveValue(pitFireTeam.enemyTracking) == EnemyTrackingMode.Realistic, "realistic tracking");
-        Check(GameplayModeRuntime.GetEffectiveValue(pitFireTeam.pickupEnabled) && GameplayModeRuntime.GetEffectiveValue(pitFireTeam.tieredPickup) && GameplayModeRuntime.GetEffectiveValue(pitFireTeam.recruitPickup), "pickup locks");
+        Check(GameplayModeRuntime.GetEffectiveValue(pitFireTeam.pickupEnabled) && GameplayModeRuntime.GetEffectiveValue(pitFireTeam.recruitPickup), "pickup locks");
+        Check(GameplayModeRuntime.IsSettingUnavailableInCurrentMode(pitFireTeam.tieredPickup) && !GameplayModeRuntime.GetEffectiveValue(pitFireTeam.tieredPickup),
+            "Allegiance disables the Tiered Pickup control and locks it off");
+        pitFireTeam.tieredPickup.Value = true;
         Check(GameplayModeRuntime.GetEffectiveValue(pitFireTeam.teamEscape) && !GameplayModeRuntime.GetEffectiveValue(pitFireTeam.teamEscapeUseAnyExtract),
             "Allegiance enables Team Escape and restricts it to player extraction points");
         Check(GameplayModeRuntime.IsLocked(pitFireTeam.teamEscape) && GameplayModeRuntime.IsLocked(pitFireTeam.teamEscapeUseAnyExtract),
@@ -237,7 +240,7 @@ internal static class Program
         Check(pitFireTeam.maximumPickup.Value == 9, "edited cfg really reloads into the saved preference");
         Check(GameplayModeRuntime.GetEffectiveValue(pitFireTeam.maximumPickup) == 2, "cfg reload cannot increase Allegiance recruitment capacity");
         Check(GameplayModeRuntime.GetEffectiveValue(pitFireTeam.enemyTracking) == EnemyTrackingMode.Realistic &&
-            GameplayModeRuntime.GetEffectiveValue(pitFireTeam.pickupEnabled) && GameplayModeRuntime.GetEffectiveValue(pitFireTeam.tieredPickup) &&
+            GameplayModeRuntime.GetEffectiveValue(pitFireTeam.pickupEnabled) && !GameplayModeRuntime.GetEffectiveValue(pitFireTeam.tieredPickup) &&
             GameplayModeRuntime.GetEffectiveValue(pitFireTeam.recruitPickup), "cfg reload cannot change tracking or recruitment rules");
         Check(!GameplayModeRuntime.GetEffectiveValue(pitFireTeam.badGuy) && !GameplayModeRuntime.GetEffectiveValue(pitFireTeam.pitFireTeamFLAG),
             "cfg reload cannot change friendliness rules");
@@ -257,7 +260,7 @@ internal static class Program
         Check(!File.ReadAllText(path + ".guns-for-hire.json").Contains("FriendlyEncounterChance"), "snapshot excludes the shared encounter preference");
         Check(!JArray.Parse(File.ReadAllText(path + ".guns-for-hire.json")).Any(value => value["Key"]?.ToString() == "Loadout"), "snapshot excludes shared Loadout Management");
         var savedSnapshot = JArray.Parse(File.ReadAllText(path + ".guns-for-hire.json"));
-        Check(savedSnapshot.Count == 9 && savedSnapshot.All(value => value["Section"]?.ToString() == "Game" && modeSpecificKeys.Contains(value["Key"]?.ToString())), "snapshot contains only the nine Allegiance-locked settings");
+        Check(savedSnapshot.Count == modeSpecificKeys.Count && savedSnapshot.All(value => value["Section"]?.ToString() == "Game" && modeSpecificKeys.Contains(value["Key"]?.ToString())), "snapshot contains only the Allegiance-locked settings");
         Check(original.All(pair => savedSnapshot.Any(value => value["Key"]?.ToString() == pair.Key.Key && value["Value"]?.ToString() == pair.Value)), "snapshot retains the original mode-specific preferences");
         custom.Value = 90;
         pitFireTeam.pmcArmbands.Value = false;
@@ -287,12 +290,15 @@ internal static class Program
         Check(pitFireTeam.friendlyEncounterChance.Value == 45 && !GameplayModeRuntime.IsSettingUnavailableInCurrentMode(pitFireTeam.friendlyEncounterChance), "returning to Guns for Hire retains and enables the shared encounter preference");
         Check(!pitFireTeam.friendlyScavEncounters.Value && GameplayModeRuntime.IsSettingUnavailableInCurrentMode(pitFireTeam.friendlyScavEncounters), "Guns for Hire retains the disabled Scav preference while making its control unavailable");
         Check(original.All(pair => config[pair.Key].GetSerializedValue() == pair.Value), "restart restores every original mode-specific setting");
+        Check(!GameplayModeRuntime.IsSettingUnavailableInCurrentMode(pitFireTeam.tieredPickup) &&
+            !GameplayModeRuntime.GetEffectiveValue(pitFireTeam.tieredPickup), "Guns for Hire restores and enables the previous Tiered Pickup preference");
         Check(shared.All(pair => config[pair.Key].GetSerializedValue() == pair.Value), "returning to Guns for Hire ignores all legacy shared entries and preserves current shared settings");
         pitFireTeam.restrictedGearMaintenance.Value = false;
         await GameplayModeRuntime.SynchronizeAsync();
         Check(!SPT.Common.Http.RequestHandler.FieldUpkeep, "disabled Field Upkeep reaches the server");
         Check(!GameplayModeRuntime.GetEffectiveValue(pitFireTeam.teamEscape) && GameplayModeRuntime.GetEffectiveValue(pitFireTeam.teamEscapeUseAnyExtract), "Guns for Hire restores both Team Escape preferences");
         pitFireTeam.maximumPickup.Value = 5;
+        pitFireTeam.tieredPickup.Value = true;
         pitFireTeam.loadoutManagementMode.Value = LoadoutManagementMode.Extreme;
         pitFireTeam.heatlhMultiplier.Value = 5;
         pitFireTeam.healKey.Value = new KeyboardShortcut(KeyCode.H);
@@ -307,6 +313,7 @@ internal static class Program
         await GameplayModeRuntime.ChangeAsync(GameplayMode.GunsForHire);
         Check(pitFireTeam.loadoutManagementMode.Value == LoadoutManagementMode.Extreme && SPT.Common.Http.RequestHandler.Loadout == "Extreme", "mode cycling preserves the shared Realistic choice");
         Check(GameplayModeRuntime.GetEffectiveValue(pitFireTeam.maximumPickup) == 5, "second cycle snapshots latest Guns for Hire values");
+        Check(GameplayModeRuntime.GetEffectiveValue(pitFireTeam.tieredPickup), "mode cycling restores an enabled Guns for Hire Tiered Pickup preference");
         Check(shared.All(pair => config[pair.Key].GetSerializedValue() == pair.Value), "mode cycling retains every shared setting");
         SPT.Common.Http.RequestHandler.FailBeforeCommit = true;
         await Reject(() => GameplayModeRuntime.ChangeAsync(GameplayMode.Allegiance), "server failure should reject switch");
@@ -321,12 +328,15 @@ internal static class Program
         File.WriteAllText(path + ".guns-for-hire.json", "broken");
         await Reject(() => GameplayModeRuntime.ChangeAsync(GameplayMode.GunsForHire), "corrupt snapshot should reject restoration");
         Check(GameplayModeRuntime.IsAllegiance && GameplayModeRuntime.GetEffectiveValue(pitFireTeam.maximumPickup) == 2, "corrupt snapshot leaves Allegiance intact");
-        File.WriteAllText(path + ".guns-for-hire.json", snapshot);
+        var snapshotWithoutTieredPickup = JArray.Parse(snapshot);
+        snapshotWithoutTieredPickup.Single(value => value["Key"]?.ToString() == "Tiered").Remove();
+        File.WriteAllText(path + ".guns-for-hire.json", snapshotWithoutTieredPickup.ToString());
         pitTeam.Components.SquadControlMenuUi.InRaid = true;
         await Reject(() => GameplayModeRuntime.ChangeAsync(GameplayMode.GunsForHire), "in-raid change should fail");
         pitTeam.Components.SquadControlMenuUi.InRaid = false;
         await GameplayModeRuntime.ChangeAsync(GameplayMode.GunsForHire);
         Check(GameplayModeRuntime.GetEffectiveValue(pitFireTeam.maximumPickup) == 5, "recovery after rejected switch");
+        Check(GameplayModeRuntime.GetEffectiveValue(pitFireTeam.tieredPickup), "a snapshot without Tiered Pickup retains the saved preference");
         using var release = new ManualResetEventSlim();
         var request = GameplayModeRuntime.RunRosterRequest(() => release.Wait());
         Task changing = GameplayModeRuntime.ChangeAsync(GameplayMode.Allegiance);

@@ -190,7 +190,7 @@ try {
     foreach ($reference in @('mscorlib.dll', 'System.dll', 'System.Core.dll')) {
         $arguments += '/reference:' + (Join-Path $framework $reference)
     }
-    $arguments += $sourcePath
+    $arguments += @($sourcePath, (Join-Path $RepositoryRoot 'shared/PmcKarmaPolicy.cs'))
     & dotnet @arguments
     if ($LASTEXITCODE -ne 0) { throw 'Recruitment harness compilation failed' }
     & $exePath
