@@ -221,7 +221,7 @@ namespace pitTeam.Modules {
     public static class GameplayModeRuntime {
         public static bool IsAllegiance;
         public static bool GetEffectiveValue(pitTeam.pitFireTeam.BoolSetting entry) =>
-            entry.Value && (!IsAllegiance || entry != pitTeam.pitFireTeam.tieredPickup);
+            entry.Value || (IsAllegiance && entry == pitTeam.pitFireTeam.tieredPickup);
     }
     public static class GameplayModeAddons {
         public static bool IsRogueRaid, OnlyRogues; public static bool HasSelectedBossCompanions=>IsRogueRaid&&!OnlyRogues;
@@ -1257,9 +1257,11 @@ public static class HostilityChecks {
             Check(Math.Abs(AllegiancePmcFriendship.GetLevelBasedAcceptanceChance(bot,boss.realPlayer)-sample.Item3)<0.000001f,
                 "PMC karma adjusts the level curve before clamping: "+sample);
         }
+        foreach (var scenario in new[]{(false,EPlayerSide.Usec),(true,EPlayerSide.Usec),(true,EPlayerSide.Bear)})
         {
-            Setup();
-            var bot=Solo("karma-offer");
+            Setup(); GameplayModeRuntime.IsAllegiance=scenario.Item1;
+            pitTeam.pitFireTeam.tieredPickup.Value=!scenario.Item1;
+            var bot=Solo("karma-offer",scenario.Item2);
             AllegiancePmcFriendship.Apply(bot);
             UnityEngine.Random.NextValue=0.59f;
             int before=UnityEngine.Random.Rolls;
@@ -1307,17 +1309,18 @@ public static class HostilityChecks {
             Check(AllegiancePmcFriendship.AcceptScavRecruitment(bot,boss.realPlayer) && UnityEngine.Random.Rolls==before,"Scav request reuses its proactive answer");
         }
         foreach (var side in new[]{EPlayerSide.Usec,EPlayerSide.Bear})
+        foreach (var sample in new[]{(0.20f,0.499f,true),(0.20f,0.501f,false),(1f,0.699f,true),(1f,0.701f,false)})
         {
             Setup();GameplayModeRuntime.IsAllegiance=true;
-            var friendly=Solo("allegiance-untiered-pmc",side);
-            friendly.Profile.Info.Level=100;
+            pitTeam.pitFireTeam.tieredPickup.Value=false;
+            boss.realPlayer.Profile.KarmaValue=sample.Item1;
+            var friendly=Solo("allegiance-karma-pmc",side);
             AllegiancePmcFriendship.Apply(friendly);
-            UnityEngine.Random.NextValue=1f;
+            UnityEngine.Random.NextValue=sample.Item2;
             int rolls=UnityEngine.Random.Rolls;
-            Check(AllegiancePmcFriendship.TryResolveRecruitmentAcceptance(friendly,boss.realPlayer,true,out bool offeredWithoutTier) &&
-                offeredWithoutTier && UnityEngine.Random.Rolls==rolls,"Allegiance allows a PMC offer from either faction without rolling");
-            Check(AllegiancePmcFriendship.TryResolveRecruitmentAcceptance(friendly,boss.realPlayer,false,out bool acceptsWithoutTier) &&
-                acceptsWithoutTier && UnityEngine.Random.Rolls==rolls,"Allegiance accepts eligible PMCs despite an enabled saved Tiered Pickup preference");
+            Check(AllegiancePmcFriendship.TryResolveRecruitmentAcceptance(friendly,boss.realPlayer,false,out bool accepted) &&
+                accepted==sample.Item3 && UnityEngine.Random.Rolls==rolls+1,
+                "Allegiance uses the same 50% and 70% acceptance odds for both factions: "+side+"/"+sample);
         }
         Setup();
         var untieredPmc=Solo("untiered-pmc");

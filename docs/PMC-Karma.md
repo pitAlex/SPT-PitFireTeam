@@ -18,7 +18,7 @@ Transit grants neither extraction nor quiet recovery and preserves the current d
 
 ## Tiered Pickup
 
-With Tiered Pickup on in Guns for Hire, ordinary friendly PMCs use the level and karma acceptance curve. Add the karma bonus to the level curve, then clamp the result to 0–100%. Allegiance keeps Tiered Pickup off and eligible friendly PMCs from either faction accept automatically.
+With Tiered Pickup on, ordinary friendly PMCs use the same level and karma acceptance curve in both modes. Allegiance locks Tiered Pickup on and applies the curve to eligible friendlies from either faction. Add the karma bonus to the level curve, then clamp the result to 0–100%.
 
 ```text
 level difference = player level - bot level

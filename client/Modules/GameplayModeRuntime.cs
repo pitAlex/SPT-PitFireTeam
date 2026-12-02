@@ -83,7 +83,7 @@ namespace pitTeam.Modules
                 [pitFireTeam.pitFireTeamFLAG] = false,
                 [pitFireTeam.enemyTracking] = EnemyTrackingMode.Realistic,
                 [pitFireTeam.pickupEnabled] = true,
-                [pitFireTeam.tieredPickup] = false,
+                [pitFireTeam.tieredPickup] = true,
                 [pitFireTeam.maximumPickup] = 2,
                 [pitFireTeam.recruitPickup] = true,
                 [pitFireTeam.teamEscape] = true,
