@@ -176,6 +176,7 @@ namespace pitTeam.Components
             }
 
             List<SquadRosterEntry> entries = BuildRosterEntries().ToList();
+            SocialNetworkClassPatch.RefreshFriendsListIfMissing(entries.Select(entry => entry.AccountId));
             int pinnedCount = entries.Count(entry => entry.PinnedRoster);
             UpdateRosterSections(pinnedCount);
             UpdateRosterGridLayout(entries.Count - pinnedCount);

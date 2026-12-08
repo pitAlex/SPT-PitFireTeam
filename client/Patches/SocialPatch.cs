@@ -67,6 +67,22 @@ namespace pitTeam.Patches
             }
         }
 
+        public static void RefreshFriendsListIfMissing(IEnumerable<string> accountIds)
+        {
+            var friends = socialNetworkClass?.FriendsList;
+            if (friends == null || accountIds == null)
+            {
+                return;
+            }
+
+            HashSet<string> knownAccountIds = new HashSet<string>(
+                friends.Where(member => member != null).Select(member => member.AccountId), StringComparer.Ordinal);
+            if (accountIds.Any(accountId => !string.IsNullOrWhiteSpace(accountId) && !knownAccountIds.Contains(accountId)))
+            {
+                RefreshFriendsList(true);
+            }
+        }
+
         public static void RefreshFriendsListAndSquadRoster()
         {
             SquadControlMenuUi.RequestRosterRefreshNowOrNextInject();
@@ -329,6 +345,7 @@ namespace pitTeam.Patches
             List<UpdatableChatMember> filtered = new List<UpdatableChatMember>();
             HashSet<string> seenAccountIds = new HashSet<string>(StringComparer.Ordinal);
             Dictionary<string, TeammateInviteEntry> teammatesByAccountId = LoadTeammateInviteEntries();
+            SocialNetworkClassPatch.RefreshFriendsListIfMissing(teammatesByAccountId.Keys);
 
             if (source != null)
             {
