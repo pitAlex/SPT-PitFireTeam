@@ -346,11 +346,12 @@ Items transferred through `View Backpack` have a separate strict-cargo provenanc
 - this exception settles magazine top-off or insertion and reload-safe fast-access moves before the existing live-readiness evaluator selects first primary or second primary
 - backpack inspection remains active until this provenance is recorded, preventing the idle weapon evaluator from racing the close callback
 
-Equipped gear is kept in every mode:
+Equipped gear and return eligibility
 
-- Only add into empty equipment slots. Raw Restricted acquisition tracking remains available if the item later becomes cargo; final return filtering excludes equipment still occupying a gear slot.
+- Only add into empty equipment slots. Raw acquisition tracking remains available if the item later becomes cargo.
 - A seated magazine and its loaded ammunition stay with the weapon. Exact magazines registered to a retained first-primary, second-primary or holster weapon also stay in the kit while directly in the equipped vest or normal pocket grids, even when empty or previously tracked as player-owned cargo. Their loaded rounds follow the magazine. Registration for a weapon no longer equipped does not qualify. Backpack, secure-container, nested-container and unregistered magazines remain cargo; nested-root checks prevent duplicate delivery. The same final filter supplies return mail and equipment/death-escape snapshots, preventing retained magazines from also being returned.
 - Saved squad members persist retained equipment through the escaped Default snapshot, including raid wear and consumed supplies in Restricted when Field Upkeep is enabled. Field recruits do not enter the mail-return path.
+- In Restricted with Field Upkeep off, a tracked acquired weapon in the primary, secondary or holster slot goes into the normal return flow. Its non-protected attachments, seated magazine and tracked spares follow the same return rules. Original protected parts are filtered before cloning with fresh IDs.
 
 Weapon trees are also registered through `RegisterLootedWeaponTree(...)` so patrol reload maintenance can treat picked-up weapons as carried loot and avoid wasting spawned magazines on them.
 
@@ -406,7 +407,7 @@ General rules:
 - use the matching pickup category or one-shot request for empty-slot acquisition; no additional setting is required
 - allow additive equipment acquisition in any loadout management mode when the matching category is enabled
 - require weapon pickup authorization for all empty weapon slots; retain the existing missing-primary price bypass and ordinary cargo price filters
-- in every mode, fill only empty equipment slots and keep gear that still occupies those slots; tracked loose cargo remains separately returnable
+- in every mode, fill only empty equipment slots. With raid gear persistence enabled, equipped acquisitions stay in the kit. With Restricted Field Upkeep off, tracked equipped firearms are returnable alongside ordinary cargo.
 - add easy gear equip as an explicit planner before the current carry-space planner
 - never displace occupied gear or throw it away to equip found loot
 - compare whole item trees; do not compare a weapon by disassembling it

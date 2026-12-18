@@ -752,6 +752,12 @@ If a loadout edit or gear exchange reports an error:
 
 Do not rely on restarting to automatically repair missing items or delete duplicates. Report suspected item loss or duplication with the item names and the exact transfer you attempted.
 
+### UI Fixes and nested inventory items
+
+UI Fixes’ **Standardize Grid Order** changes the order of the pockets inside rigs and backpacks. With older Fireteam versions, items inside those containers can appear missing when you open **Edit Loadout** or exchange gear in raid. Applying the edit can save the incomplete inventory. Fireteam 1.1.5 includes a compatibility fix for how it copies these containers.
+
+If nested items still appear missing, **close the editor without applying your changes**. Turn off **Standardize Grid Order** in the **UI Fixes** settings, then reopen the editor and check that the items are visible before applying.
+
 ### Conflicts with other mods
 
 Mods that change bot AI, spawning, factions, perception, grouping, or inventories can overlap with pitFireTeam. A mod appearing in the compatibility list does not cover every version, preset, or combination.

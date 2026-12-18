@@ -1,6 +1,10 @@
 using EFT;
 using HarmonyLib;
+using pitTeam.BigBrain;
+using pitTeam.Components;
+using pitTeam.Modules;
 using System;
+using UnityEngine;
 
 namespace pitTeam.Utils
 {
@@ -61,6 +65,27 @@ namespace pitTeam.Utils
 
             bot.ShootData?.EndShoot();
             bot.WeaponManager?.ShootController?.SetTriggerPressed(false);
+        }
+
+        internal static bool CanRecoverPeacefulPosture(BotOwner bot, BotFollowerPlayer? follower)
+        {
+            var grenadeDanger = bot.BewareGrenade?.GrenadeDangerPoint;
+            return follower != null && !follower.IsBackpackInspectionActive &&
+                   bot.BotState == EBotState.Active && !bot.IsDead &&
+                   bot.GetPlayer?.HealthController?.IsAlive == true &&
+                   !FollowerCombatLayer.IsFollowerCombatLayerActive(bot) &&
+                   !SainGoalEnemyBridge.HasEnemy(bot) && !follower.HasCombatHandoffSignal() &&
+                   bot.ArtilleryDangerPlace?.IsActive != true &&
+                   !(grenadeDanger?.Grenade != null && Time.time <= grenadeDanger.EndTime) &&
+                   !FollowerMedical.IsUsingMedical(bot) && !TeammateGearSwap.Protects(bot.GetPlayer);
+        }
+
+        internal static void RecoverPeacefulProne(BotOwner bot, BotFollowerPlayer? follower)
+        {
+            if (bot.BotLay?.IsLay == true && CanRecoverPeacefulPosture(bot, follower))
+            {
+                bot.BotLay.GetUp(false);
+            }
         }
 
         public static void CheckReloadTimeout(BotOwner? bot)

@@ -492,7 +492,7 @@ The category checkboxes default on and are applied before price:
 - `Pickup Valuables` covers barter items, keys, special items, info items, money, and other non-gear loot.
 - `Pickup Weapons` covers weapons, ammunition, magazines, weapon mods, and grenades.
 - `Pickup Gear` covers helmets, body armor, armored rigs, and tactical rigs.
-- Empty-slot acquisition needs no separate toggle: `Pickup Weapons` or a weapon request enables weapon acquisition, and `Pickup Gear` or a gear request enables existing empty-vest acquisition. Occupied equipment is never replaced. Equipped acquisitions stay in the escaped teammate's kit in every mode; only loose cargo remains eligible for squad-member returns. Field recruits do not send returns.
+- Empty-slot acquisition needs no separate toggle. `Pickup Weapons` or a weapon request enables weapon acquisition, and `Pickup Gear` or a gear request enables existing empty-vest acquisition. Occupied equipment is never replaced. With raid gear persistence enabled, equipped acquisitions stay in the escaped teammate's kit. Restricted with Field Upkeep off returns tracked equipped weapons through squad-member mail. Field recruits do not send returns.
 
 Crossing into or out of `Realistic` also strips the secure-container tree from saved teammate `Default` loadouts before the next profile/edit view can expose it.
 

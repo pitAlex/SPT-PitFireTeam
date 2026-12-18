@@ -269,16 +269,28 @@ namespace pitTeam.Modules
 
         private static Profile Clone(Profile source)
         {
+            using var gridOrder = InventoryGridOrderScope.ForInventory(source.Inventory);
             Profile profile = source.Clone();
             profile.Inventory = new InventoryDescriptor(source.Inventory, FullySearchedSearchController.Instance).ToInventory();
+            InventoryGridOrderScope.VerifyClone(source.Inventory.Equipment, profile.Inventory.Equipment);
             return profile;
         }
 
         // Match the descriptor used by Snapshot and the profile inventory clone above.
         // The convenience CloneItemWithSameId path omits weapon runtime state (for
         // example malfunction/chamber metadata) serialized by the Apply validator.
-        private static Item Clone(Item source) => ItemBinarySerializer.SerializeItem(source,
-            FullySearchedSearchController.Instance).Deserialize(new Dictionary<MongoID, Item>());
+        private static Item Clone(Item source)
+        {
+            Item clone = SerializeInventoryItem(source).Deserialize(new Dictionary<MongoID, Item>());
+            InventoryGridOrderScope.VerifyClone(source, clone);
+            return clone;
+        }
+
+        private static ItemDescriptor SerializeInventoryItem(Item item)
+        {
+            using var gridOrder = InventoryGridOrderScope.ForItem(item);
+            return ItemBinarySerializer.SerializeItem(item, FullySearchedSearchController.Instance);
+        }
 
         internal static IEnumerable<Item> Tree(Item item)
         {
@@ -288,8 +300,7 @@ namespace pitTeam.Modules
         private static Dictionary<string, Item> Index(InventoryEquipment player, InventoryEquipment bot) =>
             Tree(player).Concat(Tree(bot)).ToDictionary(i => (string)i.Id, i => i);
         private static string Snapshot(Item equipment) =>
-            GearSwapSnapshot.Normalize(JsonConvert.SerializeObject(
-                ItemBinarySerializer.SerializeItem(equipment, FullySearchedSearchController.Instance)));
+            GearSwapSnapshot.Normalize(JsonConvert.SerializeObject(SerializeInventoryItem(equipment)));
 
         private static string SnapshotReplay(GearSwapReplayScope scope, Dictionary<string, Item> items) =>
             scope.Snapshot(id => Snapshot(items[id]), id =>

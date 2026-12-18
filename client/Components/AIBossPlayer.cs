@@ -1856,12 +1856,24 @@ namespace pitTeam.Components
 
             _lastAttentionCommandAt = now;
             var clearedGroupIds = new HashSet<string>(StringComparer.Ordinal);
-
-            foreach (var follower in CommandFollowers)
+            var followers = CommandFollowers.Where(follower => follower != null && !follower.IsDead &&
+                follower.BotState == EBotState.Active && BossPlayers.IsFollower(follower)).ToArray();
+            var postureResets = new HashSet<BotOwner>();
+            if (!HasFollowerCombat)
             {
-                if (follower == null || follower.IsDead || follower.BotState != EBotState.Active) continue;
-                if (!BossPlayers.IsFollower(follower)) continue;
+                // Attention clears shared enemy state, so capture safety before processing any follower.
+                foreach (var follower in followers)
+                {
+                    if ((follower.BotLay?.IsLay == true || follower.Mover?.TargetPose < 0.85f) &&
+                        FollowerRecovery.CanRecoverPeacefulPosture(follower, BossPlayers.Instance?.GetFollower(follower)))
+                    {
+                        postureResets.Add(follower);
+                    }
+                }
+            }
 
+            foreach (var follower in followers)
+            {
                 try
                 {
                     bool preserveLootTransaction = IsFollowerLockedByLootCommand(follower);
@@ -1906,9 +1918,22 @@ namespace pitTeam.Components
                     {
                         FollowerRecovery.SoftReset(follower);
 
-                        if (follower.Mover?.TargetPose < 0.85f)
+                        if (postureResets.Contains(follower))
                         {
-                            follower.SetPose(1f);
+                            if (follower.BotLay?.IsLay == true)
+                            {
+                                // Use the native stance setter for an explicit peaceful order.
+                                follower.BotLay.IsLay = false;
+                                if (follower.BotLay.IsLay)
+                                {
+                                    pitFireTeam.Log.LogWarning($"[Attention] {follower.Profile?.Nickname ?? follower.ProfileId} stayed prone after the get-up request.");
+                                }
+                            }
+
+                            if (follower.Mover?.TargetPose < 0.85f)
+                            {
+                                follower.SetPose(1f);
+                            }
                         }
                     }
 

@@ -778,6 +778,7 @@ namespace pitTeam.BigBrain.Actions
                 return;
             }
 
+            FollowerRecovery.RecoverPeacefulProne(BotOwner, followerData);
             BotOwner.StopMove();
             if (followerData?.ShouldCrouchForHoldPosition() == true &&
                 (BotOwner.Mover.TargetPose > 0.15f || BotOwner.Mover.TargetPose < 0.05f))

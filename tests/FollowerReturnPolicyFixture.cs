@@ -91,7 +91,41 @@ internal static class Program
         detached.CurrentAddress = new ItemAddress { Container = new Slot { ID = "cycle", ParentItem = detached } };
         Check(!FollowerReturnPolicy.IsRetainedEquipment(detached, equipment), "bounded cyclic ancestry");
         VerifyRegisteredMagazines();
+        VerifyRestrictedWeaponReturns();
         Console.WriteLine($"PASS: {checks} follower return policy assertions.");
+    }
+
+    private static void VerifyRestrictedWeaponReturns()
+    {
+        foreach (EquipmentSlot slot in new[] { EquipmentSlot.FirstPrimaryWeapon, EquipmentSlot.SecondPrimaryWeapon, EquipmentSlot.Holster })
+        {
+            var equipment = new InventoryEquipment { Id = "equipment" };
+            var acquired = (Weapon)Put(equipment, "acquired", slot.ToString(), value: new Weapon());
+            var unusedSlot = slot == EquipmentSlot.Holster ? EquipmentSlot.FirstPrimaryWeapon : EquipmentSlot.Holster;
+            var protectedWeapon = (Weapon)Put(equipment, "protectedWeapon", unusedSlot.ToString(), value: new Weapon());
+            var seated = Put(acquired, "seated", "mod_magazine", value: new Magazine());
+            var loaded = Put(seated, "loaded", "cartridges", stack: true);
+            var rig = Put(equipment, "rig", "TacticalVest");
+            var pockets = Put(equipment, "pockets", "Pockets");
+            var spare = (Magazine)Put(rig, "spare", "main", grid: true, value: new Magazine());
+            var spareRounds = Put(spare, "spareRounds", "cartridges", stack: true);
+            var protectedSpare = (Magazine)Put(pockets, "protectedSpare", "main", grid: true, value: new Magazine());
+            var protectedRounds = Put(protectedSpare, "protectedRounds", "cartridges", stack: true);
+            var protectedIds = new HashSet<string> { protectedWeapon.Id, protectedSpare.Id, protectedRounds.Id };
+            var all = equipment.GetAllItems().ToDictionary(item => item.Id);
+            Func<Weapon, Magazine, bool> approved = (weapon, magazine) =>
+                ReferenceEquals(weapon, acquired) && (ReferenceEquals(magazine, spare) || ReferenceEquals(magazine, protectedSpare));
+            var tracked = new[] { acquired.Id, acquired.Id, seated.Id, loaded.Id, spare.Id, protectedWeapon.Id, protectedSpare.Id, protectedRounds.Id };
+            List<string> returned = FollowerReturnPolicy.GetReturnIds(true, equipment, tracked, id => all[id], approved, protectedIds);
+            Check(returned.Count == 3 && new HashSet<string>(returned).SetEquals(new[] { acquired.Id, spare.Id, spareRounds.Id }),
+                "Restricted without upkeep returns the weapon root once and its acquired fast-access spare in " + slot);
+            Check(!FollowerReturnPolicy.GetReturnIds(true, equipment, tracked, id => all[id], approved).Any(),
+                "Modes that save live equipment retain the weapon and its registered magazines in " + slot);
+            Check(!FollowerReturnPolicy.GetReturnIds(true, equipment, tracked.Where(id => id != acquired.Id), id => all[id], approved, protectedIds).Any(),
+                "An untracked equipped weapon cannot enter return mail in " + slot);
+            Check(!FollowerReturnPolicy.GetReturnIds(false, equipment, tracked, id => throw new Exception("recruit lookup"), approved, protectedIds).Any(),
+                "Restricted equipped return still requires squad membership in " + slot);
+        }
     }
 
     private static void VerifyRegisteredMagazines()

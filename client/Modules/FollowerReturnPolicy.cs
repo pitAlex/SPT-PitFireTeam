@@ -7,6 +7,9 @@ namespace pitTeam.Modules
 {
     internal static class FollowerReturnPolicy
     {
+        private static readonly EquipmentSlot[] WeaponSlots =
+            { EquipmentSlot.FirstPrimaryWeapon, EquipmentSlot.SecondPrimaryWeapon, EquipmentSlot.Holster };
+
         // An equipped root and its slotted attachments belong to the kit. Crossing any
         // grid boundary instead means cargo, except registered fast-access weapon magazines
         // handled separately when collecting return IDs.
@@ -33,11 +36,25 @@ namespace pitTeam.Modules
 
         internal static List<string> GetReturnIds(bool isSquadMember, InventoryEquipment equipment,
             IEnumerable<string> trackedIds, Func<string, Item> findItem,
-            Func<Weapon, Magazine, bool> isRegisteredMagazine = null)
+            Func<Weapon, Magazine, bool> isRegisteredMagazine = null,
+            ISet<string> protectedIdsWhenKitIsNotSaved = null)
         {
             var result = new HashSet<string>(StringComparer.Ordinal);
             if (!isSquadMember || equipment == null || trackedIds == null) return result.ToList();
-            HashSet<string> kitMagazineIds = GetKitMagazineItemIds(equipment, isRegisteredMagazine);
+            var weapons = WeaponSlots.Select(slot => equipment.GetSlot(slot)?.ContainedItem).OfType<Weapon>().ToArray();
+            var returningWeapons = new HashSet<string>(StringComparer.Ordinal);
+            if (protectedIdsWhenKitIsNotSaved != null)
+            {
+                var tracked = new HashSet<string>(trackedIds, StringComparer.Ordinal);
+                trackedIds = tracked;
+                foreach (Weapon weapon in weapons)
+                    if (tracked.Contains(weapon.Id) && !protectedIdsWhenKitIsNotSaved.Contains(weapon.Id))
+                        returningWeapons.Add(weapon.Id);
+            }
+
+            var retainedWeapons = weapons.Where(weapon => !returningWeapons.Contains(weapon.Id)).ToArray();
+            HashSet<string> kitMagazineIds = GetKitMagazineItemIds(equipment, retainedWeapons, isRegisteredMagazine,
+                protectedIdsWhenKitIsNotSaved);
             foreach (string id in trackedIds)
             {
                 Item root = findItem(id);
@@ -45,20 +62,18 @@ namespace pitTeam.Modules
                 // A tracked container can become equipped: retain its shell without
                 // losing the separately returnable cargo that originally rode inside it.
                 foreach (Item item in new[] { root }.Concat(root.GetAllItems()))
-                    if (item != null && !kitMagazineIds.Contains(item.Id) && !IsRetainedEquipment(item, equipment))
+                    if (item != null && !kitMagazineIds.Contains(item.Id) &&
+                        (returningWeapons.Contains(item.Id) || !IsRetainedEquipment(item, equipment)))
                         result.Add(item.Id);
             }
             return result.ToList();
         }
 
-        private static HashSet<string> GetKitMagazineItemIds(InventoryEquipment equipment,
-            Func<Weapon, Magazine, bool> isRegisteredMagazine)
+        private static HashSet<string> GetKitMagazineItemIds(InventoryEquipment equipment, Weapon[] weapons,
+            Func<Weapon, Magazine, bool> isRegisteredMagazine, ISet<string> protectedIds)
         {
             var ids = new HashSet<string>(StringComparer.Ordinal);
-            if (isRegisteredMagazine == null) return ids;
-            var weapons = new[] { EquipmentSlot.FirstPrimaryWeapon, EquipmentSlot.SecondPrimaryWeapon, EquipmentSlot.Holster }
-                .Select(slot => equipment.GetSlot(slot)?.ContainedItem).OfType<Weapon>().ToArray();
-            if (weapons.Length == 0) return ids;
+            if (protectedIds == null && (isRegisteredMagazine == null || weapons.Length == 0)) return ids;
             foreach (EquipmentSlot slot in new[] { EquipmentSlot.TacticalVest, EquipmentSlot.Pockets })
             {
                 Item root = equipment.GetSlot(slot)?.ContainedItem;
@@ -68,8 +83,9 @@ namespace pitTeam.Modules
                     // Only reload-ready grid contents, not a nested bag or a cargo gun's magazine.
                     // Registration alone is insufficient once a weapon or its spares become cargo.
                     if (magazine.CurrentAddress?.Container is not Grid grid ||
-                        !ReferenceEquals(grid.ParentItem, root) ||
-                        !weapons.Any(weapon => isRegisteredMagazine(weapon, magazine))) continue;
+                        !ReferenceEquals(grid.ParentItem, root)) continue;
+                    if (protectedIds?.Contains(magazine.Id) != true &&
+                        (isRegisteredMagazine == null || !weapons.Any(weapon => isRegisteredMagazine(weapon, magazine)))) continue;
                     ids.Add(magazine.Id);
                     foreach (Item child in magazine.GetAllItems()) ids.Add(child.Id);
                 }

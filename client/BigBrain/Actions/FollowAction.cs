@@ -82,6 +82,7 @@ namespace pitTeam.BigBrain.Actions
         private bool playSecondWeaponWatch;
 
         private bool poseCorrected;
+        private readonly FollowerPlayerClearance playerClearance = new FollowerPlayerClearance();
 
         /// <summary>
         /// Tracks committed cover point and sector anchor for stable hold behavior.
@@ -146,20 +147,35 @@ namespace pitTeam.BigBrain.Actions
             followerData ??= BossPlayers.Instance?.GetFollower(BotOwner);
             if (followerData?.IsBackpackInspectionActive == true)
             {
+                playerClearance.Stop(BotOwner);
                 HoldForBackpackInspection();
                 return;
             }
 
             if (!TryGetBossAndPlayer())
             {
+                playerClearance.Stop(BotOwner);
                 BotOwner.StopMove();
                 return;
             }
 
-            SetPatrolEnabled(ShouldRunPatrolMode(followerData?.CanPatrol == true));
-
             try
             {
+                FollowerRecovery.RecoverPeacefulProne(BotOwner, followerData);
+                if (playerClearance.Update(BotOwner, bossData?.realPlayer))
+                {
+                    movingToSettlePoint = false;
+                    movingToPatrolPoint = false;
+                    ReleaseSettleDestinationClaim();
+                    coverCommitment.ClearCommitment();
+                    ResetFollowFormation();
+                    ResetFollowRouteProgress();
+                    followSprintRequested = false;
+                    return;
+                }
+
+                SetPatrolEnabled(ShouldRunPatrolMode(followerData?.CanPatrol == true));
+
                 if (patrolEnabled)
                 {
                     Patrol();
@@ -172,6 +188,7 @@ namespace pitTeam.BigBrain.Actions
             catch (Exception ex)
             {
                 Modules.Logger.LogError(ex);
+                playerClearance.Stop(BotOwner);
                 BotOwner.StopMove();
             }
             FollowerSoundAwareness.ApplyLook(BotOwner);
@@ -179,6 +196,7 @@ namespace pitTeam.BigBrain.Actions
 
         public override void Stop()
         {
+            playerClearance.Stop(BotOwner);
             ReleaseSettleDestinationClaim();
             followerData?.SetBackpackInspectionActive(false);
             base.Stop();

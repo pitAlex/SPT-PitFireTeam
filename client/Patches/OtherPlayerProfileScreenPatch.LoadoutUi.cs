@@ -6,6 +6,7 @@ using EFT.InputSystem;
 using EFT.InventoryLogic;
 using EFT.UI;
 using EFT.UI.DragAndDrop;
+using pitTeam.Modules;
 using SPT.Common.Http;
 using System;
 using System.Collections.Generic;
@@ -353,9 +354,15 @@ namespace pitTeam.Patches
 
             try
             {
-                CaptureLoadoutEditorOriginalPinLocks(ActiveProfileSession?.Profile?.Inventory?.Stash);
+                Profile sourceProfile = ActiveProfileSession?.Profile;
+                if (sourceProfile?.Inventory?.Stash == null) return false;
+                CaptureLoadoutEditorOriginalPinLocks(sourceProfile.Inventory.Stash);
 
-                Profile baseProfile = ActiveProfileSession?.Profile?.Clone();
+                Profile baseProfile;
+                using (InventoryGridOrderScope.ForInventory(sourceProfile.Inventory))
+                {
+                    baseProfile = sourceProfile.Clone();
+                }
                 InventoryEquipment editorEquipment = ResolveLoadoutEditorSourceEquipment(profile);
                 if (baseProfile?.Inventory == null || editorEquipment == null)
                 {
@@ -372,6 +379,8 @@ namespace pitTeam.Patches
                 };
 
                 baseProfile.Inventory = inventoryDescriptor.ToInventory();
+                InventoryGridOrderScope.VerifyClone(sourceProfile.Inventory.Stash, baseProfile.Inventory.Stash);
+                InventoryGridOrderScope.VerifyClone(editorEquipment, baseProfile.Inventory.Equipment);
                 ApplyLoadoutEditorOriginalPinLocks(baseProfile.Inventory?.Stash);
 
                 editorProfile = baseProfile;
@@ -391,12 +400,15 @@ namespace pitTeam.Patches
 
         private static InventoryEquipment ResolveLoadoutEditorSourceEquipment(ResultProfile profile)
         {
-            InventoryEquipment clonedEquipment = profile?.Equipment?.CloneItemWithSameId() as InventoryEquipment;
-            if (clonedEquipment == null)
+            InventoryEquipment source = profile?.Equipment;
+            if (source == null)
             {
                 return null;
             }
 
+            using var gridOrder = InventoryGridOrderScope.ForItem(source);
+            InventoryEquipment clonedEquipment = source.CloneItemWithSameId() as InventoryEquipment;
+            InventoryGridOrderScope.VerifyClone(source, clonedEquipment);
             SanitizeLoadoutEditorEquipment(clonedEquipment);
             return clonedEquipment;
         }
@@ -2249,12 +2261,15 @@ namespace pitTeam.Patches
 
         private static InventoryEquipment CreateSanitizedLoadoutEditorSaveEquipment()
         {
-            InventoryEquipment sanitizedEquipment = LoadoutEditorProfile?.Inventory?.Equipment?.CloneItemWithSameId() as InventoryEquipment;
-            if (sanitizedEquipment == null)
+            InventoryEquipment equipment = LoadoutEditorProfile?.Inventory?.Equipment;
+            if (equipment == null)
             {
                 throw new InvalidOperationException("Loadout editor equipment was unavailable for save.");
             }
 
+            using var gridOrder = InventoryGridOrderScope.ForItem(equipment);
+            InventoryEquipment sanitizedEquipment = equipment.CloneItemWithSameId() as InventoryEquipment;
+            InventoryGridOrderScope.VerifyClone(equipment, sanitizedEquipment);
             SanitizeLoadoutEditorEquipment(sanitizedEquipment);
             return sanitizedEquipment;
         }

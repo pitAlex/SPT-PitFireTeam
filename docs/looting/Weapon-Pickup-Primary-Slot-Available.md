@@ -339,7 +339,7 @@ The matrix below records the retired capacity-credit formula, not current accept
 | WI-10 | Compatible magazines arrive one at a time | Same final inventory state produces the same final decision | P4/P5 | Secondary manual-transfer path passed; cargo manual/loose-pickup fix implemented, runtime pending |
 | WI-11 | Primary becomes occupied before support promotion | Keep candidate in support | P5 | Implemented; runtime pending |
 | WI-12 | Follower dies or enters combat during promotion | Do not start the move; dead/inactive completion does not rebind | P5/P6 | Implemented; runtime pending |
-| WI-13 | `Restricted` follower extracts after equip | Weapon and supporting acquired magazines remain return cargo | P6 | Not started |
+| WI-13 | `Restricted` follower extracts after equip with Field Upkeep off | Tracked weapon and acquired magazines go through the courier, with protected parts excluded | P6 | Implemented, live extraction pending |
 | WI-14 | `Immersive` or `Realistic` follower extracts after equip | Accepted equipment remains part of the saved kit | P6 | Not started |
 | WI-15 | A newly found weapon and spare are compatible with a loose spare carried beside an existing cargo weapon | No occupied-weapon replacement or upgrade comparison is planned | Weapon comparison | Outside core scope |
 | WI-16 | A tracked cargo weapon and spare are in backpack, then a new compatible source spare is found | Move the new spare and loose cargo spare into fast access with reload reserve, then promote the cargo weapon from live state | P2 | Implemented; runtime pending |
