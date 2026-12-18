@@ -1221,7 +1221,7 @@ namespace pitTeam.Patches
                     owner.GetPlayer.Profile.Info.Side = spawnSide;
                 }
 
-                botSpawnerClass.ActivateBotCallback(owner, botsData, _ => { }, shallBeGroup, stopWatch);
+                ActivatePitFireTeamBot(botSpawnerClass, owner, botsData, _ => { }, shallBeGroup, stopWatch);
             };
 
 
@@ -1333,7 +1333,7 @@ namespace pitTeam.Patches
                     owner.GetPlayer.Profile.Info.Side = EPlayerSide.Savage;
                 }
 
-                botSpawnerClass.ActivateBotCallback(owner, botsData, spawned =>
+                ActivatePitFireTeamBot(botSpawnerClass, owner, botsData, spawned =>
                 {
                     Modules.Logger.LogInfo(
                         $"SpawnDebugScav spawned {spawned.Profile?.Nickname ?? "scav"} at {position}");

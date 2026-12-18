@@ -349,6 +349,7 @@ namespace pitTeam.Modules
         {
             List<RecoverableGearCandidate> snapshot = new List<RecoverableGearCandidate>();
             HashSet<string> seenItemIds = new HashSet<string>(StringComparer.Ordinal);
+            var protectedIds = InteractableObjects.GetProtectedIdsForEquippedWeaponReturns();
             int sequence = 0;
 
             foreach (BotOwner bot in squadBots ?? Enumerable.Empty<BotOwner>())
@@ -369,7 +370,9 @@ namespace pitTeam.Modules
                     }
 
                     EquipmentSlot sourceSlot = ResolveEquipmentSlotForItem(equipment, trackedItem);
-                    Item clone = trackedItem.CloneItemWithSameId();
+                    Item source = InteractableObjects.GetTrackedReturnSource(trackedItem, protectedIds);
+                    if (source == null) continue;
+                    Item clone = ReferenceEquals(source, trackedItem) ? source.CloneItemWithSameId() : source;
                     snapshot.Add(new RecoverableGearCandidate(
                         clone,
                         bot.Position,

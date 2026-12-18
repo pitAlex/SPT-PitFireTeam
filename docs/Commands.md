@@ -163,7 +163,7 @@ Behavior:
 - Clears active command state and immediately restores both Aggression and Self-Determination to their configured values by clearing command overrides.
 - Temporarily suppresses enemy enforcement.
 - Clears current goal enemy and known enemy memory.
-- Soft-resets follower recovery and forces upright pose.
+- Soft-resets follower recovery. Followers whose squad was already out of combat get up from prone and stand when safe to do so.
 - If SAIN addon combat is active, asks the addon bridge to force-release follower combat state.
 - Followers answer `Roger`.
 - Does not create new command state.
@@ -243,6 +243,7 @@ Execution:
 - Before replacing a chase route that starts by pointing backward, follow checks whether it can safely join one of the first forward corners of the new route. If the connection is blocked and the follower is still advancing, it keeps its current route for up to 0.4 seconds and retries. A genuine leader reversal can take effect immediately. Door approaches use native path handling.
 - Staggered follow starts after sustained travel of at least 4m while sprinting or 6m while walking. Short movements in place keep the existing settle behavior. While the player runs, followers refresh a nearby destination early and use the player's forward progress to decide when to slow down. When the player slows or stops, followers can keep sprinting inside the follow radius and walk the final 3.5m to their position. Doorways and unreachable offsets use the ordinary follow route.
 - After the player stops, a follower within the follow radius can finish approaching its position for up to three seconds before returning to ordinary settling. The formation applies to peaceful follow of the human player. The Debug recorder captures the selected position, actual speed and native foliage contact.
+- During peaceful follow or patrol, a follower walks a short step sideways when the player holds movement toward them at close range, including when their body blocks the player's movement. The step requires a clear route on the same level with room for the follower to stop. The follower pauses briefly to let the player pass before resuming their usual behavior.
 - When enabled, `CanPatrol` is treated as patrol intent, not immediate patrol ownership:
   - before patrol arms, boss/player movement resets the patrol runtime gate and the follower behaves like normal follow
   - if the follower is outside normal follow range, the follower catches up with normal follow behavior before patrol can arm
@@ -275,7 +276,7 @@ Targeting:
 Execution:
 
 - `GestureCommandAction.HandleHoldPosition()`
-- Stops movement.
+- Stops movement and keeps the follower in place while Hold is active.
 - Forces crouch when configured by command state.
 - Applies command look override if present; otherwise random look-around.
 - Persistent until replaced, cleared, or interrupted by command management.

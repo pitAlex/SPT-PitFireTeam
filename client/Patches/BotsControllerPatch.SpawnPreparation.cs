@@ -63,6 +63,15 @@ namespace pitTeam.Patches
             if (!FollowerRaidHealthRetention.Begin(bot)) bot.GetPlayer.ActiveHealthController.RestoreFullHealth();
         }
 
+        private static void ActivatePitFireTeamBot(BotSpawner spawner, BotOwner bot, BotCreationData data,
+            Action<BotOwner> callback, bool nativeGroup, Stopwatch spawnWatch)
+        {
+            // These spawns have no wave trigger. Older More Bots API hunt listeners
+            // read the trigger ID during OnBotCreated and expect a string.
+            if (data.SpawnParams is { } spawnParams) spawnParams.Id_spawn ??= string.Empty;
+            spawner.ActivateBotCallback(bot, data, callback, nativeGroup, spawnWatch);
+        }
+
         private static async Task SpawnSavedFollower(BotsController controller, BotCreatorClient creator, BotCreationData data,
             Profile profile, PositionNote position, BotZone zone, pitAIBossPlayer leader, EPlayerSide side, bool nativeGroup,
             Func<BotOwner, BotZone, BotsGroup> getGroup, Func<BotOwner, BotFollowerPlayer> attach,
@@ -167,7 +176,7 @@ namespace pitTeam.Patches
                         int countBeforeCallback = spawner._inSpawnProcess;
                         try
                         {
-                            spawner.ActivateBotCallback(prepared, data, null, nativeGroup, spawnWatch);
+                            ActivatePitFireTeamBot(spawner, prepared, data, null, nativeGroup, spawnWatch);
                         }
                         finally
                         {

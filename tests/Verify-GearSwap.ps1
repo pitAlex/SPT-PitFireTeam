@@ -213,8 +213,8 @@ $itemClone = $itemClone.Replace('/* ITEM CLONE */', (Get-Region $session '      
 $itemCloneSource = Join-Path $temporary 'GearSwapItemClone.cs'
 [IO.File]::WriteAllText($itemCloneSource, $itemClone)
 $itemCloneExe = Join-Path $temporary 'GearSwapItemClone.exe'
-$itemCloneArgs = @($snapshotArgs | Where-Object { $_ -notlike '/out:*' }) + "/out:$itemCloneExe"
-& dotnet @itemCloneArgs $itemCloneSource
+$itemCloneArgs = @($snapshotArgs | Where-Object { $_ -notlike '/out:*' }) + "/out:$itemCloneExe" + '/nullable:annotations'
+& dotnet @itemCloneArgs $itemCloneSource (Join-Path $RepositoryRoot 'client/Modules/InventoryGridOrderScope.cs')
 if ($LASTEXITCODE -ne 0) { throw 'Gear Swap descriptor clone fixture compilation failed' }
 & $itemCloneExe
 if ($LASTEXITCODE -ne 0) { throw 'Gear Swap descriptor clone fixture failed' }

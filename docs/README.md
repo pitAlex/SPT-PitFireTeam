@@ -9,6 +9,7 @@ These documents describe pitFireTeam core and shared behavior. The optional SAIN
 | [Architecture](Architecture.md) | Client/server ownership, lifecycle invariants and source map |
 | [Release-test checklist](validation/Release-Test-2026-11-05.md) | Matching Release artifacts, package audit and live-test matrix |
 | [SPT compatibility](SPT-Compatibility.md) | Build/reference baseline and packaging boundaries |
+| [Core 1.1.5 release notes](releases/Release-1.1.5.md) | Equipped weapon loot returns in Restricted |
 | [Core 1.1.4 release notes](releases/Release-1.1.4.md) | PMC recruitment and karma, My Squad compatibility and neutral AI chip damage |
 | [Core 1.1.4 validation](validation/Release-1.1.4.md) | Chip damage, native damage boundaries and version/build checks |
 | [Core 1.1.1 release notes](releases/Release-1.1.1.md) | Teammate reliability, roster UI and companion compatibility changes |

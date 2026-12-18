@@ -70,6 +70,7 @@ Current phase behavior:
 - items moved onto the teammate are removed from the player stash
 - items moved back from the teammate are returned to the player stash
 - spawned follower gear is protected from raid loss and cannot be extracted with
+- with Field Upkeep off, equipped tracked loot weapons and their tracked magazines use the courier return path when the squadmate extracts with them. Protected equipment stays with the saved kit.
 - with Field Upkeep enabled, escaped `Default` teammates persist their live in-raid equipment state like `Immersive`, with tracked follower-loot/player-given item ids, other teammates' protected gear ids, and the non-Realistic managed secure-container tree stripped before saving
 - original saved magazines remain protected during upkeep after extraction or death: missing magazine shells are restored empty, while surviving magazines retain their live cartridges; acquired loot magazines are not restored
 - magazine recovery uses free compatible grid space or the magazine's original empty weapon slot; if recovery cannot fit safely, maintenance retains the previous saved equipment and logs the failure instead of committing magazine loss
@@ -148,6 +149,8 @@ Real item ownership transfer currently applies only when all of these are true:
 - the user presses `Done`
 
 The edit overlay itself is still staged. Dragging items in the editor does not change the saved profile or live stash until `Done`.
+
+Fireteam copies inventory grids in template order when building its drafts and snapshots. This preserves nested items when UI Fixes displays grids in a different order. The editor and in-raid gear exchange reject drafts that lose items or change their container addresses during copying.
 
 On `Done`, the client sends two item snapshots to the server:
 
@@ -411,6 +414,8 @@ When an `Immersive`, `Realistic` / internal `Extreme`, or `Restricted` teammate 
 - non-Realistic modes still strip the secure-container tree before saving; Realistic keeps it
 
 Newly equipped gear and slotted attachments remain in the filtered live snapshot whenever raid equipment persistence is enabled. Return admission checks saved squad membership first; field recruits send no loot returns, avoiding duplication with their later invitation profile.
+
+Restricted without Field Upkeep keeps the saved Default kit. A tracked raid-acquired firearm still in primary, secondary or holster returns through the courier along with its non-protected attachments and returnable magazines. Death-escape recovery uses the same item classification and its normal carry rules.
 
 When a `Restricted` teammate dies while using `Default` with Field Upkeep enabled:
 

@@ -120,7 +120,7 @@ namespace pitTeam.Modules
 
             if (trackedItemCount > 0 && _toSendItems.Count == 0)
             {
-                Logger.LogInfo($"[Loot] Raid-end follower return had {trackedItemCount} tracked item id(s), but no returnable cargo roots remained after membership/equipment filtering.");
+                Logger.LogInfo($"[Loot] Raid-end follower return had {trackedItemCount} tracked item id(s), but no returnable roots remained after membership/equipment filtering.");
             }
 
             Dictionary<string, object>? member = null;
@@ -207,8 +207,9 @@ namespace pitTeam.Modules
             }
 
             var storedItems = GetReturnItemIds(bot);
+            var protectedIds = GetProtectedIdsForEquippedWeaponReturns();
             Logger.LogInfo($"[Loot] Squadmate '{bot.Profile?.Nickname ?? bot.ProfileId}' return policy: " +
-                $"tracked={GetStoredItems(bot.ProfileId)?.Count ?? 0}, cargoIds={storedItems.Count}; equipped gear stays in kit.");
+                $"tracked={GetStoredItems(bot.ProfileId)?.Count ?? 0}, returnIds={storedItems.Count}, returnEquippedWeapons={protectedIds != null}.");
             if (storedItems == null)
             {
                 return;
@@ -234,10 +235,12 @@ namespace pitTeam.Modules
                     continue;
                 }
 
-                Item returnedItem = item.CloneItem();
+                Item source = GetTrackedReturnSource(item, protectedIds);
+                if (source == null) continue;
+                Item returnedItem = source.CloneItem();
                 _toSendItems.Add(returnedItem);
-                _returnSourceItemIds[returnedItem.Id] = GetItemTreeIds(item).ToArray();
-                RecordReturnItemLineage(item, returnedItem, _returnOriginalIdByReturnId);
+                _returnSourceItemIds[returnedItem.Id] = GetItemTreeIds(source).ToArray();
+                RecordReturnItemLineage(source, returnedItem, _returnOriginalIdByReturnId);
                 gathered.Add(stored);
             }
         }
@@ -2377,6 +2380,37 @@ namespace pitTeam.Modules
             bot != null && BossPlayers.Instance?.GetFollower(bot) is BotFollowerPlayer follower &&
             follower is not BossFollowerPlayer && follower.IsSquadMate;
 
+        internal static HashSet<string> GetProtectedIdsForEquippedWeaponReturns() =>
+            GameplayModeRuntime.GetEffectiveValue(pitFireTeam.loadoutManagementMode, pitFireTeam.DefaultLoadoutManagementMode) ==
+                LoadoutManagementMode.Restricted && !GameplayModeRuntime.GetEffectiveValue(pitFireTeam.restrictedGearMaintenance, false)
+                ? GetProtectedFollowerEquipmentIds()
+                : null;
+
+        internal static Item GetTrackedReturnSource(Item item, ISet<string> protectedIds)
+        {
+            if (protectedIds == null || item is not (Weapon or Magazine)) return item;
+            if (protectedIds.Contains(item.Id)) return null;
+
+            try
+            {
+                if (!item.GetAllItems().Any(part => protectedIds.Contains(part.Id))) return item;
+
+                // Return clones use new IDs. Remove protected parts from a detached copy
+                // using their live IDs before preparing the mail and insurance lineage.
+                Item source = item.CloneItemWithSameId();
+                foreach (Item part in source.GetAllItems().Where(part => protectedIds.Contains(part.Id)).ToArray())
+                    part.Parent?.Remove(part, false);
+                if (!source.GetAllItems().Any(part => protectedIds.Contains(part.Id))) return source;
+
+                Logger.LogError($"[Loot] Could not remove protected parts from tracked return item '{item.Id}'.");
+            }
+            catch (Exception ex)
+            {
+                Logger.LogError($"[Loot] Failed to prepare tracked return item '{item.Id}': {ex}");
+            }
+            return null;
+        }
+
         internal static List<string> GetReturnItemIds(BotOwner bot)
         {
             // Membership is the admission gate, before inventory or ownership checks.
@@ -2384,7 +2418,8 @@ namespace pitTeam.Modules
             var controller = bot.GetPlayer?.InventoryController;
             return FollowerReturnPolicy.GetReturnIds(true, controller?.Inventory?.Equipment,
                 GetStoredItems(bot.ProfileId), id => FindStoredReturnItem(controller, id),
-                (weapon, magazine) => IsApprovedLootedWeaponMagazine(bot, weapon, magazine));
+                (weapon, magazine) => IsApprovedLootedWeaponMagazine(bot, weapon, magazine),
+                GetProtectedIdsForEquippedWeaponReturns());
         }
 
         public static List<string>? GetStoredItems(string bot)
