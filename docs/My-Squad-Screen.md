@@ -278,6 +278,8 @@ Supported group actions:
 - detect in-group state for badges
 - show toast feedback for accepted/failed invite and removal flows
 
+The native invite only reaches accounts in the client's cached friends list, which is loaded at login. A full roster rebuild and the native invite list therefore refresh that list when a roster teammate is missing from it. Without this, a member the server adds after login, such as a Goon unlocked by a quest hand-in, could not be invited until the game restarted.
+
 Canceling the stock `Remove from group` confirmation is treated as a normal no-op: the teammate stays in the group and no removal-failed toast is shown.
 
 The roster also uses the opening group snapshot from `SquadSideSelectionFlow` so group badges can stay coherent while the side-selection screen is being opened.
