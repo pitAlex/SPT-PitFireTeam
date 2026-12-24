@@ -59,7 +59,7 @@ The hook runs after Core's debounce accepts the command. Repeated accepted Atten
 
 ## Status Report and enemy markers
 
-Core owns rendering, aggregation, display settings, death-marker timers and report sound/direction. Ready SAINGrunt supplies a passive `SainEnemyContact` instead of using EFT's goal as the displayed contact.
+Core owns rendering, aggregation, display settings, death-marker timers and report sound/direction. Ready SAINGrunt supplies a passive `SainEnemyContact` instead of using EFT's goal as the displayed contact. The [magnified optic behavior](../../docs/Commands.md#magnified-optics) also applies to addon contacts.
 
 - A living accepted EFT goal is required, including On Your Own. The selected native enemy must be valid, known, active, alive and have a last-known position. Exact identity equality between the EFT and native goals is not required.
 - The yellow `!` uses the permitted [tracking position](Enemy-Tracking.md): genuine last-known location in Realistic, and the eligible accepted goal's live projection in Simple. Red requires native visible/shootable contact and a finite sight age from 0 to 0.35 seconds.

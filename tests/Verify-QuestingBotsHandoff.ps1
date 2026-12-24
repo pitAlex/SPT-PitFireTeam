@@ -28,7 +28,7 @@ foreach ($method in @('Destroy','RemoveBotFollower')) {
 }
 $follower = Get-Content -Raw (Join-Path $RepositoryRoot 'client/Components/BotFollowerPlayer.cs')
 $dismiss = [regex]::Match($follower,'(?ms)^        public virtual void Dismiss\(.*?^        \}').Value
-if ($dismiss -notmatch 'finally\s*\{\s*FollowerQuestingBots.Release\(_bot\);' -or $follower.Contains('SPTQuestingBots.Components.BotObjectiveManager')) { throw 'Dismissal cleanup or obsolete Questing Bots implementation changed' }
+if ($dismiss -notmatch 'finally\s*\{[^{}]*\bFollowerQuestingBots\.Release\(_bot\);' -or $follower.Contains('SPTQuestingBots.Components.BotObjectiveManager')) { throw 'Dismissal cleanup or obsolete Questing Bots implementation changed' }
 $sdk = dotnet --list-sdks | Select-Object -Last 1
 if ($sdk -notmatch '^(\S+) \[(.+)\]$') { throw 'SDK missing' }
 $compiler = Join-Path $Matches[2] ($Matches[1]+'/Roslyn/bincore/csc.dll')
@@ -40,7 +40,9 @@ try {
     Copy-Item -LiteralPath $harmony -Destination $temporary
     Get-ChildItem (Join-Path $GameRoot 'BepInEx/core') -Filter '*.dll' | Where-Object Name -ne '0Harmony.dll' | Copy-Item -Destination $temporary
     foreach ($absent in @($false,$true)) {
-        $exe = Join-Path $temporary ("Questing-$absent.exe")
+        # Give only the fixture with the native stub the assembly name used in production.
+        $exeName = if ($absent) { 'QuestingWithoutPlugin.exe' } else { 'QuestingBots-Client.exe' }
+        $exe = Join-Path $temporary $exeName
         $arguments = @($compiler,'/nologo','/target:exe','/langversion:latest','/nullable:annotations','/nostdlib+',"/out:$exe","/reference:$harmony")
         if ($absent) { $arguments += '/define:NO_QUESTING_BOTS' }
         foreach ($reference in @('mscorlib.dll','System.dll','System.Core.dll')) { $arguments += '/reference:'+(Join-Path $framework $reference) }

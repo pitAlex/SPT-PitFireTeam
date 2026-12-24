@@ -179,7 +179,8 @@ $testRoot = Join-Path ([IO.Path]::GetTempPath()) ('pitFireTeam-recruitment-' + [
 New-Item -ItemType Directory -Path $testRoot | Out-Null
 try {
     $sourcePath = Join-Path $testRoot 'Recruitment.cs'
-    $exePath = Join-Path $testRoot 'Recruitment.exe'
+    # The fixture contains the SAIN type that production resolves by assembly name.
+    $exePath = Join-Path $testRoot 'SAIN.exe'
     [IO.File]::WriteAllText($sourcePath, $code)
     $harmony = Join-Path $RepositoryRoot 'client/libs/0Harmony.dll'
     Copy-Item -LiteralPath $harmony -Destination $testRoot
