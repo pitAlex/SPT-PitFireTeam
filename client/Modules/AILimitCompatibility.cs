@@ -14,7 +14,7 @@ namespace pitTeam.Modules
 
         public static void PatchIfInstalled(Harmony harmony)
         {
-            if (patchAttempted)
+            if (!pitFireTeam.LegacyOptionalModHooksEnabled || patchAttempted)
             {
                 return;
             }

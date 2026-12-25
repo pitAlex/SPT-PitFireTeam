@@ -61,6 +61,13 @@ namespace pitTeam.Modules
 {
     public static class Logger { public static int Errors; public static void LogError(object message) { Errors++; } }
 }
+namespace pitTeam
+{
+    internal static class pitFireTeam
+    {
+        internal static bool LegacyOptionalModHooksEnabled { get; set; } = true;
+    }
+}
 #if !NO_QUESTING_BOTS
 namespace QuestingBots.Components
 {
@@ -94,6 +101,23 @@ internal static class QuestingBotsHandoffChecks
         Check(!BotOwnerUpdateHub.HasFollowerSubscribers, "absent mod must not register a callback");
         Check(ordinary.GetPlayer.HealthController.Listeners == 0 && Logger.Errors == 0, "absent mod must stay silent and leave no listeners");
 #else
+        var unqualifiedBot = new BotOwner();
+        var unqualifiedManager = new QuestingBots.Components.BotObjectiveManager();
+        unqualifiedManager.Initialize(true);
+        unqualifiedBot.GetPlayer.gameObject.Objective = unqualifiedManager;
+        pitTeam.pitFireTeam.LegacyOptionalModHooksEnabled = false;
+        FollowerQuestingBots.Pause(unqualifiedBot);
+        Tick(unqualifiedBot);
+        Check(!(bool)typeof(FollowerQuestingBots)
+            .GetField("resolved", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static).GetValue(null),
+            "an unqualified integration must skip reflection");
+        Check(unqualifiedManager.IsQuestingAllowed && unqualifiedManager.Stops == 0,
+            "an installed but unqualified integration must leave its objectives alone");
+        Check(Retained == 0 && !BotOwnerUpdateHub.HasFollowerSubscribers &&
+            unqualifiedBot.GetPlayer.HealthController.Listeners == 0,
+            "an unqualified integration must never take ownership or subscribe");
+        pitTeam.pitFireTeam.LegacyOptionalModHooksEnabled = true;
+
         foreach (bool originallyAllowed in new[] { false, true })
         {
             var bot = new BotOwner();

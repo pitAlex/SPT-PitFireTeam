@@ -61,7 +61,7 @@ namespace pitTeam.Modules
 
         public static void PatchIfInstalled(Harmony harmony)
         {
-            if (patchAttempted)
+            if (!pitFireTeam.LegacyOptionalModHooksEnabled || patchAttempted)
             {
                 return;
             }
@@ -118,7 +118,8 @@ namespace pitTeam.Modules
 
         public static void ClaimFollower(BotOwner bot)
         {
-            if (bot == null || !Chainloader.PluginInfos.ContainsKey(OrbitPluginId))
+            if (!pitFireTeam.LegacyOptionalModHooksEnabled || bot == null ||
+                !Chainloader.PluginInfos.ContainsKey(OrbitPluginId))
             {
                 return;
             }

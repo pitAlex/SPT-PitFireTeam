@@ -59,6 +59,7 @@ types
 /LOCAL.md
 /local.md
 /TASKS.md
+/migrationDocs/
 *.csproj.lscache
 /video/
 /server/refs/

@@ -210,15 +210,20 @@ namespace pitTeam
 
     [BepInPlugin("xyz.pit.fireteam", "PitAlex-PitFireTeam", "1.1.5")]
     [BepInDependency("xyz.drakia.bigbrain")]
+#if NETFRAMEWORK
     [BepInDependency(pitFireTeam.SainPluginId, BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency(pitFireTeam.MenuOverhaulPluginId, BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency(OtherPlayerProfileScreenPatch.InterfaceBackportPluginId, BepInDependency.DependencyFlags.SoftDependency)]
+#endif
     public class pitFireTeam : BaseUnityPlugin
     {
         public const string SainPluginId = "me.sol.sain";
         public const string SainAddonPluginId = "xyz.pit.fireteam.sainaddon";
         public const string SeparateHostilityPluginId = "dk.sptplugins.separatehostility";
         public const string MenuOverhaulPluginId = "com.moxopixel.menuoverhaul";
+        // A release of an optional mod on a new SPT line does not qualify our existing integration.
+        internal static bool LegacyOptionalModHooksEnabled { get; } =
+            typeof(RequestHandler).Assembly.GetName().Version is { Major: 4, Minor: 1 };
         internal const LoadoutManagementMode DefaultLoadoutManagementMode = LoadoutManagementMode.Immersive;
         private const string StartupRecoveryNoticeRoute = "/singleplayer/pitfireteam/recovery-notice";
         private const string StartupRecoveryNoticeAckRoute = "/singleplayer/pitfireteam/recovery-notice/ack";
@@ -665,7 +670,7 @@ namespace pitTeam
             new TeammateEquipmentBuildsInspectButtonsPatch().Enable();
             new TeammateEquipmentBuildsListViewPatch().Enable();
 
-            // SAIN/Donuts patches
+            // External SAIN patches
             if (IsSAINInstalled)
             {
                 SAINPatch.PatchSAINIfInstalled(harmony);
@@ -874,6 +879,7 @@ namespace pitTeam
 
         private static bool HasPlugin(string pluginId)
         {
+            if (!LegacyOptionalModHooksEnabled) return false;
             var pluginInfos = BepInEx.Bootstrap.Chainloader.PluginInfos;
             if (pluginInfos.ContainsKey(pluginId))
             {

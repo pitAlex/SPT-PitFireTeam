@@ -155,7 +155,7 @@
                Text="SPT 4.1.x compatibility requires 4.1.0.0 compile references. %(SptClientReferenceIdentity.Identity) is %(SptClientReferenceIdentity.Version)." />
     </Target>
 
-    <Target Name="BuildSAINAddon" AfterTargets="Build" Condition="'$(BuildSAINAddon)' != 'false' and '$(IsBuildingSAINAddon)' != 'true'">
+    <Target Name="BuildSAINAddon" AfterTargets="Build" Condition="'$(TargetFrameworkIdentifier)' == '.NETFramework' and '$(BuildSAINAddon)' != 'false' and '$(IsBuildingSAINAddon)' != 'true'">
         <MSBuild Projects="..\addon\pitFireTeam.SAINAddon.csproj"
                  Targets="Build"
                  Properties="Configuration=$(Configuration);Platform=$(Platform);BuildProjectReferences=false;IsBuildingSAINAddon=true;OutDir=$(OutDir)" />

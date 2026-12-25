@@ -12,7 +12,7 @@ namespace pitTeam.Patches
 
         internal static void PatchInterfaceBackport(Harmony harmony)
         {
-            if (!Chainloader.PluginInfos.ContainsKey(InterfaceBackportPluginId))
+            if (!pitFireTeam.LegacyOptionalModHooksEnabled || !Chainloader.PluginInfos.ContainsKey(InterfaceBackportPluginId))
                 return;
 
             try

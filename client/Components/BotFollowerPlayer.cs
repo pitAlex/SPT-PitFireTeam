@@ -3615,6 +3615,8 @@ namespace pitTeam.Components
             {
                 var layer = kvp.Value;
                 if (layer == null) continue;
+                if (!pitFireTeam.LegacyOptionalModHooksEnabled && layer.GetType().Assembly != typeof(BotOwner).Assembly)
+                    continue;
 
                 string name = layer.Name();
                 if (string.IsNullOrEmpty(name)) continue;
@@ -3664,7 +3666,8 @@ namespace pitTeam.Components
 
         private void SuppressLootingBotsLooting()
         {
-            if (!Chainloader.PluginInfos.ContainsKey("me.skwizzy.lootingbots"))
+            if (!pitFireTeam.LegacyOptionalModHooksEnabled ||
+                !Chainloader.PluginInfos.ContainsKey("me.skwizzy.lootingbots"))
             {
                 return;
             }

@@ -11,6 +11,7 @@ namespace pitTeam.Modules
     {
         internal static void RefreshAfterExchange(BotOwner bot)
         {
+            if (!pitFireTeam.LegacyOptionalModHooksEnabled) return;
             Type componentType = Type.GetType("SAIN.Components.PlayerComponentSpace.PlayerComponent, SAIN");
             if (componentType == null) return;
             object component = bot.GetPlayer.GetComponent(componentType);

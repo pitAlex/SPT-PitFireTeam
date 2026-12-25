@@ -389,7 +389,8 @@ namespace pitTeam.Components
                 return squadIconSprite;
             }
 
-            bool useInverseIcon = Chainloader.PluginInfos.ContainsKey(pitFireTeam.MenuOverhaulPluginId);
+            bool useInverseIcon = pitFireTeam.LegacyOptionalModHooksEnabled &&
+                Chainloader.PluginInfos.ContainsKey(pitFireTeam.MenuOverhaulPluginId);
             string iconPath = FindSquadIconPath(useInverseIcon ? "squad-inverse.png" : "squad.png");
             if (string.IsNullOrEmpty(iconPath) && useInverseIcon)
             {

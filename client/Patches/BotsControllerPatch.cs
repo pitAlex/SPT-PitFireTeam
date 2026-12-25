@@ -1565,7 +1565,8 @@ namespace pitTeam.Patches
             AbstractGame game = LocalGameCtorPatch.Instance;
             if (game == null)
             {
-                if (BotsControllerPatch.LocalRaidLeader == null || !Singleton<AbstractGame>.Instantiated) return;
+                if (!pitFireTeam.LegacyOptionalModHooksEnabled || BotsControllerPatch.LocalRaidLeader == null ||
+                    !Singleton<AbstractGame>.Instantiated) return;
                 game = Singleton<AbstractGame>.Instance;
             }
 

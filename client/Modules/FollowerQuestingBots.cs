@@ -51,7 +51,8 @@ namespace pitTeam.Modules
 
         internal static void Pause(BotOwner bot)
         {
-            if (bot == null || bot.GetPlayer?.HealthController?.IsAlive != true || bot.IsDead) return;
+            if (!pitFireTeam.LegacyOptionalModHooksEnabled || bot == null ||
+                bot.GetPlayer?.HealthController?.IsAlive != true || bot.IsDead) return;
             try
             {
                 if (!Resolve() || Paused.ContainsKey(bot)) return;

@@ -6,6 +6,7 @@ using SPTarkov.DI.Annotations;
 using SPTarkov.Server.Core.Models.Enums;
 using SPTarkov.Server.Core.Models.Common;
 using SPTarkov.Server.Core.Models.Spt.Config;
+using SPTarkov.Server.Core.Models.Spt.Mod;
 
 namespace pitTeam.Server.Services;
 
@@ -93,6 +94,7 @@ public class FriendlyServerSettingsService(
 
     private bool IsPlayerGearProtectedBySvmRaidStatusOverride()
     {
+        if (typeof(IModMetadata).Assembly.GetName().Version is not { Major: 4, Minor: 1 }) return false;
         try
         {
             string modsRoot = Path.Combine(AppContext.BaseDirectory, "user", "mods");

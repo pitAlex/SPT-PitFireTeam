@@ -17,7 +17,7 @@ namespace pitTeam.Utils
 
         public static bool PreventBotFromLooting(BotOwner bot, float duration)
         {
-            if (bot == null || !Init())
+            if (!pitFireTeam.LegacyOptionalModHooksEnabled || bot == null || !Init())
             {
                 return false;
             }
