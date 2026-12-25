@@ -405,8 +405,7 @@ namespace pitTeam.Modules
             }
 
             sainAccessorResolved = true;
-            Type? sainEnableType = AccessTools.TypeByName("SAIN.SAINEnableClass") ??
-                                   AccessTools.TypeByName("SAIN.Plugin.SAINEnableClass");
+            Type? sainEnableType = FindSainEnableType();
             if (sainEnableType == null)
             {
                 return;
@@ -433,6 +432,9 @@ namespace pitTeam.Modules
                 }
             }
         }
+
+        internal static Type? FindSainEnableType() =>
+            Type.GetType("SAIN.SAINEnableClass, SAIN") ?? Type.GetType("SAIN.Plugin.SAINEnableClass, SAIN");
 
         private static void ResolveSainBotAccessors(Type runtimeType)
         {

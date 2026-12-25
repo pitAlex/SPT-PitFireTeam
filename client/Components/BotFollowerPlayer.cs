@@ -3059,7 +3059,7 @@ namespace pitTeam.Components
                     }
                 }
 
-                var brainHelpersType = AccessTools.TypeByName("DrakiaXYZ.BigBrain.Internal.BrainHelpers");
+                var brainHelpersType = typeof(BrainManager).Assembly.GetType("DrakiaXYZ.BigBrain.Internal.BrainHelpers");
                 var removeLayerForBot = brainHelpersType != null
                     ? AccessTools.Method(brainHelpersType, "RemoveLayerForBot", new[] { typeof(BotOwner), typeof(string) })
                     : null;
@@ -3436,9 +3436,7 @@ namespace pitTeam.Components
         {
             if (owner == null) return null;
 
-            _sainEnableType ??=
-                AccessTools.TypeByName("SAIN.SAINEnableClass") ??
-                AccessTools.TypeByName("SAIN.Plugin.SAINEnableClass");
+            _sainEnableType ??= SainGoalEnemyBridge.FindSainEnableType();
             if (_sainEnableType == null) return null;
 
             if (_getSainByBotOwnerMethod == null && _getSainByProfileMethod == null)
@@ -3715,7 +3713,7 @@ namespace pitTeam.Components
 
             if (customEntry.Value == null) return;
 
-            var wrapperType = AccessTools.TypeByName("DrakiaXYZ.BigBrain.Internal.CustomLayerWrapper");
+            var wrapperType = typeof(BrainManager).Assembly.GetType("DrakiaXYZ.BigBrain.Internal.CustomLayerWrapper");
             if (wrapperType == null) return;
 
             object wrapper = Activator.CreateInstance(
@@ -3762,9 +3760,7 @@ namespace pitTeam.Components
 
             try
             {
-                Type sainEnableType =
-                    AccessTools.TypeByName("SAIN.SAINEnableClass") ??
-                    AccessTools.TypeByName("SAIN.Plugin.SAINEnableClass");
+                Type? sainEnableType = SainGoalEnemyBridge.FindSainEnableType();
                 if (sainEnableType == null)
                 {
                     Modules.Logger.LogInfo($"[SAIN] EnemyList refresh skipped (SAINEnableClass not found) follower={_bot.Profile?.Nickname}");

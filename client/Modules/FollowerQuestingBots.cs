@@ -33,7 +33,7 @@ namespace pitTeam.Modules
         {
             if (resolved) return stop != null;
             resolved = true;
-            managerType = AccessTools.TypeByName("QuestingBots.Components.BotObjectiveManager");
+            managerType = Type.GetType("QuestingBots.Components.BotObjectiveManager, QuestingBots-Client");
             if (managerType == null) return false;
             allowed = AccessTools.Property(managerType, "IsQuestingAllowed");
             initialized = AccessTools.Property(managerType, "HasInitialQuestBeenSelected");

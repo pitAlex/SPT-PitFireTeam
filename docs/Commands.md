@@ -106,6 +106,12 @@ Behavior:
 - When no living teammate exists, Status Report plays `radiobeep.ogg` instead of the normal `radiochat.ogg` response.
 - Does not create `FollowerCommandType` state.
 
+#### Magnified optics
+
+FireTeam intentionally hides live enemy markers and kill markers across the screen while EFT's optic camera is active. This applies to Status Report and both automatic marker settings. The optic renders a separate magnified image inside the lens, so the main-view marker positions would be misaligned over that image. Markers can reappear when you lower the optic if their display is still active.
+
+Teammate labels and outlines continue to use the main view. A label can look offset from a teammate seen through the lens, and the outline is visible only in the main view.
+
 ### Contact / Over There
 
 An accepted prioritized Contact target overrides a neutral relationship for all tactics. The target's group then recognizes the player and living followers as enemies; ordinary shared contact reports do not perform this override. Relationship changes do not grant visibility or firing permission.
