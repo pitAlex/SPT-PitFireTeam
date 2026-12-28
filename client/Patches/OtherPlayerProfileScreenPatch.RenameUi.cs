@@ -1,8 +1,9 @@
+using Il2CppInterop.Runtime;
 using Arena.UI;
 using EFT;
 using EFT.Communications;
 using EFT.UI;
-using SPT.Common.Http;
+using SPTushonka.Common.Http;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -17,7 +18,7 @@ namespace pitTeam.Patches
 {
     internal partial class OtherPlayerProfileScreenPatch
     {
-        private static void ConfigureNicknameRenameUi(OtherPlayerProfileScreen screen, InventoryPlayerModelWithStatsWindow window, ResultProfile profile)
+        private static void ConfigureNicknameRenameUi(InventoryPlayerModelWithStatsWindow window)
         {
             if (NicknameRenameButton != null && NicknameRenameButton.name == "pitFireTeam_NicknameRenameButton")
             {
@@ -44,109 +45,20 @@ namespace pitTeam.Patches
 
             sourceRect.anchoredPosition = OriginalNicknameAnchoredPosition.Value;
 
-            DefaultUIButton hideoutButton = HideoutButtonField?.GetValue(screen) as DefaultUIButton;
-            if (hideoutButton == null)
-            {
-                return;
-            }
-
-            OriginalHideoutButtonText ??= hideoutButton.HeaderText;
-            OriginalHideoutButtonFontSize ??= hideoutButton.HeaderSize;
-
         }
 
-        private static void CreateEditNameButton(OtherPlayerProfileScreen screen, RectTransform loadoutSelector, Transform parent, ResultProfile profile, int rowOffset = 1)
+        private static void CreateEditNameButton(OtherPlayerProfileScreen screen, RectTransform footer, ResultProfile profile)
         {
-            if (screen == null || loadoutSelector == null || parent == null || profile == null)
-            {
-                return;
-            }
+            if (NicknameRenameButtonRoot != null) GameObject.Destroy(NicknameRenameButtonRoot.gameObject);
 
-            if (NicknameRenameButtonRoot != null)
-            {
-                GameObject.Destroy(NicknameRenameButtonRoot.gameObject);
-                NicknameRenameButtonRoot = null;
-                NicknameRenameButton = null;
-            }
-
-            DefaultUIButton buttonTemplate = HideoutButtonField?.GetValue(screen) as DefaultUIButton;
-            if (buttonTemplate == null)
-            {
-                pitFireTeam.Log.LogWarning("[UI] Edit Name button aborted: hideout button template not found.");
-                return;
-            }
-
-            RectTransform rowClone = GameObject.Instantiate(loadoutSelector, parent, true);
-            rowClone.name = "pitFireTeam_NameEdit";
-            rowClone.anchoredPosition = loadoutSelector.anchoredPosition + GetProfileControlRowOffset(loadoutSelector, Mathf.Max(1, rowOffset));
-            rowClone.gameObject.SetActive(true);
-
-            Transform upperRoot = rowClone.Find("Upper");
-            if (upperRoot != null)
-            {
-                upperRoot.gameObject.SetActive(false);
-            }
-
-            Transform lowerRoot = rowClone.Find("Lower");
-            if (lowerRoot != null)
-            {
-                lowerRoot.gameObject.SetActive(false);
-            }
-
-            DefaultUIButton button = GameObject.Instantiate(buttonTemplate, rowClone, false);
-            button.name = "pitFireTeam_NicknameRenameButton";
-            button.gameObject.SetActive(true);
-            button.Interactable = true;
-            button.SetRawText(GetSocialUiText("RenameChange"), 18);
-            HideProfileButtonIconContainer(button);
-            HideHideoutButtonDecorations(button);
-            button.OnClick.RemoveAllListeners();
-            button.OnClick.AddListener(() => ShowRenameOverlay(screen, profile));
-
-            if (button.transform is RectTransform buttonRect && buttonTemplate.transform is RectTransform templateRect)
-            {
-                buttonRect.anchorMin = new Vector2(0.5f, 0.5f);
-                buttonRect.anchorMax = new Vector2(0.5f, 0.5f);
-                buttonRect.pivot = new Vector2(0.5f, 0.5f);
-                buttonRect.anchoredPosition = Vector2.zero;
-                buttonRect.sizeDelta = templateRect.sizeDelta;
-                buttonRect.localScale = Vector3.one;
-            }
-
-            NicknameRenameButtonRoot = rowClone;
-            NicknameRenameButton = button;
-            ConfigureVoiceDropdown(screen, rowClone, button, profile);
+            RectTransform row = CreateProfileControlRow(footer, "pitFireTeam_NameEdit", 2);
+            NicknameRenameButtonRoot = row;
+            NicknameRenameButton = CreateProfileRowButton(screen, row.Find("Upper") as RectTransform,
+                "pitFireTeam_NicknameRenameButton", GetSocialUiText("RenameChange"), () => ShowRenameOverlay(screen, profile));
+            ConfigureVoiceDropdown(screen, row, profile);
         }
 
-        private static void HideHideoutButtonDecorations(DefaultUIButton button)
-        {
-            HiddenRenameButtonDecorations.Clear();
-
-            foreach (Image image in button.GetComponentsInChildren<Image>(true))
-            {
-                if (image == null || image.gameObject == button.gameObject)
-                {
-                    continue;
-                }
-
-                RectTransform rect = image.transform as RectTransform;
-                if (rect == null)
-                {
-                    continue;
-                }
-
-                bool looksLikeSmallIcon = rect.rect.width <= 40f && rect.rect.height <= 40f;
-                if (!looksLikeSmallIcon)
-                {
-                    continue;
-                }
-
-                HiddenRenameButtonDecorations.Add(image.gameObject);
-                image.gameObject.SetActive(false);
-            }
-        }
-
-        private static void HideStockHideoutButtonPanel(DefaultUIButton hideoutButton)
+        private static void HideStockHideoutButtonPanel(Component hideoutButton)
         {
             if (hideoutButton == null)
             {
@@ -165,7 +77,7 @@ namespace pitTeam.Patches
             panelObject.SetActive(false);
         }
 
-        private static void RestoreStockHideoutButtonPanel()
+        internal static void RestoreStockHideoutButtonPanel()
         {
             if (OriginalHideoutButtonPanel != null && OriginalHideoutButtonPanelActive != null)
             {
@@ -198,42 +110,6 @@ namespace pitTeam.Patches
             if (iconContainer != null)
             {
                 iconContainer.gameObject.SetActive(false);
-            }
-        }
-
-        internal static void RestoreHideoutButtonVisuals(OtherPlayerProfileScreen screen, ResultProfile profile = null)
-        {
-            RestoreStockHideoutButtonPanel();
-
-            foreach (GameObject decoration in HiddenRenameButtonDecorations)
-            {
-                if (decoration != null)
-                {
-                    decoration.SetActive(true);
-                }
-            }
-
-            HiddenRenameButtonDecorations.Clear();
-
-            DefaultUIButton hideoutButton = HideoutButtonField?.GetValue(screen) as DefaultUIButton;
-            if (hideoutButton == null)
-            {
-                return;
-            }
-
-            hideoutButton.OnClick.RemoveAllListeners();
-            if (HideoutButtonHandlerMethod != null)
-            {
-                hideoutButton.OnClick.AddListener(() => HideoutButtonHandlerMethod.Invoke(screen, null));
-            }
-
-            if (!string.IsNullOrWhiteSpace(OriginalHideoutButtonText))
-            {
-                hideoutButton.SetHeaderText(OriginalHideoutButtonText, OriginalHideoutButtonFontSize ?? hideoutButton.HeaderSize);
-            }
-            if (profile != null)
-            {
-                hideoutButton.gameObject.SetActive(profile.HideoutData != null);
             }
         }
 
@@ -272,7 +148,7 @@ namespace pitTeam.Patches
                 return;
             }
 
-            GameObject overlayRoot = new GameObject("pitFireTeam_RenameOverlay", typeof(RectTransform), typeof(Image));
+            GameObject overlayRoot = new GameObject("pitFireTeam_RenameOverlay", Il2CppType.Of<RectTransform>(), Il2CppType.Of<Image>());
             overlayRoot.transform.SetParent(screen.transform, false);
             RectTransform overlayRect = overlayRoot.GetComponent<RectTransform>();
             overlayRect.anchorMin = Vector2.zero;
@@ -286,7 +162,7 @@ namespace pitTeam.Patches
             backdrop.color = new Color(0f, 0f, 0f, 0.08f);
             backdrop.raycastTarget = true;
 
-            GameObject panel = new GameObject("pitFireTeam_RenamePanel", typeof(RectTransform), typeof(Image));
+            GameObject panel = new GameObject("pitFireTeam_RenamePanel", Il2CppType.Of<RectTransform>(), Il2CppType.Of<Image>());
             panel.transform.SetParent(overlayRoot.transform, false);
             RectTransform panelRect = panel.GetComponent<RectTransform>();
             panelRect.anchorMin = new Vector2(0.5f, 0.5f);
@@ -300,7 +176,7 @@ namespace pitTeam.Patches
             panelImage.color = new Color(0.02f, 0.02f, 0.02f, 0.98f);
             panelImage.raycastTarget = true;
 
-            GameObject header = new GameObject("pitFireTeam_RenameHeader", typeof(RectTransform), typeof(Image));
+            GameObject header = new GameObject("pitFireTeam_RenameHeader", Il2CppType.Of<RectTransform>(), Il2CppType.Of<Image>());
             header.transform.SetParent(panel.transform, false);
             RectTransform headerRect = header.GetComponent<RectTransform>();
             headerRect.anchorMin = new Vector2(0f, 1f);
@@ -313,7 +189,7 @@ namespace pitTeam.Patches
             headerImage.color = new Color(0.06f, 0.06f, 0.06f, 1f);
             headerImage.raycastTarget = true;
 
-            GameObject titleObject = new GameObject("pitFireTeam_RenameTitle", typeof(RectTransform), typeof(CustomTextMeshProUGUI));
+            GameObject titleObject = new GameObject("pitFireTeam_RenameTitle", Il2CppType.Of<RectTransform>(), Il2CppType.Of<CustomTextMeshProUGUI>());
             titleObject.transform.SetParent(header.transform, false);
             RectTransform titleRect = titleObject.GetComponent<RectTransform>();
             titleRect.anchorMin = new Vector2(0f, 0f);
@@ -337,7 +213,7 @@ namespace pitTeam.Patches
                 closeRect.anchoredPosition = new Vector2(-4f, 0f);
             }
 
-            closeButton.onClick.AddListener(new UnityAction(CloseRenameOverlay));
+            closeButton.onClick.AddListener(new Action(CloseRenameOverlay));
 
             GameObject fieldRoot = GameObject.Instantiate(nicknameTemplate.gameObject, panel.transform, false);
             fieldRoot.name = "pitFireTeam_RenameNicknameField";
@@ -440,7 +316,7 @@ namespace pitTeam.Patches
 
         private static Button CreateWindowCloseButton(Transform parent)
         {
-            GameObject buttonObject = new GameObject("pitFireTeam_WindowCloseButton", typeof(RectTransform), typeof(Image), typeof(Button));
+            GameObject buttonObject = new GameObject("pitFireTeam_WindowCloseButton", Il2CppType.Of<RectTransform>(), Il2CppType.Of<Image>(), Il2CppType.Of<Button>());
             buttonObject.transform.SetParent(parent, false);
 
             RectTransform rect = buttonObject.GetComponent<RectTransform>();
@@ -451,7 +327,7 @@ namespace pitTeam.Patches
             background.color = new Color(0.43f, 0.12f, 0.12f, 1f);
             background.raycastTarget = true;
 
-            GameObject labelObject = new GameObject("pitFireTeam_RenameCloseLabel", typeof(RectTransform), typeof(CustomTextMeshProUGUI));
+            GameObject labelObject = new GameObject("pitFireTeam_RenameCloseLabel", Il2CppType.Of<RectTransform>(), Il2CppType.Of<CustomTextMeshProUGUI>());
             labelObject.transform.SetParent(buttonObject.transform, false);
             RectTransform labelRect = labelObject.GetComponent<RectTransform>();
             labelRect.anchorMin = Vector2.zero;

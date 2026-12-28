@@ -1,14 +1,13 @@
 using System;
 using System.Linq;
 using System.Reflection;
-using System.Runtime.CompilerServices;
 using EFT;
 using EFT.Interactive;
 using EFT.InventoryLogic;
 using EFT.UI;
 using HarmonyLib;
 using pitTeam.Modules;
-using SPT.Reflection.Patching;
+using SPTushonka.Reflection.Patching;
 
 namespace pitTeam.Patches
 {
@@ -23,8 +22,11 @@ namespace pitTeam.Patches
         {
             try
             {
-                if (__result?.Actions == null || interactive is not Corpse corpse || !CanShow(owner, interactive)) return;
-                bool hasWeapon = HasWeapon(corpse);
+                if (__result?.Actions == null || interactive is not Corpse corpse || owner?.Player?.IsYourPlayer != true) return;
+                bool visible = CanShow(owner, corpse);
+                bool hasWeapon = visible && HasWeapon(corpse);
+                FollowerLootInteractionRefreshPatch.TrackMenu(owner, corpse, __result, visible, hasWeapon);
+                if (!visible) return;
                 Add(FollowerLootMode.Normal, "LootActionCheckHim");
                 if (hasWeapon) Add(FollowerLootMode.LootAndGetWeapon, "LootActionAndWeapon");
                 Add(FollowerLootMode.LootAndGetGear, "LootActionAndGear");
@@ -36,7 +38,7 @@ namespace pitTeam.Patches
                     __result.Actions.Add(new InteractionAction
                     {
                         Name = pitFireTeam.GetSocialUiText(key),
-                        Action = () => Execute(owner, interactive, mode)
+                        Action = new System.Action(() => Execute(owner, corpse, mode))
                     });
                 }
             }
@@ -50,7 +52,7 @@ namespace pitTeam.Patches
         {
             if (target is not Corpse || owner?.Player?.IsYourPlayer != true || owner.Player.HealthController?.IsAlive != true)
                 return false;
-            return FollowerLootCommandPolicy.HasBodyContainerSupport(BossPlayers.GetBoss(owner.Player.ProfileId)?.Followers);
+            return FollowerLootCommandPolicy.HasBodyContainerSupport(BossPlayers.GetBoss(owner.Player.ProfileId)?.FollowerBots);
         }
 
         internal static bool HasWeapon(Corpse corpse)
@@ -60,23 +62,23 @@ namespace pitTeam.Patches
                 .Any(item => item is Weapon && item.GetItemComponent<KnifeComponent>() == null);
         }
 
-        private static void Execute(GamePlayerOwner owner, IInteractive target, FollowerLootMode mode)
+        private static void Execute(GamePlayerOwner owner, Corpse target, FollowerLootMode mode)
         {
             try
             {
                 // Capture the displayed target; never dispatch against the mutable quick-menu target.
-                if (!ReferenceEquals(owner?.Player?.InteractableObject, target)) return;
+                if (target == null || owner?.Player?.InteractableObject?.Pointer != target.Pointer) return;
                 if (!CanShow(owner, target))
                 {
                     if (owner?.Player?.IsYourPlayer == true && owner.Player.HealthController?.IsAlive == true)
                     {
                         var unavailableBoss = BossPlayers.GetBoss(owner.Player.ProfileId);
-                        FollowerLootCommandPolicy.TryRefuseBodyContainer(owner.Player, unavailableBoss?.realPlayer, unavailableBoss?.Followers);
+                        FollowerLootCommandPolicy.TryRefuseBodyContainer(owner.Player, unavailableBoss?.realPlayer, unavailableBoss?.FollowerBots);
                     }
                     return;
                 }
                 if ((mode == FollowerLootMode.GetWeapon || mode == FollowerLootMode.LootAndGetWeapon) &&
-                    !HasWeapon(target as Corpse)) return;
+                    !HasWeapon(target)) return;
                 var boss = BossPlayers.GetBoss(owner.Player.ProfileId);
                 boss.SayLootInteraction(owner.Player, target, mode);
             }
@@ -89,16 +91,22 @@ namespace pitTeam.Patches
 
     internal sealed class FollowerLootInteractionRefreshPatch : ModulePatch
     {
-        private sealed class VisibilityState
-        {
-            public float NextCheck;
-            public bool Visible;
-            public bool HasWeapon;
-            public IInteractive? Target;
-        }
+        // The local player has one active action menu. Managed wrappers may change
+        // between frames, so bind the displayed options to the native menu itself.
+        private static IntPtr ownerId, corpseId, menuId;
+        private static float nextCheck;
+        private static bool displayed, weaponDisplayed;
 
-        private static readonly ConditionalWeakTable<ActionPanel, VisibilityState> States = new();
-        private static readonly FieldInfo OwnerField = AccessTools.Field(typeof(ActionPanel), "_owner");
+        internal static void TrackMenu(GamePlayerOwner owner, Corpse corpse, AvailableInteractionState menu,
+            bool visible, bool hasWeapon)
+        {
+            ownerId = owner.Pointer;
+            corpseId = corpse.Pointer;
+            menuId = menu.Pointer;
+            displayed = visible;
+            weaponDisplayed = hasWeapon;
+            nextCheck = UnityEngine.Time.unscaledTime + 0.25f;
+        }
 
         protected override MethodBase GetTargetMethod() => AccessTools.Method(typeof(ActionPanel), nameof(ActionPanel.Update));
 
@@ -107,19 +115,22 @@ namespace pitTeam.Patches
         {
             try
             {
-                var state = States.GetValue(__instance, _ => new VisibilityState());
-                if (UnityEngine.Time.unscaledTime < state.NextCheck) return;
-                state.NextCheck = UnityEngine.Time.unscaledTime + 0.25f;
-                var owner = OwnerField.GetValue(__instance) as GamePlayerOwner;
-                IInteractive? target = owner?.Player?.InteractableObject;
+                if (menuId == IntPtr.Zero || UnityEngine.Time.unscaledTime < nextCheck) return;
+                nextCheck = UnityEngine.Time.unscaledTime + 0.25f;
+                var owner = __instance._owner;
+                if (owner?.Pointer != ownerId || owner.AvailableInteractionState?.Value?.Pointer != menuId) return;
+                var current = owner.Player?.InteractableObject;
+                if (current == null || current.Pointer != corpseId) return;
+                var target = current.TryCast<Corpse>();
+                if (target == null) return;
                 bool visible = FollowerLootInteractionPatch.CanShow(owner, target);
-                bool hasWeapon = visible && FollowerLootInteractionPatch.HasWeapon(target as Corpse);
-                if (state.Visible == visible && state.HasWeapon == hasWeapon &&
-                    ReferenceEquals(state.Target, target)) return;
-                state.Visible = visible;
-                state.HasWeapon = hasWeapon;
-                state.Target = target;
-                owner?.InteractionsChangedHandler();
+                bool hasWeapon = visible && FollowerLootInteractionPatch.HasWeapon(target);
+                if (displayed == visible && weaponDisplayed == hasWeapon) return;
+
+                // InteractionsChangedHandler resets the selection. Only a change
+                // in the actual CMD rows warrants a rebuild. The builder re-arms us.
+                menuId = IntPtr.Zero;
+                owner.InteractionsChangedHandler();
             }
             catch (Exception ex)
             {

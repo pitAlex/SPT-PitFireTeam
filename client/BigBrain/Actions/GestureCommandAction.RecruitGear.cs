@@ -45,15 +45,13 @@ namespace pitTeam.BigBrain.Actions
                         FinishLootPickupSuccess(BotOwner.GetPlayer, item, "TakeLoot:done");
                     else
                     {
-                        BotOwner.BotTalk.TrySay(EPhraseTrigger.Negative, false);
-                        ClearTakeLootState("TakeLoot:recruitUpgradeRejected");
+                        RejectLoosePickup(item, "TakeLoot:recruitUpgradeRejected");
                     }
                 });
             if (!started)
             {
                 recruitGearInProgress = false;
-                BotOwner.BotTalk.TrySay(EPhraseTrigger.Negative, false);
-                ClearTakeLootState("TakeLoot:recruitUpgradeUnavailable");
+                RejectLoosePickup(item, "TakeLoot:recruitUpgradeUnavailable");
             }
             return true;
         }

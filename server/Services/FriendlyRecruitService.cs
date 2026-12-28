@@ -49,13 +49,18 @@ public class FriendlyRecruitService(
                 // Do not award donation credit or retain protected kit in the invitation.
                 teammateService.SanitizeRecruitCandidateEquipment(sessionId, candidate);
                 string[] donationSlots = candidate.GivenEquipmentSlots ?? [];
+                bool isPmc = string.Equals(candidate.Side, Sides.Usec, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(candidate.Side, Sides.Bear, StringComparison.OrdinalIgnoreCase);
                 int invitationChance = pitTeam.Shared.GiveGearInvitePolicy.Apply(
                     CalculateRecruitChance(playerLevel, Math.Max(1, candidate.Level)),
-                    string.Equals(candidate.Side, "Usec", StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(candidate.Side, "Bear", StringComparison.OrdinalIgnoreCase) ? donationSlots : []);
+                    isPmc ? donationSlots : []);
                 int? companionChance = teammateService.CompanionRosterInvitationChance(sessionId, candidate);
                 if (companionChance.HasValue) invitationChance = companionChance.Value;
-                if (companionChance == 0) continue;
+                if (companionChance == 0)
+                {
+                    logger.Info($"[Recruit] '{candidate.Nickname}' excluded by companion invitation policy.");
+                    continue;
+                }
 #if DEBUG
                 bool forceInvite = IsDebugForcedInvite(candidate);
                 if (forceInvite)
@@ -66,9 +71,12 @@ public class FriendlyRecruitService(
 #else
                 const bool forceInvite = false;
 #endif
-                if (!forceInvite && Random.Shared.Next(0, 101) > invitationChance)
+                if (!forceInvite)
                 {
-                    continue;
+                    int roll = Random.Shared.Next(0, 101);
+                    logger.Info($"[Recruit] '{candidate.Nickname}' roll={roll} threshold={invitationChance} " +
+                        $"passed={roll <= invitationChance} donationSlots={donationSlots.Length}");
+                    if (roll > invitationChance) continue;
                 }
 
                 successfulCandidates.Add(new FriendlyRecruitRequestEntry
@@ -87,11 +95,7 @@ public class FriendlyRecruitService(
                 });
             }
 
-            if (successfulCandidates.Count == 0)
-            {
-                logger.Warning($"Recruit pickup request for session '{sessionId}' had {candidates.Count} candidate(s), but none passed validation/chance.");
-                return;
-            }
+            if (successfulCandidates.Count == 0) return;
 
             var pending = LoadRecruitRequests(sessionId);
 #if DEBUG

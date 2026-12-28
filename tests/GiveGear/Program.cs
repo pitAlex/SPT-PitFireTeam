@@ -30,6 +30,9 @@ static class Program
                 "Only distinct supported slots add ten percentage points, capped at 100");
         }
         Check(GiveGearInvitePolicy.Apply(-20, new[] { "FirstPrimaryWeapon" }) == 10, "Invalid base does not erase a real slot bonus");
+        CheckSeatedPrimaryMagazine();
+        CheckOutfitKeepsPrimaryReserve();
+        CheckExecutableWeaponScore();
         CheckBackpackReplacement();
         CheckFixedCompanionEquipment();
         CheckFixedCompanionSupplies();
@@ -1136,6 +1139,126 @@ static class Program
             if (mode == 3) Check(s.Get(EquipmentSlot.Earpiece) == ears, "Mask retry never strips a conflicting headset");
             s.AssertConserved(); s.Plan.Rollback();
             Check(s.Get(EquipmentSlot.Headwear) == cap && s.InOffer(mask), "Rejected/compatible mask draft rolls back exactly");
+        }
+    }
+
+    static void CheckSeatedPrimaryMagazine()
+    {
+        foreach (bool alreadyEquipped in new[] { false, true })
+        foreach (int count in new[] { 2, 3 })
+        {
+            var s = new Scenario();
+            var primary = new Weapon("a-rifle");
+            var secondary = alreadyEquipped ? Gun("b-rifle", 30) : new Weapon("b-rifle");
+            if (alreadyEquipped)
+            {
+                primary.Magazine.Put(new Magazine("empty"));
+                s.Equip(primary, EquipmentSlot.FirstPrimaryWeapon);
+                s.Equip(secondary, EquipmentSlot.SecondPrimaryWeapon);
+            }
+            else { s.Offer(primary); s.Offer(secondary); }
+            var mags = Enumerable.Range(0, count).Select(i => Mag("supply-" + i, 38)).ToArray();
+            foreach (var mag in mags) s.Offer(mag);
+            s.Run();
+            Check(primary.GetCurrentMagazine() == mags[0], "Secondary support cannot remove a newly seated primary magazine");
+            Check(s.Get(EquipmentSlot.SecondPrimaryWeapon) == secondary, "Compatible secondary stays registered for carrying");
+            Check(secondary.GetCurrentMagazine()?.Count == 30 || (!alreadyEquipped && count == 2),
+                "Only a genuinely spare loaded magazine may supply the second rifle");
+            Check(FollowerWeaponSupplyBudget.Build(s.Controller.Inventory.Equipment).Rounds(primary) >= 60,
+                "Primary retains its minimum loaded and spare rounds");
+            s.AssertConserved();
+            s.Plan.Rollback();
+            Check(mags.All(s.InOffer), "Rollback restores every supplied magazine");
+        }
+    }
+
+    static void CheckOutfitKeepsPrimaryReserve()
+    {
+        foreach (bool refill in new[] { false, true })
+        foreach (bool fits in new[] { false, true })
+        {
+            var s = new Scenario();
+            var originalRig = s.Get(EquipmentSlot.TacticalVest);
+            var rifle = Gun("rifle", 40);
+            s.Equip(rifle, EquipmentSlot.FirstPrimaryWeapon);
+            var spare = Mag("spare", 40);
+            if (refill)
+            {
+                SetRounds(spare, 0);
+                s.AddFast(new Ammo("loose") { StackObjectsCount = 30, PenetrationPower = 40 });
+            }
+            s.AddFast(spare);
+            var armor = Rig("replacement", 5, 1, 5, 1, fits ? 2 : 1, 2);
+            s.Offer(armor);
+            s.Run();
+            Check(s.Get(EquipmentSlot.TacticalVest) == (fits ? armor : originalRig),
+                "Armor must support the original primary package including projected refills");
+            Check(s.InFastAccess(spare) && FollowerWeaponSupplyBudget.Build(s.Controller.Inventory.Equipment).Rounds(rifle) == 60,
+                "Both loaded and refillable spares retain the primary's required round count");
+            Check(spare.Count == (refill ? 0 : 30), "Rig migration does not load a magazine");
+            s.AssertConserved();
+            s.Plan.Rollback();
+            Check(s.Get(EquipmentSlot.TacticalVest) == originalRig && s.InOffer(armor) && s.InFastAccess(spare),
+                "Rig rollback restores original supplies");
+        }
+    }
+
+    static void CheckExecutableWeaponScore()
+    {
+        foreach (bool reverse in new[] { false, true })
+        foreach (bool premiumMagazine in new[] { false, true })
+        {
+            var s = new Scenario();
+            var current = FamilyGun("current", 40, "original");
+            s.Equip(current, EquipmentSlot.FirstPrimaryWeapon);
+            s.AddFast(FamilyMag("original-spare", 40, "original"));
+            var candidate = new Weapon("incoming");
+            var basic = Mag(reverse ? "z" : "a", 15);
+            var other = Mag("b", premiumMagazine ? 60 : 15);
+            s.Offer(candidate);
+            s.Offer(reverse ? other : basic);
+            s.Offer(reverse ? basic : other);
+            s.Offer(new Ammo("premium") { StackObjectsCount = 1, PenetrationPower = 65 });
+            s.Run();
+            Check(s.Get(EquipmentSlot.FirstPrimaryWeapon) == (premiumMagazine ? candidate : current),
+                "A premium loose round cannot stand in for the actual loaded ammunition");
+            if (premiumMagazine)
+                Check(candidate.GetCurrentMagazine() == other, "Equal-count magazines prefer better ammunition before ID");
+            s.AssertConserved();
+            s.Plan.Rollback();
+            Check(candidate.GetCurrentMagazine() == null && s.InOffer(other) && s.InOffer(basic),
+                "Ammunition comparison preserves the original offering after rollback");
+        }
+        foreach (bool extraRoom in new[] { false, true })
+        {
+            var s = new Scenario();
+            var rig = (Vest)s.Get(EquipmentSlot.TacticalVest);
+            rig.Grids = new[] { new Grid(rig, extraRoom ? 3 : 2, 2) };
+            var current = FamilyGun("current", 40, "original");
+            s.Equip(current, EquipmentSlot.FirstPrimaryWeapon);
+            s.AddFast(FamilyMag("original-spare", 40, "original"));
+            var candidate = Gun("incoming", 45);
+            s.Offer(candidate); s.Offer(Mag("spare1", 45)); s.Offer(Mag("spare2", 45));
+            s.Run();
+            // 90 proposed rounds score 150. Only 60 usable rounds score 138, below 141.8.
+            Check(s.Get(EquipmentSlot.FirstPrimaryWeapon) == (extraRoom ? candidate : current),
+                "The replacement must beat the threshold with supplies that fit after reserving reload space");
+            s.AssertConserved();
+        }
+        foreach (bool premiumFirst in new[] { false, true })
+        {
+            var s = new Scenario();
+            var current = FamilyGun("current", 40, "original");
+            s.Equip(current, EquipmentSlot.FirstPrimaryWeapon);
+            s.AddFast(FamilyMag("original-spare", 40, "original"));
+            var candidate = Gun("mixed", 15);
+            SetRounds(candidate.GetCurrentMagazine(), 29);
+            candidate.GetCurrentMagazine().Cartridges.Items.Insert(premiumFirst ? 0 : 1,
+                new Ammo("premium") { StackObjectsCount = 1, PenetrationPower = 65 });
+            s.Offer(candidate); s.Offer(Mag("spare", 15));
+            s.Run();
+            Check(s.Get(EquipmentSlot.FirstPrimaryWeapon) == current, "A single premium cartridge cannot rate an entire mixed magazine");
+            s.AssertConserved();
         }
     }
 

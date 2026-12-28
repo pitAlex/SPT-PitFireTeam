@@ -104,19 +104,19 @@ namespace pitTeam.BigBrain
             AICoreActionResult<BotLogicDecision, CoreActionResultParams>? dogFightDecision = CombatCommon.TryGetDogFightDecision();
             if (dogFightDecision != null)
             {
-                return dogFightDecision.Value;
+                return dogFightDecision;
             }
 
             AICoreActionResult<BotLogicDecision, CoreActionResultParams>? inFightDecision = CombatCommon.InFightLogic();
             if (inFightDecision != null)
             {
-                return inFightDecision.Value;
+                return inFightDecision;
             }
 
             AICoreActionResult<BotLogicDecision, CoreActionResultParams>? healDecision = CombatCommon.TryGetNeedHealDecision();
             if (healDecision != null)
             {
-                return healDecision.Value;
+                return healDecision;
             }
 
             if (CombatCommon.HasActiveOrPendingHealWork())
@@ -344,7 +344,7 @@ namespace pitTeam.BigBrain
                 CombatCommon.TryPrepareDecisionTransition(
                     currentDecision,
                     "orderedHealPendingImmediateFight",
-                    dogFightDecision.Value))
+                    dogFightDecision))
             {
                 return new AICoreActionEnd("orderedHealPendingImmediateFight", true);
             }
@@ -354,7 +354,7 @@ namespace pitTeam.BigBrain
                 CombatCommon.TryPrepareDecisionTransition(
                     currentDecision,
                     "orderedHealPendingImmediateFight",
-                    inFightDecision.Value))
+                    inFightDecision))
             {
                 return new AICoreActionEnd("orderedHealPendingImmediateFight", true);
             }
@@ -370,7 +370,7 @@ namespace pitTeam.BigBrain
                 CombatCommon.TryPrepareDecisionTransition(
                     currentDecision,
                     "orderedHealRetryReady",
-                    healDecision.Value))
+                    healDecision))
             {
                 return new AICoreActionEnd("orderedHealRetryReady", true);
             }

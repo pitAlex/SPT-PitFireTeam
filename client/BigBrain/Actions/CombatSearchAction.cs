@@ -1,3 +1,4 @@
+using pitTeam.Utils;
 using DrakiaXYZ.BigBrain.Brains;
 using EFT;
 using pitTeam.Modules;
@@ -196,7 +197,7 @@ namespace pitTeam.BigBrain.Actions
             memorySearchRealReportTime = reportTime;
             inspectUntil = 0f;
             memorySearchPoint = hit.position;
-            BotOwner.SearchData.SearchPoint = new BotSearchPoint(memorySearchPoint, EBotSearchPoint.playerPosition);
+            BotOwner.SearchData.SearchPoint = new BotSearchPoint(memorySearchPoint, EBotSearchPoint.playerPosition, true);
             BotOwner.SearchData._lastSearchPoint = null;
             BotOwner.SearchData._nextPosibleCheckTime = Time.time + 10f;
             BotOwner.SearchData._nextPosibleGoRefresh = 0f;
@@ -315,7 +316,7 @@ namespace pitTeam.BigBrain.Actions
                 BotOwner, BotOwner.Memory?.GoalEnemy, out Vector3 threatPoint);
             Vector3 dest = hasThreat
                 ? threatPoint
-                : committedDestination ?? BotOwner.Mover.TargetPoint ?? BotOwner.Position;
+                : committedDestination ?? BotOwner.Mover.TargetPoint.AsNullable() ?? BotOwner.Position;
             Vector3 toDestination = dest - BotOwner.Position;
             toDestination.y = 0f;
             if (!hasThreat && toDestination.sqrMagnitude <= 4f)

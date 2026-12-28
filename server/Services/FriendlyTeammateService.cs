@@ -1220,12 +1220,6 @@ public partial class FriendlyTeammateService(
             throw new FriendlyTeammateException("Missing player stash items for real teammate equipment save");
         }
 
-        replacementEquipmentItems = PruneSubmittedEquipmentToRootTree(replacementEquipmentItems, out int prunedEquipmentItems);
-        if (prunedEquipmentItems > 0)
-        {
-            logger.Warning($"Pruned {prunedEquipmentItems} foreign/orphan items from submitted teammate equipment before real commit validation.");
-        }
-
         var playerPmc = GetPlayerProfile(sessionId);
         playerPmc.Inventory ??= new BotBaseInventory { Items = [] };
         playerPmc.Inventory.Items ??= [];
@@ -1233,18 +1227,15 @@ public partial class FriendlyTeammateService(
         teammate.Inventory.Items ??= [];
 
         string playerStashRootId = GetPlayerStashRootId(playerPmc);
-        string replacementStashRootId = replacementStashItems.First().Id.ToString();
-        if (!string.Equals(playerStashRootId, replacementStashRootId, StringComparison.OrdinalIgnoreCase))
-        {
-            throw new FriendlyTeammateException("Submitted player stash root does not match the active profile stash");
-        }
+        string equipmentRoot = teammate.Inventory.Equipment?.ToString() ?? string.Empty;
+        if (!LoadoutTransferGuard.IsRooted(replacementStashItems, playerStashRootId)
+            || !LoadoutTransferGuard.IsRooted(replacementEquipmentItems, equipmentRoot))
+            throw InvalidLoadoutTransfer(sessionId, "missing, stale or disconnected stash/equipment tree");
 
         // Only two inventories may contribute real item ids: the player's current stash and the teammate's
         // current saved inventory. Anything else would mean the client submitted equipped/player-external gear.
         var currentPlayerStashIds = GetItemTreeIds(playerPmc.Inventory.Items, playerStashRootId);
-        var currentTeammateItemIds = teammate.Inventory.Items
-            .Select(item => item.Id.ToString())
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var currentTeammateItemIds = GetItemTreeIds(teammate.Inventory.Items, equipmentRoot);
         var allowedMovedItemIds = new HashSet<string>(currentPlayerStashIds, StringComparer.OrdinalIgnoreCase);
         allowedMovedItemIds.UnionWith(currentTeammateItemIds);
         Dictionary<string, string> remappedTeammateItemIds = RemapReplacementEquipmentPlayerEquippedIdCollisions(
@@ -1267,7 +1258,7 @@ public partial class FriendlyTeammateService(
             "player stash",
             allowGeneratedSlotDescendants: true);
         ValidateNoRealCommitOverlap(replacementEquipmentItems, replacementStashItems, playerStashRootId);
-        ValidateNoEquippedPlayerItemCommit(playerPmc, replacementEquipmentItems, currentPlayerStashIds);
+        ValidateNoEquippedPlayerItemCommit(playerPmc, replacementEquipmentItems.Concat(replacementStashItems), currentPlayerStashIds);
         string lockedStashItemMessageTemplate = GetLanguageValue(
             languageService.GetStringMap(sessionId, "socialUi"),
             "LockedStashItemBlocked",
@@ -1279,6 +1270,14 @@ public partial class FriendlyTeammateService(
             playerStashRootId,
             lockedStashItemMessageTemplate);
 
+        var mergedEquipment = MergeEquipmentWithPreservedSpecialItems(
+            teammate.Inventory.Items, replacementEquipmentItems, IsExtremeLoadoutManagementMode(mode));
+        var originalItems = playerPmc.Inventory.Items.Where(item => currentPlayerStashIds.Contains(item.Id.ToString()))
+            .Concat(teammate.Inventory.Items.Where(item => currentTeammateItemIds.Contains(item.Id.ToString())));
+        var problem = LoadoutTransferGuard.Check(originalItems, replacementStashItems, mergedEquipment,
+            playerStashRootId, equipmentRoot, remappedTeammateItemIds, GetLoadoutStackLimit);
+        if (problem != null) throw InvalidLoadoutTransfer(sessionId, problem);
+
         var originalPlayerItems = cloner.Clone(playerPmc.Inventory.Items) ?? playerPmc.Inventory.Items.ToList();
         var originalTeammateItems = cloner.Clone(teammate.Inventory.Items) ?? teammate.Inventory.Items.ToList();
         var originalTeammateEquipment = teammate.Inventory.Equipment;
@@ -1289,12 +1288,6 @@ public partial class FriendlyTeammateService(
 
         try
         {
-            var replacementEquipment = cloner.Clone(replacementEquipmentItems) ?? replacementEquipmentItems;
-            var mergedEquipment = MergeEquipmentWithPreservedSpecialItems(
-                teammate.Inventory.Items,
-                replacementEquipment,
-                useReplacementSecureContainer: IsExtremeLoadoutManagementMode(mode));
-
             // Replace only the stash tree. Player equipment, quest inventory, sorting table, and other
             // profile-owned item roots are left untouched by real teammate loadout commits.
             playerPmc.Inventory.Items = playerPmc.Inventory.Items
@@ -1428,7 +1421,7 @@ public partial class FriendlyTeammateService(
 
         AdvanceTeammateRecovery(sessionId, teammate!);
         var preparedTeammate = PrepareTeammateForFetch(teammate!);
-        groupCharacter = ToGroupCharacter(preparedTeammate);
+        groupCharacter = ToGroupCharacter(preparedTeammate, profileHelper?.GetPmcProfile(sessionId)?.UnlockedLocations);
         if (!IsCompanionRaidReady(teammate!))
         {
             rejectionReason = GetLanguageValue(languageService.GetStringMap(sessionId, "socialUi"), "CompanionCombatUnavailable", "CompanionCombatUnavailable");
@@ -2693,42 +2686,15 @@ public partial class FriendlyTeammateService(
         return string.Equals(JsonSerializer.Serialize(left), JsonSerializer.Serialize(right), StringComparison.Ordinal);
     }
 
-    private static List<Item> PruneSubmittedEquipmentToRootTree(List<Item> items, out int prunedCount)
+    private FriendlyTeammateException InvalidLoadoutTransfer(MongoId sessionId, string diagnostic)
     {
-        prunedCount = 0;
-        if (items == null || items.Count == 0)
-        {
-            return [];
-        }
-
-        string rootId = items[0].Id.ToString();
-        var keepIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { rootId };
-        bool changed;
-        do
-        {
-            changed = false;
-            foreach (var item in items)
-            {
-                if (item?.Id == null
-                    || string.IsNullOrWhiteSpace(item.ParentId)
-                    || !keepIds.Contains(item.ParentId)
-                    || !keepIds.Add(item.Id.ToString()))
-                {
-                    continue;
-                }
-
-                changed = true;
-            }
-        }
-        while (changed);
-
-        var pruned = items
-            .Where(item => item?.Id != null && keepIds.Contains(item.Id.ToString()))
-            .ToList();
-
-        prunedCount = items.Count - pruned.Count;
-        return pruned;
+        logger.Warning($"Rejected teammate loadout transfer before save: {diagnostic}.");
+        return new FriendlyTeammateException(GetLanguageValue(
+            languageService.GetStringMap(sessionId, "socialUi"), "LoadoutEditorSaveFailed", "LoadoutEditorSaveFailed"));
     }
+
+    private int GetLoadoutStackLimit(Item item) =>
+        itemHelper.GetItem(item.Template).Value?.Properties?.StackMaxSize ?? 1;
 
     private void ValidateRealCommitItemSet(
         List<Item> items,
@@ -2753,7 +2719,9 @@ public partial class FriendlyTeammateService(
                 isAllowed = true;
             }
 
-            if (!isAllowed)
+            // A split stack receives a new ID. The final inventory check below
+            // requires those units to come out of an existing stack of this template.
+            if (!isAllowed && GetLoadoutStackLimit(item) <= 1)
             {
                 throw new FriendlyTeammateException(
                     $"Submitted {setName} contains an item that was not available for movement: id={id}, tpl={item.Template}, parent={item.ParentId}, slot={item.SlotId}");
@@ -2850,7 +2818,7 @@ public partial class FriendlyTeammateService(
 
     private static void ValidateNoEquippedPlayerItemCommit(
         PmcData playerPmc,
-        List<Item> replacementEquipmentItems,
+        IEnumerable<Item> submittedItems,
         HashSet<string> currentPlayerStashIds)
     {
         var nonStashPlayerItemIds = (playerPmc.Inventory?.Items ?? [])
@@ -2858,7 +2826,7 @@ public partial class FriendlyTeammateService(
             .Where(id => !currentPlayerStashIds.Contains(id))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-        foreach (var item in replacementEquipmentItems)
+        foreach (var item in submittedItems)
         {
             if (nonStashPlayerItemIds.Contains(item.Id.ToString()))
             {
@@ -3241,7 +3209,7 @@ public partial class FriendlyTeammateService(
 
         for (var i = 0; i < cartridges.Count; i++)
         {
-            cartridges[i].Location = i;
+            cartridges[i].Location = new ItemLocationOrIndex(i);
         }
     }
 
@@ -4345,7 +4313,7 @@ public partial class FriendlyTeammateService(
             throw new FriendlyTeammateException("GameplayModeSwitchFailed");
         EnsureModeCompanions(sessionId);
         RecoverTeammateTreatment(sessionId);
-        RecoverTeammateDeletion(sessionId);
+        RecoverTeammateDeletion(sessionId, allowPendingDelivery: true);
         var teammates = storage.ReadProfiles(sessionId).Where(teammate =>
             storage.IsTeammateAddonAvailable(sessionId, teammate.Aid ?? 0, teammate.Info?.Settings?.Role,
                 settingsService.LoadSettings().GameplayMode)).ToList();
@@ -4632,8 +4600,10 @@ public partial class FriendlyTeammateService(
         };
     }
 
-    private GroupCharacter ToGroupCharacter(BotBase teammate)
+    private GroupCharacter ToGroupCharacter(BotBase teammate, IEnumerable<string>? playerRoutes)
     {
+        // EFT checks each member's routes. Only the matchmaking snapshot follows the PMC.
+        var routes = playerRoutes?.ToArray() ?? [];
         var info = teammate.Info ?? throw new FriendlyTeammateException("Teammate profile is missing Info");
         var customization = teammate.Customization ?? new CommonCustomization();
         var inventory = teammate.Inventory ?? new BotBaseInventory { Items = [] };
@@ -4651,8 +4621,12 @@ public partial class FriendlyTeammateService(
                 MemberCategory = CompanionPolicy(teammate) != null ? info.MemberCategory ?? MemberCategory.Unheard : MemberCategory.Unheard,
                 GameVersion = info.GameVersion,
                 HasCoopExtension = info.HasCoopExtension,
-                ExtensionData = new() { ["SelectedMemberCategory"] = (int)(CompanionPolicy(teammate) != null
-                    ? info.SelectedMemberCategory ?? info.MemberCategory ?? MemberCategory.Unheard : MemberCategory.Unheard) },
+                ExtensionData = new()
+                {
+                    ["SelectedMemberCategory"] = (int)(CompanionPolicy(teammate) != null
+                        ? info.SelectedMemberCategory ?? info.MemberCategory ?? MemberCategory.Unheard : MemberCategory.Unheard),
+                    ["UnlockedLocations"] = routes,
+                },
             },
             VisualRepresentation = new PlayerVisualRepresentation
             {
@@ -4663,19 +4637,23 @@ public partial class FriendlyTeammateService(
                     Level = info.Level,
                     MemberCategory = CompanionPolicy(teammate) != null ? info.MemberCategory ?? MemberCategory.Unheard : MemberCategory.Unheard,
                     GameVersion = info.GameVersion,
-                    ExtensionData = new() { ["SelectedMemberCategory"] = (int)(CompanionPolicy(teammate) != null
-                        ? info.SelectedMemberCategory ?? info.MemberCategory ?? MemberCategory.Unheard : MemberCategory.Unheard) },
+                    ExtensionData = new()
+                    {
+                        ["SelectedMemberCategory"] = (int)(CompanionPolicy(teammate) != null
+                            ? info.SelectedMemberCategory ?? info.MemberCategory ?? MemberCategory.Unheard : MemberCategory.Unheard),
+                        ["UnlockedLocations"] = routes,
+                    },
                 },
                 Customization = new SPTarkov.Server.Core.Models.Eft.Match.Customization
                 {
-                    Head = customization.Head?.ToString(),
-                    Body = customization.Body?.ToString(),
-                    Feet = customization.Feet?.ToString(),
-                    Hands = customization.Hands?.ToString(),
+                    Head = customization.Head,
+                    Body = customization.Body,
+                    Feet = customization.Feet,
+                    Hands = customization.Hands,
                 },
                 Equipment = new SPTarkov.Server.Core.Models.Eft.Match.Equipment
                 {
-                    Id = inventory.Equipment?.ToString(),
+                    Id = inventory.Equipment,
                     Items = inventory.Items ?? [],
                 },
             },

@@ -8,6 +8,7 @@ using SPTarkov.Server.Core.Models.Eft.Dialog;
 using SPTarkov.Server.Core.Models.Eft.Profile;
 using SPTarkov.Server.Core.Utils;
 using System;
+using System.Text.Json;
 
 namespace pitTeam.Server.Callbacks;
 
@@ -20,7 +21,8 @@ public class FriendlyTeammateSocialCallbacks(
     JsonUtil jsonUtil
 )
 {
-    public ValueTask<string> MergeFriendList(string url, EmptyRequestData _, MongoId sessionId, string? previousOutput)
+    public ValueTask<string> MergeFriendList(string url, EmptyRequestData _, MongoId sessionId, string? previousOutput,
+        bool includeIncomingInvites = false)
     {
         var body = DeserializeBody<GetFriendListDataResponse>(previousOutput);
         var response = body?.Data ?? new GetFriendListDataResponse
@@ -43,17 +45,40 @@ public class FriendlyTeammateSocialCallbacks(
             response.Friends.Add(teammate);
         }
 
+        if (includeIncomingInvites)
+        {
+            AppendContactInvitations(response, GetRecruitInbox(sessionId));
+        }
+
         return new ValueTask<string>(httpResponseUtil.GetBody(response, body?.Err ?? 0, body?.ErrMsg));
+    }
+
+    internal static void AppendContactInvitations(GetFriendListDataResponse contacts,
+        IReadOnlyList<FriendlySocialFriendRequestEntry> requests)
+    {
+        contacts.IncomingRequestList ??= [];
+        var existingIds = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var existing in contacts.IncomingRequestList)
+        {
+            if (existing is JsonElement { ValueKind: JsonValueKind.Object } invite &&
+                invite.TryGetProperty("_id", out var id) && id.ValueKind == JsonValueKind.String &&
+                id.GetString() is { } invitationId)
+                existingIds.Add(invitationId);
+        }
+
+        foreach (var request in requests)
+        {
+            // EFT's FriendsInvitationSerializer reads sender and recipient as IDs.
+            if (existingIds.Add(request.Id)) contacts.IncomingRequestList.Add(request);
+        }
     }
 
     public ValueTask<string> MergeFriendRequestInbox(string url, EmptyRequestData _, MongoId sessionId, string? previousOutput)
     {
-        // Recover a due welcome delivery after restart or a lost client response.
-        onboarding.DeliverWelcomeInvitation(sessionId);
         var body = DeserializeBody<List<FriendlySocialFriendRequestEntry>>(previousOutput);
         var response = body?.Data ?? [];
 
-        foreach (var request in recruitService.ListRecruitFriendRequests(sessionId))
+        foreach (var request in GetRecruitInbox(sessionId))
         {
             if (response.Any(existing => string.Equals(existing.From, request.From, StringComparison.Ordinal)))
             {
@@ -64,6 +89,13 @@ public class FriendlyTeammateSocialCallbacks(
         }
 
         return new ValueTask<string>(httpResponseUtil.GetBody(response, body?.Err ?? 0, body?.ErrMsg));
+    }
+
+    private List<FriendlySocialFriendRequestEntry> GetRecruitInbox(MongoId sessionId)
+    {
+        // A contacts refresh can recover a delivery after restart or a lost client response.
+        onboarding.DeliverWelcomeInvitation(sessionId);
+        return recruitService.ListRecruitFriendRequests(sessionId);
     }
 
     public ValueTask<string> MergeProfileView(string url, GetOtherProfileRequest request, MongoId sessionId, string? previousOutput)

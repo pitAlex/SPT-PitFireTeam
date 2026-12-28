@@ -35,7 +35,7 @@ namespace pitTeam.BigBrain.Actions
                 FollowerMedical.RefreshMedicalWork(BotOwner);
             }
 
-            baseLogic.UpdateNodeByBrain(data);
+            baseLogic.UpdateNodeByBrain(FollowerCombatActionData.GetNativeParameters(data));
             FollowerRecovery.StopShooting(BotOwner);
 
             if (BotOwner?.Medecine?.Using != true)

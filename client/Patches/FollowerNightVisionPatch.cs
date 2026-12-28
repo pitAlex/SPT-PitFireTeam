@@ -1,7 +1,7 @@
 using EFT.InventoryLogic;
 using HarmonyLib;
 using pitTeam.Modules;
-using SPT.Reflection.Patching;
+using SPTushonka.Reflection.Patching;
 using System;
 using System.Linq;
 using System.Reflection;

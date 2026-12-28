@@ -34,6 +34,7 @@ internal static class GearSwapSnapshotChecks
     }
     private static void CheckGridComparison()
     {
+        Invalid(JValue.CreateNull(), "An occupied item must have a valid descriptor");
         // Same failure shape as DocYen's helmet/headset exchange: native dictionary
         // holes put the removed helmet before unrelated ammo/dogtags, unlike the clone.
         var original = new JObject { ["Id"] = "backpack", ["Grids"] = new JArray(

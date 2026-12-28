@@ -192,7 +192,7 @@ namespace pitTeam.BigBrain
                     CombatCommon.TryGetAllyEngagementSupportDecision(true);
                 if (suppressDecision != null)
                 {
-                    CombatCommon.SetInitialDecision(suppressDecision.Value);
+                    CombatCommon.SetInitialDecision(suppressDecision);
                     return;
                 }
 
@@ -231,7 +231,7 @@ namespace pitTeam.BigBrain
             AICoreActionResult<BotLogicDecision, CoreActionResultParams>? preFight = TryGetMarksmanPreFightDecision(goalEnemy);
             if (preFight != null)
             {
-                return preFight.Value;
+                return preFight;
             }
 
             if (CombatCommon.TryGetCommittedGrenadeDecision(out AICoreActionResult<BotLogicDecision, CoreActionResultParams> committedGrenade))
@@ -331,7 +331,7 @@ namespace pitTeam.BigBrain
             if (companionPosition != null && (!ShouldRegroupForBossDistance() || companionActiveSupport?.Invoke() == true))
             {
                 var companion = companionPosition(goalEnemy);
-                if (companion.HasValue) return companion.Value;
+                if ((companion is not null)) return companion;
             }
 
             if (TryGetVisibleDecision(goalEnemy, out AICoreActionResult<BotLogicDecision, CoreActionResultParams> visible))
@@ -397,7 +397,7 @@ namespace pitTeam.BigBrain
                 : null;
             if (dogFight != null)
             {
-                if (dogFight.Value.Action == BotLogicDecision.dogFight)
+                if (dogFight.Action == BotLogicDecision.dogFight)
                 {
                     // Dogfight aiming can be unstable for marksman at close breakouts. Prefer a
                     // stable immediate shot decision here and let close-quarter policy continue next tick.
@@ -407,7 +407,7 @@ namespace pitTeam.BigBrain
                     return true;
                 }
 
-                decision = dogFight.Value;
+                decision = dogFight;
                 return true;
             }
 
@@ -499,8 +499,8 @@ namespace pitTeam.BigBrain
             // search can repeatedly draw automatic support and immediately return to sniper hold.
             AICoreActionResult<BotLogicDecision, CoreActionResultParams>? searchDecision =
                 CombatCommon.EnemyCoverSearch(reason, weakEnemy: false, avoidBossFireLane: true);
-            if (!searchDecision.HasValue ||
-                searchDecision.Value.Action != BotLogicDecision.goToPointTactical ||
+            if (!(searchDecision is not null) ||
+                searchDecision.Action != BotLogicDecision.goToPointTactical ||
                 BotOwner.GoToSomePointData?.HaveTarget() != true ||
                 !IsMarksmanCloseSearchDestinationSafe(goalEnemy, BotOwner.GoToSomePointData.Point))
             {
@@ -522,7 +522,7 @@ namespace pitTeam.BigBrain
                 return true;
             }
 
-            decision = searchDecision.Value;
+            decision = searchDecision;
             return true;
         }
 
@@ -618,8 +618,8 @@ namespace pitTeam.BigBrain
                 return null;
             }
 
-            if (preFight.Value.Action == BotLogicDecision.shootFromPlace &&
-                string.Equals(preFight.Value.Reason, "ShootImmediately", StringComparison.Ordinal) &&
+            if (preFight.Action == BotLogicDecision.shootFromPlace &&
+                string.Equals(preFight.Reason, "ShootImmediately", StringComparison.Ordinal) &&
                 ShouldPreserveCloseQuarterWeaponFlow(goalEnemy))
             {
                 return null;
@@ -911,7 +911,7 @@ namespace pitTeam.BigBrain
                     return false;
                 }
 
-                decision = immediate.Value;
+                decision = immediate;
                 return true;
             }
 
@@ -1177,9 +1177,9 @@ namespace pitTeam.BigBrain
             bool beginSupportTravel,
             bool beginRepositionTravel)
         {
-            if (!currentEndSourceDecision.HasValue ||
+            if (!(currentEndSourceDecision is not null) ||
                 !CombatCommon.TryPrepareDecisionTransition(
-                    currentEndSourceDecision.Value,
+                    currentEndSourceDecision,
                     "marksmanPreparedBreak",
                     decision))
             {
@@ -1225,12 +1225,12 @@ namespace pitTeam.BigBrain
                 shotDecision = CombatCommon.TryGetImmediateShootDecision("sniper.preparedImmediateShoot");
             }
 
-            if (!shotDecision.HasValue)
+            if (!(shotDecision is not null))
             {
                 return false;
             }
 
-            if (!TryPrepareBreakDecision(shotDecision.Value, false, false))
+            if (!TryPrepareBreakDecision(shotDecision, false, false))
             {
                 return false;
             }
@@ -1433,7 +1433,7 @@ namespace pitTeam.BigBrain
                 CombatCommon.TryGetImmediateShootDecision("sniper.pushSupportImmediateShoot");
             if (immediate != null)
             {
-                decision = immediate.Value;
+                decision = immediate;
                 return true;
             }
 
@@ -1881,8 +1881,8 @@ namespace pitTeam.BigBrain
                 return true;
             }
             var immediate = CombatCommon.TryGetImmediateShootDecision(reason);
-            decision = immediate.GetValueOrDefault();
-            return immediate.HasValue;
+            decision = immediate;
+            return (immediate is not null);
         }
 
         private bool TryPreparePendingMedicalBreak(
@@ -1897,7 +1897,7 @@ namespace pitTeam.BigBrain
 
             // Keep the shared medical planner's contact/retry policy and its concrete destination.
             var medical = CombatCommon.TryGetNeedHealDecision();
-            if (!medical.HasValue || !TryPrepareBreakDecision(medical.Value, false, false)) return false;
+            if (!(medical is not null) || !TryPrepareBreakDecision(medical, false, false)) return false;
             CombatCommon.ClearCommittedPosition("sniperHoldMedicalWork");
             firingPositionArrival.Reset();
             return true;
@@ -2574,7 +2574,7 @@ namespace pitTeam.BigBrain
                 CombatCommon.TryPrepareDecisionTransition(
                     currentDecision,
                     "sniperMedicalRetryDogFight",
-                    dogFight.Value))
+                    dogFight))
             {
                 return new AICoreActionEnd("sniperMedicalRetryDogFight", true);
             }
@@ -2589,7 +2589,7 @@ namespace pitTeam.BigBrain
                     CombatCommon.TryPrepareDecisionTransition(
                         currentDecision,
                         "sniperMedicalRetryReady",
-                        healDecision.Value))
+                        healDecision))
                 {
                     return new AICoreActionEnd("sniperMedicalRetryReady", true);
                 }
@@ -2605,7 +2605,7 @@ namespace pitTeam.BigBrain
                 CombatCommon.TryPrepareDecisionTransition(
                     currentDecision,
                     "sniperMedicalRetryImmediateShoot",
-                    immediateShoot.Value))
+                    immediateShoot))
             {
                 return new AICoreActionEnd("sniperMedicalRetryImmediateShoot", true);
             }
@@ -2651,7 +2651,7 @@ namespace pitTeam.BigBrain
             if (!CombatCommon.HasActiveCombatEnemy(goalEnemy) ||
                 goalEnemy == null ||
                 (pitTeam.Modules.FollowerEnemyTracking.Distance(goalEnemy) > CombatDistanceConfiguration.Instance.GetCloseQuarterDistance() &&
-                 (!preparedCloseSearchDecision.HasValue || !ShouldUseOffensiveAutoSearch(goalEnemy))))
+                 (!(preparedCloseSearchDecision is not null) || !ShouldUseOffensiveAutoSearch(goalEnemy))))
             {
                 ClearCloseWeaponPreparation();
                 return new AICoreActionEnd("sniperCloseWeaponPrepareNoCloseEnemy", true);
@@ -2681,7 +2681,7 @@ namespace pitTeam.BigBrain
 
             if (CombatCommon.IsAutomaticCloseCombatWeaponReady())
             {
-                if (preparedCloseSearchDecision.HasValue)
+                if ((preparedCloseSearchDecision is not null))
                 {
                     if (!ShouldUseOffensiveAutoSearch(goalEnemy) || ShouldDeferCloseAutoToNearbyRifleman(goalEnemy) ||
                         !IsMarksmanCloseSearchDestinationSafe(goalEnemy, preparedCloseSearchPoint))
@@ -2692,7 +2692,7 @@ namespace pitTeam.BigBrain
                     }
 
                     BotOwner.GoToSomePointData.SetPoint(preparedCloseSearchPoint);
-                    if (!TryPrepareBreakDecision(preparedCloseSearchDecision.Value, false, false))
+                    if (!TryPrepareBreakDecision(preparedCloseSearchDecision, false, false))
                     {
                         return FollowerCombatCommon.Continue();
                     }
@@ -2878,9 +2878,9 @@ namespace pitTeam.BigBrain
 
             AICoreActionResult<BotLogicDecision, CoreActionResultParams>? immediateShot =
                 CombatCommon.TryGetImmediateShootDecision("sniper.positionImmediateShoot");
-            if (immediateShot.HasValue)
+            if ((immediateShot is not null))
             {
-                if (!TryPrepareBreakDecision(immediateShot.Value, false, false))
+                if (!TryPrepareBreakDecision(immediateShot, false, false))
                 {
                     return FollowerCombatCommon.Continue();
                 }
@@ -2915,7 +2915,7 @@ namespace pitTeam.BigBrain
             }
 
             CombatCommon.HoldFor(FireSupportSettleSeconds);
-            return default;
+            return FollowerCombatCommon.Continue();
         }
 
         private AICoreActionEnd EndMarksmanPositionHold()
@@ -2930,9 +2930,9 @@ namespace pitTeam.BigBrain
 
             AICoreActionResult<BotLogicDecision, CoreActionResultParams>? immediateShot =
                 CombatCommon.TryGetImmediateShootDecision("sniper.positionImmediateShoot");
-            if (immediateShot.HasValue)
+            if ((immediateShot is not null))
             {
-                if (!TryPrepareBreakDecision(immediateShot.Value, false, false))
+                if (!TryPrepareBreakDecision(immediateShot, false, false))
                 {
                     return FollowerCombatCommon.Continue();
                 }
@@ -2974,7 +2974,7 @@ namespace pitTeam.BigBrain
             }
 
             CombatCommon.HoldFor(FireSupportSettleSeconds);
-            return default;
+            return FollowerCombatCommon.Continue();
         }
 
         private AICoreActionEnd EndNoActionHold()
@@ -2988,9 +2988,9 @@ namespace pitTeam.BigBrain
 
             AICoreActionResult<BotLogicDecision, CoreActionResultParams>? immediateShot =
                 CombatCommon.TryGetImmediateShootDecision("sniper.noActionImmediateShoot");
-            if (immediateShot.HasValue)
+            if ((immediateShot is not null))
             {
-                if (!TryPrepareBreakDecision(immediateShot.Value, false, false))
+                if (!TryPrepareBreakDecision(immediateShot, false, false))
                 {
                     return FollowerCombatCommon.Continue();
                 }
@@ -3030,7 +3030,7 @@ namespace pitTeam.BigBrain
             }
 
             CombatCommon.HoldFor(Mathf.Max(0.1f, noActionFallbackUntil - Time.time));
-            return default;
+            return FollowerCombatCommon.Continue();
         }
 
 

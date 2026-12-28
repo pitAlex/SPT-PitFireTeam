@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Comfort.Common;
 using Arena.UI;
 using EFT;
@@ -5,9 +6,9 @@ using EFT.Communications;
 using EFT.UI;
 using EFT.UI.Screens;
 using HarmonyLib;
-using Newtonsoft.Json;
-using SPT.Common.Http;
-using SPT.Reflection.Utils;
+using Il2CppInterop.Runtime;
+using SPTushonka.Common.Http;
+using SPTushonka.Reflection.Utils;
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -15,46 +16,33 @@ using System.Linq;
 using System.Threading.Tasks;
 using TMPro;
 using UnityEngine;
-using UnityEngine.Events;
-using UnityEngine.UI;
 using pitTeam.Patches;
+using pitTeam.Utils;
 
 namespace pitTeam.Modules
 {
     internal static class AddTeammateCreationFlow
     {
-        private const float MinimumReturnLoaderDurationSeconds = 0.1f;
+        private const float MenuReturnTimeoutSeconds = 10f;
 
         private static readonly Type SideSelectionScreenType = typeof(AccountSideSelectionScreen<EftAccountSideSelectionScreen.EftAccountSideSelectionScreenController, EEftScreenType>);
-        private static readonly System.Reflection.MethodInfo AdvanceStateMethod = AccessTools.Method(SideSelectionScreenType, "ShowAnotherState");
-        private static readonly System.Reflection.FieldInfo CurrentStateIndexField = AccessTools.Field(SideSelectionScreenType, "_currentSelectedStateIndex");
-        private static readonly System.Reflection.FieldInfo SideSelectionStateField = AccessTools.Field(SideSelectionScreenType, "_sideSelectionState");
-        private static readonly System.Reflection.FieldInfo DescriptionCanvasGroupField = AccessTools.Field(typeof(SideSelectionState), "_descriptionCanvasGroup");
-        private static readonly System.Reflection.FieldInfo SelectSideNodesField = AccessTools.Field(typeof(SideSelectionState), "_selectSideNodes");
-        private static readonly System.Reflection.PropertyInfo PreviewProperty = AccessTools.Property(typeof(SideSelectionState.SelectSideNode), "Preview");
-        private static readonly System.Reflection.FieldInfo BackButtonField = AccessTools.Field(SideSelectionScreenType, "_backButton");
-        private static readonly System.Reflection.FieldInfo HeadSelectionStateField = AccessTools.Field(SideSelectionScreenType, "_headSelectionState");
-        private static readonly System.Reflection.FieldInfo NextButtonField = AccessTools.Field(SideSelectionScreenType, "_nextButton");
-        private static readonly System.Reflection.FieldInfo NicknameInputField = AccessTools.Field(typeof(NicknameField), "_inputField");
-        private static JsonConverter[] defaultJsonConverters;
+        private static readonly System.Reflection.PropertyInfo HeadSelectionStateField = AccessTools.Property(SideSelectionScreenType, "_headSelectionState");
+        private static readonly System.Reflection.PropertyInfo NextButtonField = AccessTools.Property(SideSelectionScreenType, "_nextButton");
+        private static readonly System.Reflection.PropertyInfo NicknameInputField = AccessTools.Property(typeof(NicknameField), "_inputField");
+
         private static EftAccountSideSelectionScreen.EftAccountSideSelectionScreenController activeController;
         private static Coroutine advanceCoroutine;
-        private static Coroutine returnCoroutine;
+        private static GameObject factionCover;
         private static Coroutine submitCoroutine;
         private static bool skipScheduled;
         private static bool submitInProgress;
         private static bool returnInProgress;
         private static bool nicknamePrepared;
-        private static bool suppressSkippedSideSelectionModelView;
-        private static Button wiredNextButton;
-        private static Button wiredBackButton;
-        private static UnityAction nextButtonAction;
-        private static UnityAction backButtonAction;
         private static Action pendingReturnAction;
         private static FriendlyTeammateCreateRequest resumeSelection;
 
+        internal static EftAccountSideSelectionScreen.EftAccountSideSelectionScreenController ActiveController => activeController;
         public static bool IsActive => activeController != null;
-        public static bool SuppressSkippedSideSelectionModelView => suppressSkippedSideSelectionModelView;
         internal static string PreviousHead => resumeSelection?.head;
         internal static string PreviousVoice => resumeSelection?.voice;
 
@@ -65,7 +53,7 @@ namespace pitTeam.Modules
                 ShowToast(GetLocalizedSocialUi("SettingsUnavailableInAllegiance"));
                 return;
             }
-            if (activeController != null)
+            if (activeController != null || returnInProgress)
             {
                 ShowToast(GetLocalizedSocialUi("AddTeammateFlowActive"));
                 return;
@@ -85,48 +73,27 @@ namespace pitTeam.Modules
 
         public static bool IsActiveForController(object controller)
         {
-            return controller != null && ReferenceEquals(controller, activeController);
+            return controller is Il2CppInterop.Runtime.InteropTypes.Il2CppObjectBase native &&
+                activeController?.Pointer == native.Pointer;
         }
 
-        public static void ReturnToMainScreen()
+        public static void ReturnToMainScreen() => ReturnToMenu(pendingReturnAction);
+
+        internal static void ReturnToMenu(Action onReturn)
         {
-            if (pendingReturnAction != null)
-            {
-                if (pitFireTeam.Instance == null)
-                {
-                    EFT.UI.Screens.EftScreenManager.Instance.TryReturnToRootScreen().HandleExceptions();
-                    InvokePendingReturnAction();
-                    return;
-                }
-
-                if (returnCoroutine != null)
-                {
-                    pitFireTeam.Instance.StopCoroutine(returnCoroutine);
-                }
-
-                returnInProgress = true;
-                returnCoroutine = pitFireTeam.Instance.StartCoroutine(ReturnToPendingScreen());
-                return;
-            }
-
+            if (returnInProgress) return;
             if (pitFireTeam.Instance == null)
             {
-                EFT.UI.Screens.EftScreenManager.Instance.TryReturnToRootScreen().HandleExceptions();
-                InvokePendingReturnAction();
+                EftScreenManager.Instance.TryReturnToRootScreen().HandleExceptions();
                 return;
             }
-
-            if (returnCoroutine != null)
-            {
-                pitFireTeam.Instance.StopCoroutine(returnCoroutine);
-            }
-
             returnInProgress = true;
-            returnCoroutine = pitFireTeam.Instance.StartCoroutine(ReturnToMainScreenWithOverlay());
+            pitFireTeam.Instance.StartCoroutine(ReturnToMenuCoroutine(onReturn));
         }
 
         public static void RefreshSubmitButton()
         {
+            if (advanceCoroutine != null) return;
             if (!MonoBehaviourSingleton<LoginUI>.Instantiated)
             {
                 return;
@@ -137,7 +104,7 @@ namespace pitTeam.Modules
 
         public static bool TryCompleteFromCurrentScreen()
         {
-            if (submitInProgress)
+            if (advanceCoroutine != null || submitInProgress || returnInProgress)
             {
                 return false;
             }
@@ -180,7 +147,7 @@ namespace pitTeam.Modules
                 head = headSelectionState._profileData.HeadId
             };
 
-            string json = JsonConvert.SerializeObject(payload);
+            string json = GameJson.Serialize(payload);
             Logger.LogInfo($"[UI] Add teammate selection complete: {json}");
 
             submitInProgress = true;
@@ -222,6 +189,7 @@ namespace pitTeam.Modules
                 }
 
                 await EnsureDefaultProfilesLoaded();
+                await new UnityThread();
                 if (EFT.CreateProfileOperation._bearProfile == null || EFT.CreateProfileOperation._usecProfile == null)
                 {
                     ShowToast(GetLocalizedSocialUi("AddTeammateOpenFailed"));
@@ -241,7 +209,7 @@ namespace pitTeam.Modules
                     EFT.CreateProfileOperation._bearProfile,
                     EFT.CreateProfileOperation._usecProfile,
                     profileData,
-                    session.SessionMode,
+                    session,
                     false,
                     string.Empty);
 
@@ -253,11 +221,11 @@ namespace pitTeam.Modules
                 activeController = controller;
                 skipScheduled = false;
                 nicknamePrepared = false;
-                suppressSkippedSideSelectionModelView = true;
                 controller.ShowScreen(EScreenState.Queued);
             }
             catch (Exception ex)
             {
+                await new UnityThread();
                 CleanupActiveFlow();
                 ShowToast(GetLocalizedSocialUi("AddTeammateOpenFailed"));
                 pitFireTeam.Log.LogError("[UI] Failed to open add teammate creation flow.");
@@ -269,12 +237,12 @@ namespace pitTeam.Modules
         {
             if (EFT.CreateProfileOperation._bearProfile == null)
             {
-                EFT.CreateProfileOperation._bearProfile = await EFT.CreateProfileOperation.LoadProfile("DefaultBearProfile");
+                EFT.CreateProfileOperation._bearProfile = await EFT.CreateProfileFlowHelper.LoadProfile("DefaultBearProfile");
             }
 
             if (EFT.CreateProfileOperation._usecProfile == null)
             {
-                EFT.CreateProfileOperation._usecProfile = await EFT.CreateProfileOperation.LoadProfile("DefaultUsecProfile");
+                EFT.CreateProfileOperation._usecProfile = await EFT.CreateProfileFlowHelper.LoadProfile("DefaultUsecProfile");
             }
         }
 
@@ -292,48 +260,102 @@ namespace pitTeam.Modules
 
             skipScheduled = true;
             advanceCoroutine = pitFireTeam.Instance.StartCoroutine(AdvanceToHeadSelection());
+            // EFT needs the faction models alive until the head preview is ready.
+            // Cover the account screen without disabling its native preparation.
+            try
+            {
+                if (!MonoBehaviourSingleton<LoginUI>.Instantiated) return;
+                var screen = MonoBehaviourSingleton<LoginUI>.Instance.SideSelectionScreen;
+                if (screen != null)
+                {
+                    factionCover = new GameObject("pitFireTeam_FactionCover",
+                        Il2CppType.Of<RectTransform>(), Il2CppType.Of<UnityEngine.UI.Image>());
+                    var rect = factionCover.GetComponent<RectTransform>();
+                    rect.SetParent(screen.transform, false);
+                    rect.anchorMin = Vector2.zero;
+                    rect.anchorMax = Vector2.one;
+                    rect.offsetMin = rect.offsetMax = Vector2.zero;
+                    factionCover.GetComponent<UnityEngine.UI.Image>().color = Color.black;
+                }
+            }
+            catch (Exception ex)
+            {
+                ClearFactionCover();
+                pitFireTeam.Log.LogWarning($"[UI][Hiring] Could not hide the faction transition: {ex}");
+            }
+        }
+
+        private static void ClearFactionCover()
+        {
+            if (factionCover == null) return;
+            factionCover.SetActive(false);
+            UnityEngine.Object.Destroy(factionCover);
+            factionCover = null;
         }
 
         private static IEnumerator AdvanceToHeadSelection()
         {
-            int attemptsRemaining = 60;
-            while (attemptsRemaining-- > 0 && activeController != null)
+            // EFT sets the state index before it builds the preview bodies. Let the
+            // side transition finish before asking it to show the head selector.
+            TeammateHiringPreview.SetTransitionLoader(true);
+            float deadline = Time.realtimeSinceStartup + 30f;
+            Il2CppSystem.Threading.Tasks.Task transition = null;
+            string failure = "Timed out waiting for the appearance screen.";
+            while (Time.realtimeSinceStartup < deadline)
             {
-                if (MonoBehaviourSingleton<LoginUI>.Instantiated)
+                yield return null;
+                if (activeController == null || returnInProgress) break;
+                try
                 {
-                    EftAccountSideSelectionScreen screen = MonoBehaviourSingleton<LoginUI>.Instance.SideSelectionScreen;
-                    if (screen != null)
-                    {
-                        int currentStateIndex = CurrentStateIndexField?.GetValue(screen) as int? ?? -1;
-                        if (currentStateIndex == 0)
-                        {
-                            try
-                            {
-                                Task advanceTask = AdvanceStateMethod?.Invoke(screen, new object[] { 1 }) as Task;
-                                advanceTask?.HandleExceptions();
-                                HideSkippedSideSelectionVisuals(screen);
-                            }
-                            catch (Exception ex)
-                            {
-                                pitFireTeam.Log.LogError("[UI] Failed to skip side selection for add teammate flow.");
-                                pitFireTeam.Log.LogError(ex);
-                            }
-                            break;
-                        }
+                    if (!MonoBehaviourSingleton<LoginUI>.Instantiated) continue;
+                    var screen = MonoBehaviourSingleton<LoginUI>.Instance.SideSelectionScreen;
+                    if (screen == null || !IsActiveForController(EftScreenManager.Instance.CurrentScreenController))
+                        continue;
 
-                        if (currentStateIndex == 1)
+                    var loading = transition ?? screen._sideSelectionState?._prepareTask;
+                    if (loading != null)
+                    {
+                        if (!loading.IsCompleted) continue;
+                        if (loading.IsFaulted || loading.IsCanceled)
                         {
-                            HideSkippedSideSelectionVisuals(screen);
-                            ConfigureHeadSelectionUi(screen);
+                            failure = loading.Exception?.ToString() ?? "Preview cancelled.";
                             break;
                         }
                     }
-                }
 
-                yield return null;
+                    if (!screen._interactive) continue;
+                    if (screen._currentSelectedStateIndex == 0 && transition == null)
+                    {
+                        transition = screen.ShowAnotherState(1)
+                            ?? throw new InvalidOperationException("Missing head selection transition.");
+                        continue;
+                    }
+                    if (screen._currentSelectedStateIndex != 1) continue;
+
+                    if (!ConfigureHeadSelectionUi(screen))
+                    {
+                        failure = "Head selection controls unavailable.";
+                        break;
+                    }
+                    advanceCoroutine = null;
+                    ClearFactionCover();
+                    TeammateHiringPreview.SetTransitionLoader(false);
+                    yield break;
+                }
+                catch (Exception ex)
+                {
+                    failure = ex.ToString();
+                    break;
+                }
             }
 
             advanceCoroutine = null;
+            ClearFactionCover();
+            TeammateHiringPreview.SetTransitionLoader(false);
+            if (activeController == null || returnInProgress) yield break;
+            pitFireTeam.Log.LogError($"[UI] Add teammate preview failed: {failure}");
+            ShowToast(GetLocalizedSocialUi("AddTeammateOpenFailed"));
+            ReturnToMainScreen();
         }
 
         private static void HandleFlowCompleted()
@@ -354,12 +376,10 @@ namespace pitTeam.Modules
             if (advanceCoroutine != null && pitFireTeam.Instance != null)
             {
                 pitFireTeam.Instance.StopCoroutine(advanceCoroutine);
+                TeammateHiringPreview.SetTransitionLoader(false);
             }
 
-            if (returnCoroutine != null && pitFireTeam.Instance != null && !returnInProgress)
-            {
-                pitFireTeam.Instance.StopCoroutine(returnCoroutine);
-            }
+            ClearFactionCover();
 
             if (submitCoroutine != null && pitFireTeam.Instance != null)
             {
@@ -368,21 +388,12 @@ namespace pitTeam.Modules
             }
 
             advanceCoroutine = null;
-            returnCoroutine = null;
             submitCoroutine = null;
             activeController = null;
             skipScheduled = false;
             submitInProgress = false;
             nicknamePrepared = false;
-            suppressSkippedSideSelectionModelView = false;
-            wiredNextButton = null;
-            wiredBackButton = null;
-            nextButtonAction = null;
-            backButtonAction = null;
-            if (returnCoroutine == null && !returnInProgress)
-            {
-                pendingReturnAction = null;
-            }
+            pendingReturnAction = null;
         }
 
         private static TarkovApplication ResolveApplication()
@@ -422,139 +433,83 @@ namespace pitTeam.Modules
             return pitFireTeam.GetSocialUiText(key);
         }
 
-        private static IEnumerator ReturnToMainScreenWithOverlay()
+        private static IEnumerator ReturnToMenuCoroutine(Action onReturn)
         {
-            PreloaderUI preloaderUi = MonoBehaviourSingleton<PreloaderUI>.Instantiated
-                ? MonoBehaviourSingleton<PreloaderUI>.Instance
-                : null;
-
-            preloaderUi?.SetLoaderStatus(true);
-            Task<bool> returnTask = EFT.UI.Screens.EftScreenManager.Instance.TryReturnToRootScreen();
-            float elapsed = 0f;
-
-            while (!returnTask.IsCompleted || elapsed < MinimumReturnLoaderDurationSeconds)
-            {
-                elapsed += Time.unscaledDeltaTime;
-                yield return null;
-            }
-
-            if (returnTask.IsFaulted)
-            {
-                pitFireTeam.Log.LogError("[UI] Failed while returning from add teammate flow to root screen.");
-                pitFireTeam.Log.LogError(returnTask.Exception);
-            }
-
-            InvokePendingReturnAction();
-            yield return null;
-
-            if (preloaderUi != null)
-            {
-                preloaderUi.SetLoaderStatus(false);
-            }
-
-            returnCoroutine = null;
-            returnInProgress = false;
-        }
-
-        private static IEnumerator ReturnToPendingScreen()
-        {
-            EftAccountSideSelectionScreen.EftAccountSideSelectionScreenController controllerToClose = activeController;
-            Task<bool> returnTask = controllerToClose != null
-                ? controllerToClose.CloseSelf(true)
-                : EFT.UI.Screens.EftScreenManager.Instance.TryReturnToRootScreen();
-
-            while (!returnTask.IsCompleted)
-            {
-                yield return null;
-            }
-
-            if (returnTask.IsFaulted)
-            {
-                pitFireTeam.Log.LogError("[UI] Failed while returning from add teammate flow to pending screen.");
-                pitFireTeam.Log.LogError(returnTask.Exception?.GetBaseException()?.Message ?? "Unknown close failure.");
-            }
-
-            InvokePendingReturnAction();
-
-            returnCoroutine = null;
-            returnInProgress = false;
-        }
-
-        private static void HideSkippedSideSelectionVisuals(EftAccountSideSelectionScreen screen)
-        {
+            // CloseSelf(true) can leave us between the queued account and raid
+            // screens. My Squad opens through MenuScreen.Click and needs the root.
             try
             {
-                SideSelectionState sideSelectionState = SideSelectionStateField?.GetValue(screen) as SideSelectionState;
-                if (sideSelectionState == null)
+                TeammateHiringPreview.SetTransitionLoader(true);
+                yield return null;
+                var manager = EftScreenManager.Instance;
+                var task = manager.TryReturnToRootScreen();
+                float deadline = Time.realtimeSinceStartup + MenuReturnTimeoutSeconds;
+                while (task != null && !task.IsCompleted && Time.realtimeSinceStartup < deadline)
+                    yield return null;
+
+                if (task == null || !task.IsCompleted || task.IsFaulted || task.IsCanceled || !task.Result)
                 {
-                    return;
+                    pitFireTeam.Log.LogError($"[UI][Hiring] Menu return failed. Current={manager.CurrentScreenController?.ScreenType} status={task?.Status} {task?.Exception}");
+                    yield break;
                 }
 
-                Component descriptionCanvas = DescriptionCanvasGroupField?.GetValue(sideSelectionState) as Component;
-                if (descriptionCanvas != null)
+                // EFT can finish the navigation task before the menu is active.
+                // Keep the callback local because closing appearance clears its fields.
+                yield return null;
+                while (Time.realtimeSinceStartup < deadline &&
+                       (manager.CurrentScreenController?.ScreenType != EEftScreenType.MainMenu ||
+                        UnityEngine.Object.FindObjectOfType<MenuScreen>() == null))
+                    yield return null;
+
+                if (Time.realtimeSinceStartup >= deadline)
                 {
-                    descriptionCanvas.gameObject.SetActive(false);
+                    pitFireTeam.Log.LogError($"[UI][Hiring] Menu did not become active. Current={manager.CurrentScreenController?.ScreenType}");
+                    yield break;
                 }
 
-                if (SelectSideNodesField?.GetValue(sideSelectionState) is IEnumerable nodes)
-                {
-                    foreach (object node in nodes)
-                    {
-                        PlayerProfilePreview preview = PreviewProperty?.GetValue(node) as PlayerProfilePreview;
-                        if (preview != null)
-                        {
-                            preview.gameObject.SetActive(false);
-                        }
-                    }
-                }
-
-                DefaultUIButton backButton = BackButtonField?.GetValue(screen) as DefaultUIButton;
-                Button buttonComponent = backButton != null ? backButton.GetComponent<Button>() : null;
-                if (buttonComponent != null)
-                {
-                    Navigation navigation = buttonComponent.navigation;
-                    navigation.mode = Navigation.Mode.None;
-                    buttonComponent.navigation = navigation;
-                }
             }
-            catch (Exception ex)
+            finally
             {
-                pitFireTeam.Log.LogError("[UI] Failed to hide skipped side selection visuals.");
-                pitFireTeam.Log.LogError(ex);
+                returnInProgress = false;
+                TeammateHiringPreview.SetTransitionLoader(false);
+            }
+            Logger.LogInfo($"[UI][Hiring] Main menu ready. Return to My Squad={onReturn != null}");
+            if (onReturn != null)
+            {
+                SquadSideSelectionFlow.Deactivate("return-from-add-teammate");
+                onReturn();
             }
         }
 
-        private static void ConfigureHeadSelectionUi(EftAccountSideSelectionScreen screen)
+        private static bool ConfigureHeadSelectionUi(EftAccountSideSelectionScreen screen)
         {
             if (screen == null)
             {
-                return;
+                return false;
             }
 
             try
             {
                 HeadSelectionState headSelectionState = HeadSelectionStateField?.GetValue(screen) as HeadSelectionState;
                 DefaultUIButton nextButton = NextButtonField?.GetValue(screen) as DefaultUIButton;
-                if (headSelectionState == null || nextButton == null)
+                if (headSelectionState?._nicknameField == null || nextButton == null)
                 {
-                    return;
+                    return false;
                 }
 
-                suppressSkippedSideSelectionModelView = false;
                 PrepareNicknameField(headSelectionState);
                 headSelectionState.StateReady = true;
                 nextButton.gameObject.SetActive(true);
                 nextButton.SetRawText(GetLocalizedSocialUi("AddTeammateNext"), nextButton.HeaderSize);
-                bool nicknameValid = headSelectionState._nicknameField != null &&
-                    headSelectionState._nicknameField.ValidationError(GetNicknameText(headSelectionState)) == ENicknameError.ValidNickname;
+                bool nicknameValid = headSelectionState._nicknameField.ValidationError(GetNicknameText(headSelectionState)) == ENicknameError.ValidNickname;
                 nextButton.Interactable = !submitInProgress && nicknameValid;
-
-                WireFlowButtons(screen, nextButton);
+                return true;
             }
             catch (Exception ex)
             {
                 pitFireTeam.Log.LogError("[UI] Failed to configure head selection UI for add teammate flow.");
                 pitFireTeam.Log.LogError(ex);
+                return false;
             }
         }
 
@@ -598,50 +553,12 @@ namespace pitTeam.Modules
             return inputField?.text ?? headSelectionState._profileData?.Nickname ?? string.Empty;
         }
 
-        private static void WireFlowButtons(EftAccountSideSelectionScreen screen, DefaultUIButton nextButton)
-        {
-            Button next = nextButton.GetComponent<Button>();
-            if (next != null && !ReferenceEquals(wiredNextButton, next))
-            {
-                if (wiredNextButton != null && nextButtonAction != null)
-                {
-                    wiredNextButton.onClick.RemoveListener(nextButtonAction);
-                }
-
-                next.onClick.RemoveAllListeners();
-                nextButtonAction = OnNextButtonPressed;
-                next.onClick.AddListener(nextButtonAction);
-                wiredNextButton = next;
-            }
-
-            DefaultUIButton backButton = BackButtonField?.GetValue(screen) as DefaultUIButton;
-            Button back = backButton != null ? backButton.GetComponent<Button>() : null;
-            if (back != null && !ReferenceEquals(wiredBackButton, back))
-            {
-                if (wiredBackButton != null && backButtonAction != null)
-                {
-                    wiredBackButton.onClick.RemoveListener(backButtonAction);
-                }
-
-                back.onClick.RemoveAllListeners();
-                backButtonAction = ReturnToMainScreen;
-                back.onClick.AddListener(backButtonAction);
-                wiredBackButton = back;
-            }
-
-        }
-
-        private static void OnNextButtonPressed()
-        {
-            TryCompleteFromCurrentScreen();
-        }
-
         private static IEnumerator SubmitTeammateCoroutine(FriendlyTeammateCreateRequest payload)
         {
             TeammateHiringPreview.SetTransitionLoader(true);
             Task<string> requestTask = Task.Run(() => RequestHandler.PostJson(
                 "/singleplayer/pitfireteam/teammate/prepare",
-                SerializeRequest(payload)));
+                GameJson.Serialize(payload)));
 
             while (!requestTask.IsCompleted)
             {
@@ -678,7 +595,7 @@ namespace pitTeam.Modules
 
         private static void HandleCreateTeammateResponse(FriendlyTeammateCreateRequest payload, string responseJson)
         {
-            FriendlyTeammateBodyResponse<TeammateHiringPreview.Quote> response = JsonConvert.DeserializeObject<FriendlyTeammateBodyResponse<TeammateHiringPreview.Quote>>(responseJson);
+            FriendlyTeammateBodyResponse<TeammateHiringPreview.Quote> response = GameJson.Deserialize<FriendlyTeammateBodyResponse<TeammateHiringPreview.Quote>>(responseJson);
             if (response == null || response.err != 0)
             {
                 TeammateHiringPreview.SetTransitionLoader(false);
@@ -696,63 +613,6 @@ namespace pitTeam.Modules
         {
             submitInProgress = false;
             RefreshSubmitButton();
-        }
-
-        private static void InvokePendingReturnAction()
-        {
-            Action callback = pendingReturnAction;
-            pendingReturnAction = null;
-            if (callback == null)
-            {
-                return;
-            }
-
-            try
-            {
-                // Returning from the add-teammate flow should reopen squad side-selection
-                // on the first back press. Clear squad-mode guard before invoking callback.
-                SquadSideSelectionFlow.Deactivate("return-from-add-teammate");
-                callback();
-            }
-            catch (Exception ex)
-            {
-                pitFireTeam.Log.LogError("[UI] Failed to invoke add teammate return action.");
-                pitFireTeam.Log.LogError(ex);
-            }
-        }
-
-        private static string SerializeRequest(object payload)
-        {
-            JsonConverter[] converters = GetDefaultJsonConverters();
-            if (converters != null)
-            {
-                return payload.ToJson(converters);
-            }
-
-            return JsonConvert.SerializeObject(payload);
-        }
-
-        private static JsonConverter[] GetDefaultJsonConverters()
-        {
-            if (defaultJsonConverters != null)
-            {
-                return defaultJsonConverters;
-            }
-
-            try
-            {
-                Type converterClass = typeof(AbstractGame).Assembly.GetTypes()
-                    .First(t => t.GetField("Converters", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public) != null);
-
-                defaultJsonConverters = Traverse.Create(converterClass).Field<JsonConverter[]>("Converters").Value;
-            }
-            catch (Exception ex)
-            {
-                pitFireTeam.Log.LogError("[UI] Failed to resolve default JSON converters for add teammate request.");
-                pitFireTeam.Log.LogError(ex);
-            }
-
-            return defaultJsonConverters;
         }
 
         internal sealed class FriendlyTeammateCreateRequest

@@ -15,6 +15,10 @@ public class FriendlyTeammateSocialRouter(JsonUtil jsonUtil, FriendlyTeammateSoc
         jsonUtil,
         [
             new RouteAction<EmptyRequestData>(
+                "/client/friends",
+                async (url, info, sessionId, output, cancellationToken) => await FriendlyModeRequestGate.Run(() => callbacks.MergeFriendList(url, info, sessionId, output, includeIncomingInvites: true))
+            ),
+            new RouteAction<EmptyRequestData>(
                 "/client/friend/list",
                 async (url, info, sessionId, output, cancellationToken) => await FriendlyModeRequestGate.Run(() => callbacks.MergeFriendList(url, info, sessionId, output))
             ),

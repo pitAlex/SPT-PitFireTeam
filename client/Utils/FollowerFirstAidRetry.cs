@@ -97,19 +97,20 @@ namespace pitTeam.Utils
             Observe(bot);
             if (player?.HealthController == null || firstAid.Using || !firstAid.Damaged ||
                 !firstAid._bodyPartToHeal.HasValue || CanAttempt(player, firstAid._bodyPartToHeal.Value)) return;
-            // Continue native HP priority on another part rather than suppressing all medicine.
-            firstAid.Damaged = false;
-            firstAid._bodyPartToHeal = null;
+            // Keep the native selection intact until a replacement is known.
             foreach (EBodyPart part in firstAid.parts)
             {
                 ValueStruct health = player.HealthController.GetBodyPartHealth(part, false);
                 if (health.Normalized <= 0f || health.Normalized >= bot.Settings.FileSettings.Mind.PART_PERCENT_TO_HEAL ||
                     !CanAttempt(player, part) || firstAid.CurUsingMeds == null ||
                     !player.HealthController.CanApplyItem(firstAid.CurUsingMeds, part)) continue;
-                firstAid.Damaged = true;
                 firstAid._bodyPartToHeal = part;
                 return;
             }
+
+            // The IL2CPP field setter copies a boxed value. A null reference has no value to copy.
+            firstAid._bodyPartToHeal = new Il2CppSystem.Nullable<EBodyPart>();
+            firstAid.Damaged = false;
         }
     }
 }

@@ -1,13 +1,14 @@
 param([string]$RepositoryRoot=(Split-Path $PSScriptRoot -Parent))
 $ErrorActionPreference='Stop'
 $source=Get-Content -Raw (Join-Path $RepositoryRoot 'client/Components/AIBossPlayer.cs')
-$names=@('ApplyThereGesture','ApplyGoForwardPhrase','TryAcceptCombatAdvanceOrder','CountKnownAdvanceEnemies',
+$names=@('ApplyComeWithMeGesture','FindLookedAtFollower','ApplyThereGesture','ApplyGoForwardPhrase','TryAcceptCombatAdvanceOrder','CountKnownAdvanceEnemies',
     'RollPickupFollowerPushAcceptance','RollPickupFollowerOrder','IsPickedUpFollower','HasActiveCombatEnemy',
     'GetFollowerLevel','GetPlayerLevel','GetEquipmentPower','GetEnemyEquipmentPower')
 $methods=foreach($name in $names){
     $matches=[regex]::Matches($source,'(?ms)^        (?:private|internal|public) (?:static )?[^\r\n]*\b'+$name+'\(.*?^        \}')
-    if($matches.Count -ne 1){throw "Expected one production command method: $name"}
-    $matches[0].Value
+    $expected=if($name -eq 'FindLookedAtFollower'){2}else{1}
+    if($matches.Count -ne $expected){throw "Expected $expected production command method(s): $name"}
+    $matches.Value
 }
 $policies=foreach($path in @('client/Modules/CompanionCommandPolicy.cs','client/Modules/CompanionAdvanceOrderContext.cs','going-rogue/client/GoonCommandPolicy.cs','going-rogue/client/GoonCombatConfidence.cs',
     'client/Components/PickupFollowerPersonality.cs','client/BigBrain/FollowerPushRiskPolicy.cs')){
@@ -21,4 +22,4 @@ $fixture=(Get-Content -Raw (Join-Path $PSScriptRoot 'CombatAdvanceOrdersFixture.
 $fixture=[regex]::Replace($fixture,'(?<![.\w])Random\.value=','UnityEngine.Random.value=')
 Add-Type -TypeDefinition $fixture -Language CSharp
 $count=[CombatAdvanceOrdersChecks]::Run()
-Write-Output "PASS: $count production There/Go Forward dispatch, boss confidence/threat, recruit and sniper checks. Unity navigation remains a raid check."
+Write-Output "PASS: $count Come Here, There, Go Forward, boss confidence/threat, recruit and sniper checks. Unity navigation remains a raid check."

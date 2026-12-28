@@ -15,6 +15,7 @@ $fixture = @'
 using System;
 using System.Collections.Generic;
 using EFT;
+using EFT.InventoryLogic;
 using pitTeam.Components;
 using pitTeam.Modules;
 namespace EFT {
@@ -27,8 +28,9 @@ namespace EFT {
     public class Player { public string ProfileId;public Profile Profile=new Profile(); }
 }
 namespace EFT.InventoryLogic {
-    public class Item { public T GetItemComponent<T>() where T:class=>null;public IEnumerable<Item> GetAllItems()=>new[]{this}; }
-    public class CompoundItem:Item {}
+    public class Item { public T TryCast<T>() where T:class=>this as T;public virtual IEnumerable<Item> GetAllItems()=>new[]{this}; }
+    public class CompoundItem:Item {public Item[] Children;public override IEnumerable<Item> GetAllItems()=>Children;}
+    public class Dogtag:Item {public DogtagComponent DogtagComponent;}
     public class DogtagComponent {public string ProfileId;}
 }
 namespace pitTeam {
@@ -77,6 +79,13 @@ __GATE__
         var unrecorded=new Player{ProfileId="boss",Profile=new Profile{Nickname="Knight"}};
         Capture(new BossFollowerPlayer(),unrecorded,new Player{ProfileId="missing"});
         Check(SquadRaidKillReport.CreateResultSnapshot().Count==0&&pitTeam.pitFireTeam.Log.Warnings==1,"missing native victim is diagnosed without inventing a result row");
+        SquadRaidKillReport.RecordCollectedDogtags(new CompoundItem { Children = new Item[] {
+            new Item(), new Dogtag(), new Dogtag { DogtagComponent = new DogtagComponent { ProfileId = "collected" } }
+        }});
+        Check(SquadRaidKillReport.IsIdentifiedByCollectedDogtag("collected"),"concrete dogtags in collected cargo identify their victim");
+        Check(!SquadRaidKillReport.IsIdentifiedByCollectedDogtag("missing"),"ordinary items and empty dogtags provide no identification");
+        SquadRaidKillReport.BeginRaid(false);
+        Check(!SquadRaidKillReport.IsIdentifiedByCollectedDogtag("collected"),"new raid resets collected dogtags");
         Console.WriteLine("PASS: "+checks+" production kill-report eligibility/capture/snapshot checks; no live result UI.");
     }
 }

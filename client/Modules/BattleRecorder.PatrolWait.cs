@@ -55,7 +55,7 @@ namespace pitTeam.Modules
                     contacts.Add(new
                     {
                         profileId = pair.Key?.ProfileId, alive = pair.Key?.HealthController?.IsAlive,
-                        cause = info?.Cause.ToString(), haveSeen = info?.IsHaveSeen,
+                        cause = info?.LastHostilityRule, haveSeen = info?.IsHaveSeen,
                         seenAt = SanitizeFloat(info?.EnemyLastSeenTimeReal ?? float.NaN),
                         sensedAt = SanitizeFloat(info?.EnemyLastSeenTimeSense ?? float.NaN),
                         personalVisible = personal?.IsVisible, personalCanShoot = personal?.CanShoot,

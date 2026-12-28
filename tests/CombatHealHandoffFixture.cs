@@ -7,8 +7,8 @@ public static class Time { public static float time = 100; }
 public enum BotLogicDecision { holdPosition, runToCover, attackMoving }
 public enum CustomBotDecisions { attackRetreat = 107 }
 public class CoreActionResultParams { }
-public struct AICoreActionResult<T,P> { public T Action; public string? Reason; public AICoreActionResult(T a,string? r){Action=a;Reason=r;} }
-public struct AICoreActionEnd { public bool Value; public string Reason; public AICoreActionEnd(string r,bool v){Reason=r;Value=v;} }
+public class AICoreActionResult<T,P> { public T Action; public string? Reason; public AICoreActionResult(T a,string? r){Action=a;Reason=r;} }
+public class AICoreActionEnd { public bool Value; public string Reason; public AICoreActionEnd(string r,bool v){Reason=r;Value=v;} }
 public class EnemyInfo { public bool Alive=true, IsVisible,CanShoot; }
 public class CustomNavigationPoint { public bool IsSpotted; public Vector3 Position; }
 public class Memory { public EnemyInfo? GoalEnemy; public bool IsInCover,IsUnderFire; public CustomNavigationPoint? CurCustomCoverPoint; }
@@ -34,7 +34,7 @@ public class HandoffCommon
     bool HasImmediateExplosiveDanger()=>Explosive;
     void ClearCommittedHealCover(){HealCleared=true;committedHealCover=null;}
     public static bool WasHitRecently(BotOwner b,float seconds)=>b.HitAge<=seconds;
-    public static AICoreActionEnd Continue()=>default;
+    public static AICoreActionEnd Continue()=>new AICoreActionEnd("",false);
     bool IsBotAtCommittedHealCover()=>AtDestination;
     void BlockHealCover(CustomNavigationPoint c){}
     void ResetHealRetreatProgress(){}

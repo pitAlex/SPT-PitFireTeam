@@ -3,8 +3,9 @@ using Comfort.Common;
 using EFT;
 using EFT.UI;
 using pitTeam.Modules;
+using pitTeam.Utils;
 using HarmonyLib;
-using SPT.Reflection.Patching;
+using SPTushonka.Reflection.Patching;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -15,11 +16,9 @@ namespace pitTeam.Patches
 {
     internal static class AddTeammateNicknameFieldUi
     {
-        private static readonly FieldInfo StatusLabelField = AccessTools.Field(typeof(NicknameField), "_statusLabel");
-
         public static void SetStatusLabelText(NicknameField nicknameField, string text)
         {
-            TMP_Text statusLabel = StatusLabelField?.GetValue(nicknameField) as TMP_Text;
+            TMP_Text statusLabel = nicknameField?._statusLabel;
             if (statusLabel != null)
             {
                 statusLabel.text = text;
@@ -38,7 +37,7 @@ namespace pitTeam.Patches
         private static bool PatchPrefix(NicknameField __instance, string nickname)
         {
             bool isTeammateCreationFlow = AddTeammateCreationFlow.IsActiveForController(EFT.UI.Screens.EftScreenManager.Instance.CurrentScreenController);
-            bool isRenameOverlayField = ReferenceEquals(__instance, OtherPlayerProfileScreenPatch.RenameOverlayField);
+            bool isRenameOverlayField = __instance == OtherPlayerProfileScreenPatch.RenameOverlayField;
             if (!isTeammateCreationFlow && !isRenameOverlayField)
             {
                 return true;
@@ -77,43 +76,31 @@ namespace pitTeam.Patches
     {
         protected override MethodBase GetTargetMethod()
         {
-            return AccessTools.Method(typeof(HeadSelectionState), nameof(HeadSelectionState.PrepareSelectors));
+            return AccessTools.Method(typeof(AppearanceSelector), nameof(AppearanceSelector.CollectAvailableCustomization));
         }
 
-        [PatchPrefix]
-        private static bool PatchPrefix(HeadSelectionState __instance)
+        [PatchPostfix]
+        private static void PatchPostfix(AppearanceSelector __instance)
         {
             if (!AddTeammateCreationFlow.IsActiveForController(EFT.UI.Screens.EftScreenManager.Instance.CurrentScreenController))
-            {
-                return true;
-            }
+                return;
+            var solver = Singleton<CustomizationSolver>.Instance;
+            if (solver == null || __instance == null) return;
 
-            EFT.CustomizationSolver solver = Singleton<EFT.CustomizationSolver>.Instance;
-            if (solver == null || __instance == null)
-            {
-                return true;
-            }
+            var heads = CollectAllHeads(solver);
+            var voices = CollectAllVoices(solver);
+            if (heads.Count > 0) __instance._heads = heads.Select(entry => entry.Value).ToNativeList();
+            if (voices.Count > 0) __instance._voices = voices.Select(entry => entry.Value).ToNativeList();
+            var preview = __instance._previewProfile;
+            if (preview == null) return;
 
-            __instance._headTemplates = CollectAllHeads(solver);
-            __instance._voiceTemplates = CollectAllVoices(solver);
-            __instance._voices.Clear();
             string previousHead = AddTeammateCreationFlow.PreviousHead;
-            if (!string.IsNullOrEmpty(previousHead) && __instance._headTemplates.Any(entry => entry.Key.ToString() == previousHead))
-            {
-                Profile previewProfile = AccessTools.Field(typeof(HeadSelectionState), "_previewProfile").GetValue(__instance) as Profile;
-                if (previewProfile != null) previewProfile.Customization[EBodyModelPart.Head] = new MongoID(previousHead);
-            }
-            __instance.PrepareFaceSelector();
-            __instance.PrepareVoiceSelector();
-            int previousVoice = __instance._voiceTemplates.FindIndex(entry => entry.Key.ToString() == AddTeammateCreationFlow.PreviousVoice);
-            if (previousVoice >= 0)
-            {
-                AccessTools.Field(typeof(HeadSelectionState), "_selectedVoiceIndex").SetValue(__instance, previousVoice);
-                var selector = AccessTools.Field(typeof(HeadSelectionState), "_voiceSelector").GetValue(__instance) as DropDownBox;
-                selector?.UpdateValue(previousVoice, false, null, null);
-                __instance._profileData.VoiceId = __instance._voiceTemplates[previousVoice].Key;
-            }
-            return false;
+            if (!string.IsNullOrEmpty(previousHead) && heads.Any(entry => entry.Key.ToString() == previousHead))
+                preview.Customization[EBodyModelPart.Head] = new MongoID(previousHead);
+
+            string previousVoice = AddTeammateCreationFlow.PreviousVoice;
+            if (!string.IsNullOrEmpty(previousVoice) && voices.Any(entry => entry.Key.ToString() == previousVoice))
+                preview.Customization[EBodyModelPart.Voice] = new MongoID(previousVoice);
         }
 
         private static List<KeyValuePair<MongoID, EFT.Customization.CustomizationHead>> CollectAllHeads(EFT.CustomizationSolver solver)
@@ -198,6 +185,21 @@ namespace pitTeam.Patches
         }
     }
 
+    // IL2CPP inlines ShowNicknameError when validating typed text.
+    internal class AddTeammateNicknameValidationPatch : ModulePatch
+    {
+        protected override MethodBase GetTargetMethod()
+        {
+            return AccessTools.Method(typeof(NicknameField), nameof(NicknameField.ValidateEnteredString));
+        }
+
+        [PatchPostfix]
+        private static void PatchPostfix(NicknameField __instance)
+        {
+            AddTeammateNicknameFieldStatusPatch.ApplyStatus(__instance, __instance._lastError, __instance._isLastErrorFromBackend);
+        }
+    }
+
     internal class AddTeammateNicknameFieldStatusPatch : ModulePatch
     {
         protected override MethodBase GetTargetMethod()
@@ -206,10 +208,15 @@ namespace pitTeam.Patches
         }
 
         [PatchPostfix]
-        private static void PatchPostfix(NicknameField __instance, ENicknameError error, bool isFromBackend = false)
+        private static void PatchPostfix(NicknameField __instance, ENicknameError error, bool isFromBackend)
+        {
+            ApplyStatus(__instance, error, isFromBackend);
+        }
+
+        internal static void ApplyStatus(NicknameField __instance, ENicknameError error, bool isFromBackend)
         {
             bool isTeammateCreationFlow = AddTeammateCreationFlow.IsActiveForController(EFT.UI.Screens.EftScreenManager.Instance.CurrentScreenController);
-            bool isRenameOverlayField = ReferenceEquals(__instance, OtherPlayerProfileScreenPatch.RenameOverlayField);
+            bool isRenameOverlayField = __instance == OtherPlayerProfileScreenPatch.RenameOverlayField;
             if ((!isTeammateCreationFlow && !isRenameOverlayField) || isFromBackend)
             {
                 return;

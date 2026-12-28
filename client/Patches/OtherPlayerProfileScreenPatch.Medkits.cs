@@ -1,7 +1,10 @@
+using pitTeam.Utils;
 using EFT;
 using EFT.InventoryLogic;
 using EFT.UI;
 using HarmonyLib;
+using SPTushonka.Reflection.Patching;
+using System.Reflection;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -44,29 +47,52 @@ namespace pitTeam.Patches
             }
         }
 
-        private sealed class MedkitSelection : SelectableItemContext.ISelectionContext
+        // EFT needs a native ISelectionContext. The cloned EquipItemWindow supplies
+        // it, but a treatment click must never perform the stock equip operation.
+        private static HashSet<string> TreatmentMedkitIds;
+        private static Item SelectedTreatmentMedkit;
+
+        private static bool IsEligibleMedkit(Item item) =>
+            item != null && TreatmentMedkitIds?.Contains(item.Id) == true && item.TryCast<MedKit>() != null
+            && item.PinLockState != EItemPinLockState.Locked
+            && item.GetItemComponent<MedKitComponent>()?.HpResource > 0;
+
+        internal sealed class TreatmentMedkitActivePatch : ModulePatch
         {
-            private readonly Action<Item> select;
-            public MedkitSelection(Action<Item> select) { this.select = select; }
-            public event Action<Item, bool> OnItemSelected { add { } remove { } }
-            public bool IsSelected(Item item) => false;
-            public bool IsActive(ItemContext context, out string tooltip)
+            protected override MethodBase GetTargetMethod() => AccessTools.DeclaredMethod(typeof(EquipItemWindow),
+                "EFT.InventoryLogic.SelectableItemContext.ISelectionContext.IsActive");
+
+            [PatchPrefix]
+            private static bool Prefix(EquipItemWindow __instance, ItemContext __0, ref string __1, ref bool __result)
             {
-                tooltip = string.Empty;
-                return context.Item is MedKit && context.Item.PinLockState != EItemPinLockState.Locked
-                    && context.Item.GetItemComponent<MedKitComponent>()?.HpResource > 0;
+                if (__instance != TreatmentMedkitWindow) return true;
+                __1 = string.Empty;
+                __result = IsEligibleMedkit(__0?.Item);
+                return false;
             }
-            public void ToggleSelection(SelectableItemContext context)
+        }
+
+        internal sealed class TreatmentMedkitSelectPatch : ModulePatch
+        {
+            protected override MethodBase GetTargetMethod() => AccessTools.DeclaredMethod(typeof(EquipItemWindow),
+                "EFT.InventoryLogic.SelectableItemContext.ISelectionContext.ToggleSelection");
+
+            [PatchPrefix]
+            private static bool Prefix(EquipItemWindow __instance, SelectableItemContext __0)
             {
-                if (IsActive(context, out _)) select(context.Item);
+                if (__instance != TreatmentMedkitWindow) return true;
+                var item = __0?.Item;
+                if (IsEligibleMedkit(item))
+                {
+                    SelectedTreatmentMedkit = item;
+                    __instance.Close();
+                }
+                return false;
             }
         }
 
         private static async Task<Item> ChooseTreatmentMedkitAsync(IEftSession session, InventoryController inventory, IEnumerable<string> eligibleIds)
         {
-            var ids = new HashSet<string>(eligibleIds ?? Enumerable.Empty<string>(), StringComparer.OrdinalIgnoreCase);
-            var items = session.Profile.Inventory.AllRealPlayerItems.Where(item => ids.Contains(item.Id)
-                && item is MedKit && item.GetItemComponent<MedKitComponent>()?.HpResource > 0).ToList();
             var ui = ItemUiContext.Instance;
             var template = ui._equipItemWindow;
             var window = UnityEngine.Object.Instantiate(template, template.transform.parent, false);
@@ -74,8 +100,9 @@ namespace pitTeam.Patches
             window.name = "pitFireTeam_TreatmentMedkits";
             try
             {
-                // Use the native Available/search/resource views, with our own selection
-                // context. Its normal Show/ToggleSelection would equip/move the chosen item.
+                TreatmentMedkitIds = new HashSet<string>(eligibleIds ?? Enumerable.Empty<string>(), StringComparer.OrdinalIgnoreCase);
+                var items = session.Profile.Inventory.AllRealPlayerItems.Where(IsEligibleMedkit).ToList();
+                window._session = session;
                 var context = ui.RegisterWindow(window, ((Window<WindowContext>)window).Show());
                 window.Caption.text = GetSocialUiText("ProfileHealingMedkitsTitle");
                 foreach (Transform child in window._viewsContainer)
@@ -83,25 +110,23 @@ namespace pitTeam.Patches
                     child.gameObject.SetActive(false);
                     UnityEngine.Object.Destroy(child.gameObject);
                 }
-                SetMedkitWindowField(window, "_itemUiContext", ui);
-                SetMedkitWindowField(window, "_inventoryController", inventory);
-                SetMedkitWindowField(window, "_sills", session.Profile.Skills);
-                SetMedkitWindowField(window, "_refreshRequired", false);
+                window._itemUiContext = ui;
+                window._inventoryController = inventory;
+                window._sills = session.Profile.Skills;
+                window._refreshRequired = false;
                 window._inputField.SetTextWithoutNotify(string.Empty);
-                SetMedkitWindowField(window, "_filter", string.Empty);
-                Item selected = null;
-                var selection = new MedkitSelection(item => { selected = item; window.Close(); });
+                window._filter = string.Empty;
                 bool textOnly = false;
                 Action render = () =>
                 {
-                    SetMedkitWindowField(window, "_itemContext", new FirstLevelSelectableItemContext(
-                        textOnly ? EItemViewType.SearchMinimal : EItemViewType.Search, selection));
+                    window._itemContext = new FirstLevelSelectableItemContext(
+                        textOnly ? EItemViewType.SearchMinimal : EItemViewType.Search, window);
                     window._gridLayoutGroup.cellSize = textOnly ? new Vector2(500, 28) : new Vector2(125, 125);
                     window._gridLayoutGroup.spacing = textOnly ? new Vector2(2, 2) : new Vector2(8, 8);
                     window._gridLayoutGroup.constraintCount = textOnly ? 1 : Mathf.Clamp(items.Count, 3, 6);
                     window._viewTypeImage.transform.localScale = new Vector3(textOnly ? -1 : 1, 1, 1);
                     window._placeHolder.SetActive(items.Count == 0);
-                    window.CreateItemViews(items);
+                    window.CreateItemViews(items.ToNativeList());
                 };
                 window._toggleViewButton.gameObject.SetActive(true);
                 window._toggleViewButton.onClick.RemoveAllListeners();
@@ -115,20 +140,15 @@ namespace pitTeam.Patches
                 var closed = new TaskCompletionSource<bool>();
                 context.OnClose += () => closed.TrySetResult(true);
                 await closed.Task;
-                return selected;
+                return SelectedTreatmentMedkit;
             }
             finally
             {
-                if (TreatmentMedkitWindow == window) TreatmentMedkitWindow = null;
+                TreatmentMedkitIds = null;
+                SelectedTreatmentMedkit = null;
                 if (window != null) { window.Close(); UnityEngine.Object.Destroy(window.gameObject); }
+                TreatmentMedkitWindow = null;
             }
-        }
-
-        private static void SetMedkitWindowField(EquipItemWindow window, string name, object value)
-        {
-            var field = AccessTools.Field(typeof(EquipItemWindow), name);
-            if (field == null) throw new MissingFieldException(typeof(EquipItemWindow).FullName, name);
-            field.SetValue(window, value);
         }
 
         private static void ApplyTreatmentMedkitState(IEftSession session, OfflineInventoryController inventory, TeammateTreatmentResponse response)
@@ -138,15 +158,12 @@ namespace pitTeam.Patches
             var current = player.Inventory.AllRealPlayerItems.SingleOrDefault(item => item.Id == id);
             if (response.medkitResourceRemaining == null || (current == null && response.medkitItem != null))
                 throw CreateLiveStashRefreshException("Treatment medkit is missing from the live player inventory.");
-            var updater = new ProfileUpdatesHandler(player, inventory, null, session.RagFair);
-            ((IProfileUpdatesHandler)updater).UpdateProfile(new ProfileChanges
+            var updater = new ProfileUpdatesHandler(player, inventory, null, null, session.RagFair);
+            ApplyInventoryChanges(updater, new StashChangesResponse
             {
-                Stash = new StashChangesResponse
-                {
-                    @new = Array.Empty<JsonType.FlatItem>(),
-                    change = response.medkitItem == null ? Array.Empty<JsonType.FlatItem>() : new[] { response.medkitItem },
-                    del = CreateDeletedFlatItems(response.medkitItem == null ? new[] { id } : Array.Empty<string>())
-                }
+                @new = Array.Empty<JsonType.FlatItem>(),
+                change = response.medkitItem == null ? Array.Empty<JsonType.FlatItem>() : new[] { response.medkitItem },
+                del = CreateDeletedFlatItems(response.medkitItem == null ? new[] { id } : Array.Empty<string>())
             });
             var updated = player.Inventory.AllRealPlayerItems.SingleOrDefault(item => item.Id == id);
             if (response.medkitItem == null ? updated != null : updated?.GetItemComponent<MedKitComponent>() == null

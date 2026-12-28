@@ -1,7 +1,9 @@
+using System.Text.Json.Nodes;
+using System.Text.Json;
+using pitTeam.Utils;
 using EFT;
 using EFT.InventoryLogic;
-using Newtonsoft.Json.Linq;
-using SPT.Common.Http;
+using SPTushonka.Common.Http;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -226,12 +228,12 @@ namespace pitTeam.Modules
                     return LostOnDeathRules.KeepAll;
                 }
 
-                JObject root = JObject.Parse(responseJson);
-                JToken configToken = root["data"] ?? root;
-                Dictionary<string, bool> equipment = configToken["equipment"]?.ToObject<Dictionary<string, bool>>()
+                var root = JsonNode.Parse(responseJson)?.AsObject();
+                JsonNode configToken = root["data"] ?? root;
+                Dictionary<string, bool> equipment = configToken["equipment"]?.Deserialize<Dictionary<string, bool>>(GameJson.Options)
                     ?? new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
                 bool playerGearProtectedByRaidStatusOverride =
-                    configToken["playerGearProtectedByRaidStatusOverride"]?.ToObject<bool>() == true;
+                    configToken["playerGearProtectedByRaidStatusOverride"]?.Deserialize<bool>(GameJson.Options) == true;
 
                 Logger.LogInfo(
                     $"[DeathEscape] Loaded lost-on-death rules for {equipment.Count} equipment slot(s). " +

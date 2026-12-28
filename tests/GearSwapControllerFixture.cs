@@ -5,6 +5,7 @@ using EFT;
 using EFT.InventoryLogic;
 using EFT.InventoryLogic.Operations;
 using pitTeam.Modules;
+using Il2CppSystem = System;
 
 namespace Comfort.Common
 {
@@ -35,7 +36,13 @@ namespace EFT.InventoryLogic
     public interface IOperationResult { }
     public class TestMove : IOperationResult { public string From, To; }
     public class UnsupportedEdit : IOperationResult { }
-    public class InventoryController
+    public class ItemController
+    {
+        public IntPtr Pointer;
+        public bool Available = true;
+        public bool CanExecute(IOperationResult result) => Available;
+    }
+    public class InventoryController : ItemController
     {
         public Inventory Inventory = new Inventory();
         public int ActiveEvents, BeginCount, CompleteCount;
@@ -84,6 +91,10 @@ namespace pitTeam.Modules
     }
     class TeammateGearSwap
     {
+        internal List<TestMove> Edits = new List<TestMove>();
+        internal static TeammateGearSwap Current;
+        internal bool CommandLoot;
+        internal GearSwapInventoryController PlayerDraft, BotDraft;
         internal bool Applying;
         internal object FollowerEquipment = new object();
         internal static HashSet<EquipmentSlot> VisibleSlots = new HashSet<EquipmentSlot> { EquipmentSlot.FirstPrimaryWeapon, EquipmentSlot.Holster, EquipmentSlot.Pockets };
@@ -101,6 +112,7 @@ namespace pitTeam.Modules
             if (Slots.ContainsKey(edit.Move.To)) throw new InvalidOperationException("Occupied");
             string item = Slots[edit.Move.From];
             Slots.Remove(edit.Move.From); Slots.Add(edit.Move.To, item);
+            Edits.Add(edit.Move);
             // Same notification pair as the production Stage method.
             controller.BeginCount++; controller.ActiveEvents++;
             controller.CompleteCount++; controller.ActiveEvents--;
@@ -109,6 +121,9 @@ namespace pitTeam.Modules
 }
 static class GearSwapControllerFixture
 {
+    class GridView { internal ItemController _itemController; }
+    /* NATIVE PREFIX */
+    /* GRID PREFIX */
     static int assertions;
     static void Check(bool value, string name) { if (!value) throw new Exception(name); assertions++; }
     static GearSwapInventoryController New() => new GearSwapInventoryController(new Profile()) { Session = new TeammateGearSwap() };
@@ -123,6 +138,53 @@ static class GearSwapControllerFixture
         Check(controller.BeginCount == controller.CompleteCount, "every Begin has exactly one completion");
         Check(operation.Status == EOperationStatus.Succeeded, "successful draft token completed");
     }
+    static void CheckGridDrops()
+    {
+        var player = New();
+        var session = player.Session;
+        session.PlayerDraft = player;
+        player.Pointer = new IntPtr(21);
+        session.BotDraft = new GearSwapInventoryController(new Profile()) { Session = session, Pointer = new IntPtr(22) };
+        var grid = new GridView { _itemController = new ItemController { Pointer = player.Pointer } };
+        var offer = new TestMove { From = "playerBackpackCell", To = "offer" };
+        Il2CppSystem.Threading.Tasks.Task task = null;
+        Check(GridPrefix(grid, offer, ref task) && task == null, "normal inventory stays native");
+        TeammateGearSwap.Current = session;
+        session.CommandLoot = true;
+        Check(GridPrefix(grid, offer, ref task), "headless loot stays native");
+        session.CommandLoot = false;
+        grid._itemController.Pointer = new IntPtr(23);
+        Check(GridPrefix(grid, offer, ref task) && task == null, "live grid stays native while editor is open");
+        grid._itemController.Pointer = player.Pointer;
+        Check(!GridPrefix(grid, offer, ref task) && task is System.Threading.Tasks.Task<IResult> result &&
+            result.IsCompleted && result.Result.Succeed, "Give Gear grid completes with a successful result");
+        Check(session.Edits.Count == 1 && session.Slots["offer"] == "playerSupply", "one grid offer recorded once");
+        Check(!GridPrefix(grid, new UnsupportedEdit(), ref task) && !((System.Threading.Tasks.Task<IResult>)task).Result.Succeed &&
+            session.Edits.Count == 1, "failed grid action does not fall back or record an edit");
+
+        session.Edits.Clear();
+        session.Slots["Headwear"] = "MICH";
+        session.Slots["newHelmet"] = "Killa";
+        var live = new Dictionary<string, string>(session.Slots);
+        grid._itemController.Pointer = session.BotDraft.Pointer;
+        Check(!GridPrefix(grid, new TestMove { From = "Headwear", To = "bag" }, ref task),
+            "helmet to backpack intercepted");
+        bool success = false;
+        Check(!Prefix(player, new TestMove { From = "newHelmet", To = "Headwear" }, r => success = r.Succeed)
+            && success, "replacement helmet recorded through the slot path");
+        Check(live["Headwear"] == "MICH" && session.Edits.Count == 2, "draft leaves live helmet untouched before replay");
+        foreach (var edit in session.Edits)
+        {
+            live.Add(edit.To, live[edit.From]);
+            live.Remove(edit.From);
+        }
+        Check(live["Headwear"] == "Killa" && live["bag"] == "MICH" && !live.ContainsKey("newHelmet"),
+            "grid removal replays before the slot move");
+        Check(session.BotDraft.BeginCount == 1 && session.BotDraft.CompleteCount == 1 &&
+            player.BeginCount == 2 && player.CompleteCount == 2, "one event pair per grid or slot edit");
+        TeammateGearSwap.Current = null;
+    }
+
     static void Main(string[] args)
     {
         var controller = New();
@@ -136,6 +198,40 @@ static class GearSwapControllerFixture
             Console.WriteLine("Reproduced old wrapper regression: two Begin notifications, only one completion.");
             return;
         }
+        CheckGridDrops();
+        var session = controller.Session;
+        session.PlayerDraft = controller;
+        session.BotDraft = new GearSwapInventoryController(new Profile()) { Session = session };
+        controller.Pointer = new IntPtr(10);
+        session.BotDraft.Pointer = new IntPtr(20);
+        var player = new ItemController { Pointer = controller.Pointer };
+        var bot = new ItemController { Pointer = session.BotDraft.Pointer };
+        var offer = new TestMove { From = "playerBackpackCell", To = "donation" };
+        int completions = 0;
+        Callback success = r => { Check(r.Succeed, "native draft accepted"); completions++; };
+        Callback failure = r => { Check(!r.Succeed, "invalid draft rejected"); completions++; };
+        Check(Prefix(player, offer, success), "no editor passes through");
+        TeammateGearSwap.Current = session;
+        Check(Prefix(new ItemController { Pointer = new IntPtr(30) }, offer, success), "live controller passes through");
+        session.CommandLoot = true;
+        Check(Prefix(player, offer, success), "headless loot passes through");
+        session.CommandLoot = false;
+        Check(!Prefix(player, offer, success) && session.Slots["donation"] == "playerSupply", "Give Gear records native move");
+        Check(!Prefix(bot, new TestMove { From = "botPocket", To = "playerPocket" }, success) &&
+            session.Slots["playerPocket"] == "botAmmo", "Swap Gear records follower move");
+        session.Applying = true;
+        Check(!Prefix(player, offer, failure), "no reentrant native move during Apply");
+        session.Applying = false;
+        controller.Available = false;
+        Check(!Prefix(player, new TestMove { From = "donation", To = "free" }, failure), "native availability required");
+        controller.Available = true;
+        Check(!Prefix(player, new UnsupportedEdit(), failure), "unsupported action cannot run natively");
+        Check(completions == 5 && session.Slots["donation"] == "playerSupply", "one callback per intercepted move, no lost offer");
+        Check(controller.BeginCount == 1 && controller.CompleteCount == 1 &&
+            session.BotDraft.BeginCount == 1 && session.BotDraft.CompleteCount == 1, "one event pair per accepted native move");
+        TeammateGearSwap.Current = null;
+        Check(Prefix(bot, offer, success), "closed draft is detached");
+        controller = New();
         Move(controller, "botPrimary", "backpack");
         Move(controller, "playerSecondary", "botPrimary");
         Check(controller.Session.Slots["botPrimary"] == "playerGun", "player secondary replaces bot primary");

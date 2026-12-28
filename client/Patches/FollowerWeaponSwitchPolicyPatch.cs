@@ -1,9 +1,10 @@
+using pitTeam.Utils;
 using EFT;
 using EFT.InventoryLogic;
 using pitTeam.BigBrain;
 using pitTeam.Modules;
 using HarmonyLib;
-using SPT.Reflection.Patching;
+using SPTushonka.Reflection.Patching;
 using System;
 using System.Collections.Generic;
 using System.Reflection;
@@ -94,7 +95,7 @@ namespace pitTeam.Patches
 
             UpdateEnemyState(botOwner);
             return IsInEnemyNullCooldown(botOwner) &&
-                   botOwner.Brain?.LastDecision == BotLogicDecision.holdPosition;
+                   botOwner.Brain?.LastDecision.AsNullable() == BotLogicDecision.holdPosition;
         }
 
         public static bool ShouldAllowSupportNoAmmoMainSwitch(BotOwner botOwner, BotReload reload)
@@ -194,7 +195,7 @@ namespace pitTeam.Patches
         public static BotOwner GetSelectorBotOwner(BotWeaponSelector selector)
         {
             return selector != null
-                ? Traverse.Create(selector).Field("_owner").GetValue<BotOwner>()
+                ? selector._owner
                 : null;
         }
 
@@ -280,7 +281,7 @@ namespace pitTeam.Patches
                             botOwner,
                             handsWeapon,
                             slot.Value,
-                            weaponManager.ChangeToMode);
+                            new System.Func<Weapon.EFireMode, bool>(weaponManager.ChangeToMode));
                     }
                 }
             }
@@ -421,7 +422,7 @@ namespace pitTeam.Patches
             {
                 typeof(bool),
                 typeof(EFT.InventoryLogic.Magazine).MakeByRefType(),
-                typeof(List<EFT.InventoryLogic.Ammo>).MakeByRefType(),
+                typeof(Il2CppSystem.Collections.Generic.List<EFT.InventoryLogic.Ammo>).MakeByRefType(),
             });
         }
 
@@ -430,7 +431,7 @@ namespace pitTeam.Patches
         {
             __state = default;
 
-            BotOwner botOwner = Traverse.Create(__instance).Field("_owner").GetValue<BotOwner>();
+            BotOwner botOwner = __instance._owner;
             if (botOwner == null || !BossPlayers.IsFollower(botOwner))
             {
                 return;
@@ -463,7 +464,7 @@ namespace pitTeam.Patches
                 return;
             }
 
-            BotOwner botOwner = Traverse.Create(__instance).Field("_owner").GetValue<BotOwner>();
+            BotOwner botOwner = __instance._owner;
             if (botOwner == null)
             {
                 return;
@@ -483,7 +484,7 @@ namespace pitTeam.Patches
         [PatchPrefix]
         private static bool PatchPrefix(BotReload __instance, ref bool __result)
         {
-            BotOwner botOwner = Traverse.Create(__instance).Field("_owner").GetValue<BotOwner>();
+            BotOwner botOwner = __instance._owner;
             if (botOwner == null || !BossPlayers.IsFollower(botOwner))
             {
                 return true;
@@ -511,7 +512,7 @@ namespace pitTeam.Patches
         [PatchPrefix]
         private static bool PatchPrefix(BotReload __instance, ref bool __result)
         {
-            BotOwner botOwner = Traverse.Create(__instance).Field("_owner").GetValue<BotOwner>();
+            BotOwner botOwner = __instance._owner;
             if (!FollowerCombatCommon.IsFollowerOwnedReloadPermissionActive(botOwner))
             {
                 return true;

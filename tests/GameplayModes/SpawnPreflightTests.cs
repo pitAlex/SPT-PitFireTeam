@@ -38,8 +38,8 @@ internal static class SpawnPreflightTests
         check(!state.Unresolved && !state.HasGoons && !state.HasRogues, "new empty selection clears previous raid state");
 
         var snapshot = FollowerSpawnMetadata.Read(Json(Row()), new[] { "knight" }, true);
-        check(snapshot["knight"]["Aggression"].Value<float>() == 0 && snapshot["knight"]["SelfDetermination"].Value<float>() == 90 &&
-            snapshot["knight"]["Proficiency"]["Accuracy"].Value<float>() == 140, "validated snapshot preserves saved values including zero");
+        check(snapshot["knight"]["Aggression"].GetValue<float>() == 0 && snapshot["knight"]["SelfDetermination"].GetValue<float>() == 90 &&
+            snapshot["knight"]["Proficiency"]["Accuracy"].GetValue<float>() == 140, "validated snapshot preserves saved values including zero");
         foreach (string key in new[] { "Role", "Tactic", "Aggression", "SelfDetermination", "Proficiency" })
         {
             var row = Row(); row.Remove(key);

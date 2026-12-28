@@ -72,7 +72,7 @@ public static class SainRegroupBridge
         GetEvents(owner)?.HasDestinationClaimConflict(owner, target, 2f) != true;
     public static void Claim(BotOwner owner, Vector3 target) => GetEvents(owner)?.UpsertDestinationClaim(owner, target, 2f);
     public static void Release(BotOwner owner, Vector3 target) => GetEvents(owner)?.TryReleaseDestinationClaim(owner, target, 0.1f);
-    private static CombatEvents? GetEvents(BotOwner owner) => (owner.BotFollower?.BossToFollow as pitAIBossPlayer)?.CombatEvents;
+    private static CombatEvents? GetEvents(BotOwner owner) => (BossPlayers.ResolveBoss(owner.BotFollower?.BossToFollow))?.CombatEvents;
 
     public static void Record(BotOwner owner, string mode, string reason)
     {

@@ -495,7 +495,7 @@ namespace pitTeam.BigBrain
             // it receives a dedicated policy. Balanced Riflemen are owned by the centralized
             // autonomous engagement arbitration instead.
             var companion = companionDecision?.Invoke(goalEnemy);
-            if (companion.HasValue) return companion.Value;
+            if ((companion is not null)) return companion;
 
             if (TryGetProtectorLowAggressionRegroupDecision(goalEnemy, out AICoreActionResult<BotLogicDecision, CoreActionResultParams> lowAggressionRegroup))
             {
@@ -577,7 +577,7 @@ namespace pitTeam.BigBrain
             if (dogFightDecision != null)
             {
                 combatCommon.ClearInitialDecision();
-                decision = dogFightDecision.Value;
+                decision = dogFightDecision;
                 return true;
             }
 
@@ -588,7 +588,7 @@ namespace pitTeam.BigBrain
                 if (inFightDecision != null)
                 {
                     combatCommon.ClearInitialDecision();
-                    decision = inFightDecision.Value;
+                    decision = inFightDecision;
                     return true;
                 }
             }
@@ -638,7 +638,7 @@ namespace pitTeam.BigBrain
             }
 
             combatCommon.ClearInitialDecision();
-            decision = healDecision.Value;
+            decision = healDecision;
             return true;
         }
 
@@ -682,9 +682,9 @@ namespace pitTeam.BigBrain
         private bool TryGetAllySupportDecision(out AICoreActionResult<BotLogicDecision, CoreActionResultParams> decision)
         {
             decision = default;
-            if (preparedAllySupportDecision.HasValue)
+            if ((preparedAllySupportDecision is not null))
             {
-                decision = preparedAllySupportDecision.Value;
+                decision = preparedAllySupportDecision;
                 preparedAllySupportDecision = null;
                 return true;
             }
@@ -741,7 +741,7 @@ namespace pitTeam.BigBrain
         private bool TryGetPreparedAdvanceDecision(out AICoreActionResult<BotLogicDecision, CoreActionResultParams> decision)
         {
             decision = default;
-            if (!preparedAdvanceDecision.HasValue)
+            if (!(preparedAdvanceDecision is not null))
             {
                 return false;
             }
@@ -752,7 +752,7 @@ namespace pitTeam.BigBrain
                 return false;
             }
 
-            decision = preparedAdvanceDecision.Value;
+            decision = preparedAdvanceDecision;
             preparedAdvanceDecision = null;
             return true;
         }
@@ -785,7 +785,7 @@ namespace pitTeam.BigBrain
             out AICoreActionResult<BotLogicDecision, CoreActionResultParams> decision)
         {
             decision = default;
-            if (!preparedCloseCoverFightDecision.HasValue)
+            if (!(preparedCloseCoverFightDecision is not null))
             {
                 return false;
             }
@@ -796,7 +796,7 @@ namespace pitTeam.BigBrain
                 return false;
             }
 
-            decision = preparedCloseCoverFightDecision.Value;
+            decision = preparedCloseCoverFightDecision;
             preparedCloseCoverFightDecision = null;
             return true;
         }
@@ -805,7 +805,7 @@ namespace pitTeam.BigBrain
             out AICoreActionResult<BotLogicDecision, CoreActionResultParams> decision)
         {
             decision = default;
-            if (!preparedRecoveryDecision.HasValue)
+            if (!(preparedRecoveryDecision is not null))
             {
                 return false;
             }
@@ -816,7 +816,7 @@ namespace pitTeam.BigBrain
                 return false;
             }
 
-            decision = preparedRecoveryDecision.Value;
+            decision = preparedRecoveryDecision;
             preparedRecoveryDecision = null;
             return true;
         }
@@ -916,9 +916,9 @@ namespace pitTeam.BigBrain
             out AICoreActionResult<BotLogicDecision, CoreActionResultParams> decision)
         {
             decision = default;
-            if (preparedHoldPositionSupportDecision.HasValue)
+            if ((preparedHoldPositionSupportDecision is not null))
             {
-                decision = preparedHoldPositionSupportDecision.Value;
+                decision = preparedHoldPositionSupportDecision;
                 preparedHoldPositionSupportDecision = null;
                 return true;
             }
@@ -2222,12 +2222,12 @@ namespace pitTeam.BigBrain
             {
                 AICoreActionResult<BotLogicDecision, CoreActionResultParams>? dogFightDecision =
                     combatCommon.TryGetDogFightDecision();
-                if (!dogFightDecision.HasValue)
+                if (!(dogFightDecision is not null))
                 {
                     return false;
                 }
 
-                fightDecision = dogFightDecision.Value;
+                fightDecision = dogFightDecision;
             }
             else
             {
@@ -2941,16 +2941,16 @@ namespace pitTeam.BigBrain
 
         private bool IsDecisionCompatibleWithPreparedAdvance(AICoreActionResult<BotLogicDecision, CoreActionResultParams> nextDecision)
         {
-            return !preparedAdvanceDecision.HasValue ||
-                   (preparedAdvanceDecision.Value.Action == nextDecision.Action &&
-                    string.Equals(preparedAdvanceDecision.Value.Reason, nextDecision.Reason, StringComparison.Ordinal));
+            return !(preparedAdvanceDecision is not null) ||
+                   (preparedAdvanceDecision.Action == nextDecision.Action &&
+                    string.Equals(preparedAdvanceDecision.Reason, nextDecision.Reason, StringComparison.Ordinal));
         }
 
         private bool IsDecisionCompatibleWithPreparedHoldPositionSupport(AICoreActionResult<BotLogicDecision, CoreActionResultParams> nextDecision)
         {
-            return !preparedHoldPositionSupportDecision.HasValue ||
-                   (preparedHoldPositionSupportDecision.Value.Action == nextDecision.Action &&
-                    StringComparer.Ordinal.Equals(preparedHoldPositionSupportDecision.Value.Reason, nextDecision.Reason));
+            return !(preparedHoldPositionSupportDecision is not null) ||
+                   (preparedHoldPositionSupportDecision.Action == nextDecision.Action &&
+                    StringComparer.Ordinal.Equals(preparedHoldPositionSupportDecision.Reason, nextDecision.Reason));
         }
 
         /// <summary>

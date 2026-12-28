@@ -66,9 +66,10 @@ namespace pitTeam.BigBrain.Actions
             NavMeshPathStatus status;
             if (previousPath != null && mover.CurrentState == EBotMoverState.Default && !BotOwner.DoorOpener.NearDoor &&
                 !controller.IsSameWay(position, mover.PositionOnWay) &&
-                BotPathFinderCorePoints.FindPath(BotOwner.Position, position, out Vector3[] corners) &&
-                corners.Length > 0)
+                BotPathFinderCorePoints.FindPath(BotOwner.Position, position, out var nativeCorners) &&
+                nativeCorners?.Length > 0)
             {
+                Vector3[] corners = nativeCorners;
                 Vector3 origin = mover.PositionOnWay;
                 Vector3 forward = FollowPlanarDirection(mover.DirCurPoint);
                 int firstLeg = FirstFollowLeg(corners, origin);

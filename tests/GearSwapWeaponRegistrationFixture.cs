@@ -21,12 +21,12 @@ namespace pitTeam.Modules
             foreach (bool promote in new[] { false, true })
             {
                 var bot = new BotOwner();
-                var first = new Weapon(); var second = new Weapon { Rounds = supplied ? 60 : 0 };
+                var first = new Weapon { Rounds = 30 }; var second = new Weapon { Rounds = supplied ? 60 : 0 };
                 var kit = bot.GetPlayer.InventoryController.Inventory.Equipment;
                 kit.GetSlot(EquipmentSlot.FirstPrimaryWeapon).ContainedItem = promote ? second : first;
                 kit.GetSlot(EquipmentSlot.SecondPrimaryWeapon).ContainedItem = promote ? first : second;
                 bot.WeaponManager.info[EquipmentSlot.Holster] = new BotWeaponInfo(bot, new Weapon(), EquipmentSlot.Holster, null);
-                ReconcileExchangedEquipment(bot);
+                var draw = ReconcileExchangedEquipment(bot);
                 foreach (var slot in new[] { EquipmentSlot.FirstPrimaryWeapon, EquipmentSlot.SecondPrimaryWeapon })
                 {
                     Check(bot.WeaponManager.info[slot].weapon == kit.GetSlot(slot).ContainedItem,
@@ -34,12 +34,47 @@ namespace pitTeam.Modules
                     Check(bot.WeaponManager.info[slot].Slot == slot, "Re-registration must update the native record's slot"); checks++;
                 }
                 Check(!bot.WeaponManager.info.ContainsKey(EquipmentSlot.Holster), "Removed slots cannot retain a stale weapon record"); checks++;
-                Check(bot.WeaponManager.Selector.Updates == 1 &&
-                    bot.WeaponManager._currentWeaponInfo.weapon == kit.GetSlot(EquipmentSlot.FirstPrimaryWeapon).ContainedItem,
+                var expected = promote && supplied ? second : first;
+                Check(bot.WeaponManager.Selector.Updates == 1 && draw == expected &&
+                    bot.WeaponManager._currentWeaponInfo.weapon == expected,
                     "Selector and current weapon are refreshed after final slot assignment"); checks++;
+            }
+            foreach (int pistolRounds in new[] { 0, 15 })
+            foreach (int rifleReserve in new[] { 0, 30 })
+            {
+                var bot = new BotOwner();
+                var kit = bot.GetPlayer.InventoryController.Inventory.Equipment;
+                var rifle = new Weapon { Reserve = rifleReserve };
+                var pistol = new Weapon { Rounds = pistolRounds, Reserve = 15 };
+                kit.GetSlot(EquipmentSlot.SecondPrimaryWeapon).ContainedItem = rifle;
+                kit.GetSlot(EquipmentSlot.Holster).ContainedItem = pistol;
+                var expected = pistolRounds > 0 || rifleReserve == 0 ? EquipmentSlot.Holster : EquipmentSlot.SecondPrimaryWeapon;
+                var draw = ReconcileExchangedEquipment(bot);
+                Check(bot.WeaponManager.info[EquipmentSlot.SecondPrimaryWeapon].weapon == rifle,
+                    "Storage-only rifle stays registered"); checks++;
+                Check(bot.WeaponManager.Selector._mainWeapon == expected && bot.WeaponManager.Selector._lastEquipmentSlot == expected &&
+                    bot.WeaponManager._currentWeaponInfo.Slot == expected && draw == kit.GetSlot(expected).ContainedItem,
+                    "Hands and selector prefer loaded, then reloadable weapons over empty storage"); checks++;
+            }
+            foreach (bool damaged in new[] { false, true })
+            {
+                var bot = new BotOwner();
+                var kit = bot.GetPlayer.InventoryController.Inventory.Equipment;
+                var rifle = new Weapon { Rounds = damaged ? 30 : 0 };
+                if (damaged) rifle.Repair.Durability = 0;
+                var pistol = new Weapon();
+                kit.GetSlot(EquipmentSlot.FirstPrimaryWeapon).ContainedItem = rifle;
+                kit.GetSlot(EquipmentSlot.Holster).ContainedItem = pistol;
+                Check(ReconcileExchangedEquipment(bot) == (damaged ? pistol : rifle),
+                    "All-empty fallback preserves slot order and avoids destroyed guns when possible"); checks++;
             }
             Console.WriteLine("Gear Swap native weapon-record reconciliation: " + checks + " production-method checks passed; not live selector behavior.");
         }
+    }
+    internal static class FollowerWeaponPrimaryReadiness
+    {
+        internal static (int InsertedContribution, int TotalContribution) EvaluateActual(InventoryController inventory, Weapon weapon) =>
+            (weapon.Rounds, weapon.Rounds + weapon.Reserve);
     }
 }
 namespace EFT
@@ -52,13 +87,13 @@ namespace EFT
     public sealed class BotWeaponInfo
     {
         public Weapon weapon; public EquipmentSlot Slot;
-        public BotWeaponInfo(BotOwner bot, Weapon item, EquipmentSlot slot, Action mode) { weapon = item; Slot = slot; }
+        public BotWeaponInfo(BotOwner bot, Weapon item, EquipmentSlot slot, Func<Weapon.EFireMode, bool> mode) { weapon = item; Slot = slot; }
     }
     public sealed class BotWeaponManager
     {
         public Dictionary<EquipmentSlot, BotWeaponInfo> info = new Dictionary<EquipmentSlot, BotWeaponInfo>();
         public BotWeaponSelector Selector = new BotWeaponSelector(); public BotWeaponInfo _currentWeaponInfo;
-        public void ChangeToMode() { }
+        public bool ChangeToMode(Weapon.EFireMode mode) { return true; }
     }
     public sealed class BotWeaponSelector
     {
@@ -68,7 +103,15 @@ namespace EFT
 }
 namespace EFT.InventoryLogic
 {
-    public class Weapon { public int Rounds; public List<object> MissingVitalParts = new List<object>(); }
+    public class RepairableComponent { public float Durability = 100; }
+    public class Weapon
+    {
+        public enum EFireMode { Single }
+        public int Rounds, Reserve;
+        public List<object> MissingVitalParts = new List<object>();
+        public RepairableComponent Repair = new RepairableComponent();
+        public T GetItemComponent<T>() where T : class => Repair as T;
+    }
     public sealed class Slot { public object ContainedItem; }
     public sealed class InventoryEquipment
     {

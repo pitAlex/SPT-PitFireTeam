@@ -4,7 +4,7 @@ using EFT;
 using HarmonyLib;
 using pitTeam.Modules;
 using pitTeam.Utils;
-using SPT.Reflection.Patching;
+using SPTushonka.Reflection.Patching;
 
 namespace pitTeam.Patches
 {
@@ -14,13 +14,14 @@ namespace pitTeam.Patches
             typeof(Player.FirearmController), nameof(Player.FirearmController.SetTriggerPressed), new[] { typeof(bool) });
 
         [PatchPrefix]
-        private static void PatchPrefix(Player.FirearmController __instance, Player ____player, ref bool pressed)
+        private static void PatchPrefix(Player.FirearmController __instance, ref bool pressed)
         {
             if (!pressed) return;
             try
             {
-                BotOwner owner = ____player?.AIData?.BotOwner;
-                if (!ReferenceEquals(____player?.HandsController, __instance) || !FollowerFireSafety.IsUnsafe(owner)) return;
+                Player player = __instance._player;
+                BotOwner owner = player?.AIData?.BotOwner;
+                if (player?.HandsController?.Pointer != __instance.Pointer || !FollowerFireSafety.IsUnsafe(owner)) return;
                 pressed = false;
                 FollowerFireSafety.Stop(owner);
             }
@@ -34,13 +35,14 @@ namespace pitTeam.Patches
             typeof(Player.FirearmController), nameof(Player.FirearmController.ManualUpdate), new[] { typeof(float) });
 
         [PatchPrefix]
-        private static void PatchPrefix(Player.FirearmController __instance, Player ____player)
+        private static void PatchPrefix(Player.FirearmController __instance)
         {
             try
             {
-                BotOwner owner = ____player?.AIData?.BotOwner;
+                Player player = __instance._player;
+                BotOwner owner = player?.AIData?.BotOwner;
                 if (owner == null || !BossPlayers.IsFollower(owner) ||
-                    !ReferenceEquals(____player.HandsController, __instance) ||
+                    player.HandsController?.Pointer != __instance.Pointer ||
                     (!__instance.IsTriggerPressed && owner.ShootData?.Shooting != true)) return;
 
                 if (FollowerFireSafety.IsActiveFireUnsafe(owner)) FollowerFireSafety.Stop(owner);

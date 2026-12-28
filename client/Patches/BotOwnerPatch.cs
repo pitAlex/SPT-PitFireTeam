@@ -2,12 +2,15 @@ using EFT;
 using pitTeam.Components;
 using pitTeam.Modules;
 using HarmonyLib;
-using SPT.Reflection.Patching;
+using SPTushonka.Reflection.Patching;
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using System.Threading.Tasks;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
+using SPTushonka.Reflection.Il2Cpp;
+using pitTeam.Utils;
 using Comfort.Common;
 
 
@@ -228,11 +231,11 @@ namespace pitTeam.Patches
 
                         // Respect the player's relationship and native rejection/deferred
                         // construction. Never bypass AddEnemy by editing its dictionaries.
-                        bot.BotsGroup.AddEnemy(fl, EBotEnemyCause.initial);
+                        bot.BotsGroup.AddEnemy(fl, GroupEnemyReason.Initial);
                         // - ensure followers see zombies as enemies
                         if(Utils.Props.ZombieTypes.Contains(role))
                         {
-                            fl.BotsGroup.AddEnemy(bot, EBotEnemyCause.addPlayerToBoss);
+                            fl.BotsGroup.AddEnemy(bot, GroupEnemyReason.SquadShare);
                         }
                     }
                 });
@@ -243,14 +246,8 @@ namespace pitTeam.Patches
         };
         protected override MethodBase GetTargetMethod()
         {
-            return AccessTools.Method(typeof(BotOwner), "method_10");
+            return AccessTools.Method(typeof(BotOwner), nameof(BotOwner.Activate), Type.EmptyTypes);
 
-        }
-
-        [PatchTranspiler]
-        private static IEnumerable<CodeInstruction> PatchTranspiler(IEnumerable<CodeInstruction> instructions)
-        {
-            return FollowerActivationDiagnostics.Transpile(instructions);
         }
 
         [PatchPostfix]
@@ -286,15 +283,15 @@ namespace pitTeam.Patches
         }
 
         [PatchPostfix]
-        private static void PatchPostfix(ref Task<Profile[]> __result)
+        private static void PatchPostfix(ref Il2CppSystem.Threading.Tasks.Task<Il2CppReferenceArray<Profile>> __result)
         {
             if (pitFireTeam.englishBear?.Value != true || __result == null) return;
-            __result = ApplyEnglishVoiceAsync(__result);
+            __result = ApplyEnglishVoiceAsync(__result.AsManaged()).AsNative();
         }
 
-        private static async Task<Profile[]> ApplyEnglishVoiceAsync(Task<Profile[]> originalTask)
+        private static async Task<Il2CppReferenceArray<Profile>> ApplyEnglishVoiceAsync(Task<Il2CppReferenceArray<Profile>> originalTask)
         {
-            Profile[] profiles = await originalTask;
+            Il2CppReferenceArray<Profile> profiles = await originalTask;
             if (profiles == null || profiles.Length == 0) return profiles;
 
             for (int i = 0; i < profiles.Length; i++)

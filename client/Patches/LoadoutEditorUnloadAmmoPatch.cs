@@ -1,5 +1,6 @@
 using EFT.InventoryLogic;
-using SPT.Reflection.Patching;
+using pitTeam.Utils;
+using SPTushonka.Reflection.Patching;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
@@ -14,11 +15,11 @@ namespace pitTeam.Patches
         }
 
         [PatchPostfix]
-        private static void PatchPostfix(InventoryEquipment equipment, ref IEnumerable<EFT.InventoryLogic.Grid> __result)
+        private static void PatchPostfix(InventoryEquipment equipment, ref Il2CppSystem.Collections.Generic.IEnumerable<EFT.InventoryLogic.Grid> __result)
         {
             if (OtherPlayerProfileScreenPatch.LoadoutEditorOverlayRoot == null
                 || equipment == null
-                || !ReferenceEquals(equipment, OtherPlayerProfileScreenPatch.LoadoutEditorProfile?.Inventory?.Equipment))
+                || equipment != OtherPlayerProfileScreenPatch.LoadoutEditorProfile?.Inventory?.Equipment)
             {
                 return;
             }
@@ -32,12 +33,12 @@ namespace pitTeam.Patches
 
             AppendUniqueGrids(prioritizedGrids, seenGridIds, GetSlotGrids(equipment, EquipmentSlot.Backpack));
             AppendUniqueGrids(prioritizedGrids, seenGridIds, OtherPlayerProfileScreenPatch.LoadoutEditorProfile?.Inventory?.Stash?.Grids);
-            __result = prioritizedGrids;
+            __result = prioritizedGrids.ToNativeList();
         }
 
         private static IEnumerable<EFT.InventoryLogic.Grid> GetSlotGrids(InventoryEquipment equipment, EquipmentSlot slot)
         {
-            return (equipment.GetSlot(slot)?.ContainedItem as CompoundItem)?.Grids ?? [];
+            return (equipment.GetSlot(slot)?.ContainedItem as CompoundItem)?.Grids?.ToArray() ?? [];
         }
 
         private static void AppendUniqueGrids(

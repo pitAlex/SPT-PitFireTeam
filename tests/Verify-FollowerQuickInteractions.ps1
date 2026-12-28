@@ -14,12 +14,14 @@ $code = Get-Content -Raw (Join-Path $PSScriptRoot 'FollowerQuickInteractionFixtu
 $code = $code.Replace('/* CUSTOM_PHRASES */', (Get-Region $plugin '    public enum CustomPhrases' '    public enum CustomGestures'))
 $gesture = Get-Content -Raw (Join-Path $RepositoryRoot 'client/Patches/GestureMenuPatch.cs')
 $code = $code.Replace('/* INTERACTION_TEXT */', (Get-Region $gesture '        public static string FollowerInteractionTextUpper(' '        public static void FitViewBackpackQuickText('))
-foreach ($contract in @('hashSet_1.Add((EPhraseTrigger)CustomPhrases.GiveGear)',
+foreach ($contract in @('phrases.Add((EPhraseTrigger)CustomPhrases.GiveGear)',
     'index == (int)(EPhraseTrigger)CustomPhrases.GiveGear', 'trigger == (EPhraseTrigger)CustomPhrases.GiveGear')) {
     if (!$gesture.Contains($contract)) { throw "Missing Give Gear phrase display boundary: $contract" }
 }
 $code = $code.Replace('/* ROUTER */', (Get-Region $player '    internal static class FollowerQuickInteractionRouter' '    internal static class BossGestureCommandRouter'))
-$code = $code.Replace('/* INPUT_PATCHES */', (Get-Region $player '    internal class QuickMumbleStartViewBackpackPatch' '    /** Have follower kills'))
+# Stand in for the native callback with a managed delegate in the isolated router fixture.
+$inputPatches = Get-Region $player '    internal class QuickMumbleStartViewBackpackPatch' '    /** Have follower kills'
+$code = $code.Replace('/* INPUT_PATCHES */', $inputPatches.Replace('Il2CppSystem.Action<EPhraseTrigger>', 'Action<EPhraseTrigger>'))
 $code = $code.Replace('/* SWAP_TARGET */', (Get-Region $inspection '        public static bool CanShowSwapGearInteraction' '        public static bool TryOpenFromQuickInteraction'))
 $code = $code.Replace('/* TARGET_RESOLUTION */', (Get-Region $inspection '        internal static Player ResolveInteractionTargetPlayer' '        private static bool IsInspectableBotActive'))
 $sdk = dotnet --list-sdks | Select-Object -Last 1
@@ -45,18 +47,18 @@ foreach ($file in Get-ChildItem (Join-Path $RepositoryRoot 'server/Resources/lan
     if (!$locale.gestures.SwapGear) { throw "Missing SwapGear in $($file.Name)" }
 }
 Add-Type -Path (Join-Path $RepositoryRoot 'client/libs/Mono.Cecil.dll')
-$module = [Mono.Cecil.ModuleDefinition]::ReadModule((Join-Path $GameRoot 'EscapeFromTarkov_Data/Managed/Assembly-CSharp.dll'))
+$module = [Mono.Cecil.ModuleDefinition]::ReadModule((Join-Path $GameRoot 'BepInEx/interop/Assembly-CSharp.dll'))
 try {
     $owner = $module.Types | Where-Object FullName -eq 'EFT.GamePlayerOwner'
     $panel = $module.Types | Where-Object FullName -eq 'EFT.UI.Gestures.GesturesQuickPanel'
     if (!($panel.Methods | Where-Object { $_.Name -eq 'CloseDropdown' -and $_.Parameters.Count -eq 1 -and
-        $_.Parameters[0].ParameterType.FullName -eq 'System.Action`1<EPhraseTrigger>' })) {
+        $_.Parameters[0].ParameterType.FullName -eq 'Il2CppSystem.Action`1<EPhraseTrigger>' })) {
         throw 'Native dropdown callback boundary changed'
     }
-    $dropdown = $owner.Methods | Where-Object Name -eq 'MumbleDropdown'
-    if (!($dropdown.Body.Instructions | Where-Object { $_.OpCode.Name -eq 'ldftn' -and $_.Operand.DeclaringType.FullName -eq 'EFT.GamePlayerOwner' -and
-        $_.Operand.Parameters.Count -eq 1 -and $_.Operand.Parameters[0].ParameterType.FullName -eq 'EPhraseTrigger' })) {
-        throw 'Dropdown callback no longer targets GamePlayerOwner'
+    # IL2CPP wrappers expose the generated callback signature, not the native ldftn.
+    if (!($owner.Methods | Where-Object { $_.Name -like '_MumbleDropdown_*' -and
+        $_.Parameters.Count -eq 1 -and $_.Parameters[0].ParameterType.FullName -eq 'EPhraseTrigger' })) {
+        throw 'GamePlayerOwner dropdown phrase callback missing'
     }
 } finally { $module.Dispose() }
 Write-Output 'Installed quick-input/dropdown metadata and all Swap Gear locales verified.'

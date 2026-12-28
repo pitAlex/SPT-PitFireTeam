@@ -289,7 +289,7 @@ namespace pitTeam.Modules
             var followers = boss.Followers;
             for (int i = 0; i < followers.Count; i++)
             {
-                BotOwner follower = followers[i];
+                BotOwner follower = followers[i] as BotOwner;
                 if (follower == null)
                 {
                     continue;

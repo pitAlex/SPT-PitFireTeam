@@ -85,7 +85,7 @@ namespace pitTeam.Modules
 
         private static void RecordCollectedDogtag(Item item)
         {
-            string profileId = item?.GetItemComponent<DogtagComponent>()?.ProfileId;
+            string profileId = item?.TryCast<Dogtag>()?.DogtagComponent?.ProfileId;
             if (string.IsNullOrWhiteSpace(profileId))
             {
                 return;

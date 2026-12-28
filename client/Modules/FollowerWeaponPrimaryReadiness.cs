@@ -231,7 +231,7 @@ namespace pitTeam.Modules
             {
                 try
                 {
-                    List<EFT.InventoryLogic.Magazine> reachableMagazines = new List<EFT.InventoryLogic.Magazine>();
+                    var reachableMagazines = new Il2CppSystem.Collections.Generic.List<EFT.InventoryLogic.Magazine>();
                     inventory.GetReachableItemsOfTypeNonAlloc<EFT.InventoryLogic.Magazine>(reachableMagazines, null);
                     foreach (EFT.InventoryLogic.Magazine magazine in reachableMagazines.ToArray())
                     {

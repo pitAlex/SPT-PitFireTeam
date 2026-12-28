@@ -5,7 +5,7 @@ using EFT.InventoryLogic;
 using HarmonyLib;
 using pitTeam.BigBrain;
 using pitTeam.Modules;
-using SPT.Reflection.Patching;
+using SPTushonka.Reflection.Patching;
 
 namespace pitTeam.Patches
 {

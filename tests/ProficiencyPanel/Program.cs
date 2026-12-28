@@ -9,7 +9,6 @@ partial class PanelHarness
     static Proficiency ActiveProfileProficiency=new();
     static NumberSlider ProficiencyAggressionSlider,ProficiencyDeterminationSlider,ProficiencyVisionSlider,ProficiencyPrecisionSlider,ProficiencyReactionSlider;
     static GameObject ProficiencyOverlayRoot;
-    static Field HideoutButtonField=new();
     public static int AggressionWrites,ProficiencyWrites;
     public static GameObject Build(Options options){Configure(options);ShowProficiencyOverlay(new(),new());return ProficiencyOverlayRoot;}
     public static void Reset()=>ResetProficiencyValues(new());
@@ -22,8 +21,8 @@ partial class PanelHarness
     static Button CreateWindowCloseButton(Transform parent){var b=new GameObject("close",typeof(RectTransform),typeof(Button));b.transform.SetParent(parent,false);return b.GetComponent<Button>();}
     static DefaultUIButton CreateOverlayButton(DefaultUIButton template,Transform parent,Vector2 position,Vector2 size){var b=new GameObject("Reset",typeof(RectTransform),typeof(DefaultUIButton));b.transform.SetParent(parent,false);((RectTransform)b.transform).sizeDelta=size;return b.GetComponent<DefaultUIButton>();}
     static void HideProfileButtonIconContainer(DefaultUIButton button){}
-    static void CreateAggressionRowContent(RectTransform row,Profile profile,float value,bool editable){ProficiencyAggressionSlider=new();}
-    static NumberSlider CreateProficiencyModifierSlider(Transform parent,string rowName,string label,float y,float current,Action<float> update,string account,float min=0,float max=200){CreateProficiencySliderRow(parent,rowName,y);return new();}
+    static void CreateAggressionRowContent(RectTransform row,Profile profile,float value,bool editable){ProficiencyAggressionSlider=CreateProficiencySlider(row);}
+    static NumberSlider CreateProficiencyModifierSlider(Transform parent,string rowName,string label,float y,float current,Action<float> update,string account,float min=0,float max=200){return CreateProficiencySlider(CreateProficiencySliderRow(parent,rowName,y));}
     static void SetProficiencyAggressionForTactic(string tactic)=>ActiveProfileAggression=50;
     static void UpdateProficiencySlider(NumberSlider slider,float value){}
     static void ScheduleAggressionPersist(string id,int aggression)=>AggressionWrites++;
@@ -45,6 +44,16 @@ static class Program
             Check(rows.Length==(locked?3:5),"visible row count follows both server capability flags");
             Check(rows[0].gameObject.name==(locked?"pitFireTeam_ProficiencyVisionRow":"pitFireTeam_ProficiencyAggressionRow"),"first visible row has no reserved hidden slots");
             Check(rows.All(t=>t.anchorMin.y==1&&t.anchorMax.y==1),"production rows anchor to panel top");
+            foreach (var row in rows)
+            {
+                var track = (RectTransform)row.Find("Slider");
+                Check(track.anchorMin.y == 0.5f && track.anchorMax.y == 0.5f && track.pivot.y == 0.5f &&
+                    track.anchoredPosition.y == 0, "track shares the row label centerline");
+                Check(track.sizeDelta.y == 28 && track.sizeDelta.y <= row.sizeDelta.y, "slider fits inside its row");
+                var handle = track.gameObject.GetComponent<NumberSlider>()._slider.handleRect;
+                Check(handle.sizeDelta.y == 22 && handle.anchoredPosition.y == 0, "handle centered on track");
+                Check(handle.anchoredPosition.x == 75, "native horizontal thumb position preserved");
+            }
             float firstTop=-rows[0].anchoredPosition.y-rows[0].sizeDelta.y/2;
             Check(firstTop>=36&&firstTop-36<=16,"header-to-first-row gap is compact for either row set");
             for(int i=1;i<rows.Length;i++){
@@ -67,9 +76,31 @@ class Options {public bool ProficiencyOnly,LockCombatSettings;}
 class Profile {public string AccountId="id";}
 class Proficiency {public float GetVisionPercent()=>140;public float GetPrecisionPercent()=>140;public float GetReactionPercent()=>140;public void SetVisionPercent(float v){}public void SetPrecisionPercent(float v){}public void SetReactionPercent(float v){}}
 class FollowerProficiencyModifierValues {public const float DefaultPercent=100;}
-class Field {public object GetValue(object screen)=>new GameObject("template",typeof(RectTransform),typeof(DefaultUIButton)).GetComponent<DefaultUIButton>();}
-class OtherPlayerProfileScreen:Component {public OtherPlayerProfileScreen(){gameObject=new("screen",typeof(RectTransform));}}
-class NumberSlider {public void UpdateValue(float a,bool b,float c,float d){}}
+static class Il2CppType {public static Type Of<T>()=>typeof(T);}
+class OtherPlayerProfileScreen:Component
+{
+    public DefaultUIButton _backButton = new();
+    public OtherPlayerProfileScreen(){gameObject=new("screen",typeof(RectTransform));}
+}
+class NumberSlider:Component
+{
+    public Slider _slider = new();
+    public void UpdateValue(float a,bool b,float c,float d){}
+}
+class Slider {public RectTransform handleRect;}
+static partial class StockNumberSlider
+{
+    public static NumberSlider Clone(RectTransform row)
+    {
+        var obj = new GameObject("Slider", typeof(RectTransform), typeof(NumberSlider));
+        obj.transform.SetParent(row,false);
+        var slider = obj.GetComponent<NumberSlider>();
+        var handle = new RectTransform { anchoredPosition = new Vector2(75, -15), sizeDelta = new Vector2(18, 60) };
+        handle.SetParent(obj.transform,false);
+        slider._slider.handleRect = handle;
+        return slider;
+    }
+}
 enum TextAlignmentOptions {MidlineLeft}
 class ProfileOverlayHeaderDragHandle:Component {public RectTransform Target;}
 class DefaultUIButton:Component {public Click OnClick=new();public void SetRawText(string text,int size){}}
@@ -80,9 +111,22 @@ namespace UnityEngine
     struct Vector2(float x,float y){public float x=x,y=y;public static Vector2 zero=>new(0,0);public static Vector2 one=>new(1,1);}
     struct Vector3(float x,float y,float z){public float x=x,y=y,z=z;public static Vector3 one=>new(1,1,1);public static Vector3 operator *(Vector3 v,float s)=>new(v.x*s,v.y*s,v.z*s);}
     struct Color {public Color(float r,float g,float b,float a){}}
-    class Component {public GameObject gameObject;public string name {get=>gameObject.name;set=>gameObject.name=value;}public Transform transform=>gameObject.transform;}
-    class Transform:Component {public readonly List<Transform> Children=new();public Vector3 localScale=Vector3.one;public void SetParent(Transform parent,bool world)=>parent.Children.Add(this);public void SetAsLastSibling(){}public Transform Find(string name)=>Children.FirstOrDefault(t=>t.gameObject.name==name);}
-    class RectTransform:Transform {public Vector2 anchorMin,anchorMax,pivot,anchoredPosition,sizeDelta,offsetMin,offsetMax;}
+    class Component {public T GetComponent<T>() where T:Component=>gameObject.GetComponent<T>();public GameObject gameObject;public string name {get=>gameObject.name;set=>gameObject.name=value;}public Transform transform=>gameObject.transform;}
+    class Transform:Component {public readonly List<Transform> Children=new();public Vector3 localScale=Vector3.one;public Transform parent;
+        public void SetParent(Transform parent,bool world){this.parent=parent;parent.Children.Add(this);}
+        // Only vertical translation is needed for the unscaled, center-pivot test controls.
+        float WorldY => (parent?.WorldY ?? 0) + (this is RectTransform rect ? rect.anchoredPosition.y : 0);
+        public Vector2 TransformPoint(Vector2 local) => new(local.x, local.y + WorldY);
+        public Vector2 InverseTransformPoint(Vector2 point) => new(point.x, point.y - WorldY);
+        public void SetAsLastSibling(){}public Transform Find(string name)=>Children.FirstOrDefault(t=>t.gameObject.name==name);}
+    class RectTransform:Transform
+    {
+        public Vector2 anchorMin,anchorMax,pivot,anchoredPosition,sizeDelta,offsetMin,offsetMax;
+        public enum Axis { Vertical }
+        public RectTransform rect => this;
+        public Vector2 center => Vector2.zero;
+        public void SetSizeWithCurrentAnchors(Axis axis, float height) => sizeDelta.y = height;
+    }
     class GameObject {public string name;public Transform transform;readonly Dictionary<Type,Component> components=new();public GameObject(string name,params Type[] types){this.name=name;transform=types.Contains(typeof(RectTransform))?new RectTransform():new Transform();transform.gameObject=this;components[transform.GetType()]=transform;foreach(var type in types.Where(t=>t!=typeof(RectTransform)))AddComponent(type);}Component AddComponent(Type t){var c=(Component)Activator.CreateInstance(t);c.gameObject=this;components[t]=c;return c;}public T AddComponent<T>()where T:Component=>(T)AddComponent(typeof(T));public T GetComponent<T>()where T:Component=>components.TryGetValue(typeof(T),out var c)?(T)c:null;}
     static class Mathf {public static int RoundToInt(float v)=>(int)Math.Round(v);}
 }

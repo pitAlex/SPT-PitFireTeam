@@ -21,6 +21,10 @@ internal static class LocalRaidChecks
         app.OnReadyToStartMatchingAsync().GetAwaiter().GetResult();
         check(app.NetworkCalls==1 && !settings.Local,"unpatched native branch reproduces the recorded busy-server route after offline-settings restoration");
         app.NetworkCalls=0;
+        new TarkovApplicationReadyCallerPatch().Enable();
+        app.Method_Private_Void_PDM_0();
+        check(app.LocalCalls==1 && app.NetworkCalls==0 && settings.IsPveOffline, "inlined caller forces eligible quest launch local");
+        app.LocalCalls=0;settings.IsPveOffline=false;settings.RaidMode=ERaidMode.Online;
         new TarkovApplicationLocalRaidStartPatch().Enable();
         app.OnReadyToStartMatchingAsync().GetAwaiter().GetResult();
         check(app.LocalCalls==1 && app.NetworkCalls==0 && settings.IsPveOffline,
@@ -47,6 +51,8 @@ internal static class LocalRaidChecks
             check(!SyntheticTeammateRaidGuard.KeepLocal(profile,settings,offline) && offline.RaidMode==ERaidMode.Coop,why+" preserves native settings");
             app.OnReadyToStartMatchingAsync().GetAwaiter().GetResult();
             check(app.NetworkCalls==network+1 && !settings.Local && !settings.IsPveOffline,why+" cannot inherit a previous quest launch");
+            app.Method_Private_Void_PDM_0();
+            check(app.NetworkCalls==network+2 && !settings.Local && !settings.IsPveOffline, why+" leaves the inlined caller unchanged");
         }
         profile.QuestsData[0].CompletedConditions.Add(new MongoID(pitTeam.GoingRogue.Quests.KnightQuestPolicy.WoodsKills));
         NativeUnchanged("completed objective on the selected map");
@@ -69,6 +75,9 @@ internal static class LocalRaidChecks
                 "inviting a saved teammate retains the common local-raid policy in both modes");
             int local=app.LocalCalls;app.OnReadyToStartMatchingAsync().GetAwaiter().GetResult();
             check(app.LocalCalls==local+1,"saved teammate starts through the native local branch");
+            settings.RaidMode=ERaidMode.Online;settings.IsPveOffline=false;
+            app.Method_Private_Void_PDM_0();
+            check(app.LocalCalls==local+2 && settings.IsPveOffline,"saved teammate uses the inlined Ready caller");
             MainMenuControllerPatch.GroupPlayers.Clear();
         }
         GameplayModeRuntime.IsGoingRogueActive=true;
@@ -82,12 +91,17 @@ namespace EFT
     public class Session {public Profile Profile;}
     public class TarkovApplication
     {
-        private readonly RaidSettings _raidSettings;
+        public readonly RaidSettings _raidSettings;
         public Session Session;public int LocalCalls,NetworkCalls;
         public TarkovApplication(RaidSettings settings,Profile profile){_raidSettings=settings;Session=new(){Profile=profile};}
         public Session GetClientBackEndSession()=>Session;
-        // Same native branch selector verified in installed MoveNext. No Unity,
-        // HTTP or real raid is started by this host.
+        // Simulate the inlined caller without invoking the direct hook.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        public void Method_Private_Void_PDM_0()
+        {
+            if(_raidSettings.Local)LocalCalls++;else NetworkCalls++;
+        }
+
         [MethodImpl(MethodImplOptions.NoInlining)]
         public Task OnReadyToStartMatchingAsync()
         {
@@ -96,7 +110,7 @@ namespace EFT
         }
     }
 }
-namespace SPT.Reflection.Patching
+namespace SPTushonka.Reflection.Patching
 {
     [AttributeUsage(AttributeTargets.Method)]public class PatchPrefixAttribute:Attribute{}
     public abstract class ModulePatch

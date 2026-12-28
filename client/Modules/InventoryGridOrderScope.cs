@@ -52,7 +52,7 @@ namespace pitTeam.Modules
         {
             inventory.Equipment, inventory.Stash, inventory.QuestRaidItems, inventory.QuestStashItems,
             inventory.SortingTable, inventory.HideoutCustomizationStash
-        }.Concat(inventory.HideoutAreaStashes?.Values.Cast<Item>() ?? Enumerable.Empty<Item>()));
+        }.Concat(inventory.HideoutAreaStashes?.Values.Select(stash => (Item)stash) ?? Enumerable.Empty<Item>()));
 
         internal static void VerifyClone(Item source, Item? clone)
         {

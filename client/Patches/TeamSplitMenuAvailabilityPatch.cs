@@ -1,11 +1,10 @@
-using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using EFT;
 using EFT.UI.Gestures;
 using HarmonyLib;
 using pitTeam.Modules;
-using SPT.Reflection.Patching;
+using SPTushonka.Reflection.Patching;
 
 namespace pitTeam.Patches
 {
@@ -19,7 +18,8 @@ namespace pitTeam.Patches
             var boss = BossPlayers.GetFollowers().Select(f => f.GetBoss())
                 .FirstOrDefault(b => b?.realPlayer?.IsYourPlayer == true);
             bool eligible = CompanionTeamCommands.Available(boss);
-            var phrases = (HashSet<EPhraseTrigger>)AccessTools.Field(typeof(GesturesMenu), "_availablePhrases").GetValue(__instance);
+            var phrases = __instance._availablePhrases;
+            if (phrases == null) return;
             // Availability controls rows only. Native persistent Binds are never edited.
             foreach (var id in new[] { CustomPhrases.TeamSplit, CustomPhrases.TeamCombine })
                 if (eligible) phrases.Add((EPhraseTrigger)id); else phrases.Remove((EPhraseTrigger)id);

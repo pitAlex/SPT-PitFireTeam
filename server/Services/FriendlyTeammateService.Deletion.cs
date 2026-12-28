@@ -21,14 +21,28 @@ public partial class FriendlyTeammateService
         lock (CreationLock)
         {
             RecoverTeammateCreation(sessionId);
-            RecoverTeammateDeletion(sessionId);
             if (!int.TryParse(request.AccountId, out int aid) || aid <= 0)
                 throw new FriendlyTeammateException("TeammateDeleteFailed");
-            var teammate = LoadTeammates(sessionId).FirstOrDefault(profile => profile.Aid == aid);
-            var receipt = storage.Read<FriendlyTeammateDeletionJournal>(sessionId, DeletionDocument);
-            bool deleted = teammate != null ? DeleteTeammate(sessionId, teammate)
-                : receipt?.Aid == aid && receipt.State == "complete";
-            return new() { Deleted = deleted, PlayerStashItems = GetPlayerStashItems(GetPlayerProfile(sessionId)) };
+            bool deleted, deliveryPending = false;
+            try
+            {
+                RecoverTeammateDeletion(sessionId);
+                var teammate = LoadTeammates(sessionId).FirstOrDefault(profile => profile.Aid == aid);
+                var receipt = storage.Read<FriendlyTeammateDeletionJournal>(sessionId, DeletionDocument);
+                deleted = teammate != null ? DeleteTeammate(sessionId, teammate)
+                    : receipt?.Aid == aid && receipt.State == "complete";
+            }
+            catch (FriendlyTeammateException ex) when (ex.Message == "TeammateDeleteDeliveryFailed")
+            {
+                // Recovery can be retrying a different member's courier. Only acknowledge
+                // the requested removal if its receipt and profile deletion agree.
+                var receipt = storage.Read<FriendlyTeammateDeletionJournal>(sessionId, DeletionDocument);
+                if (receipt?.Aid != aid || receipt.State != "delivering" || storage.Exists(sessionId, $"{aid}.json"))
+                    throw new FriendlyTeammateException("TeammateDeleteFailed");
+                deleted = deliveryPending = true;
+            }
+            return new() { Deleted = deleted, DeliveryPending = deliveryPending,
+                PlayerStashItems = GetPlayerStashItems(GetPlayerProfile(sessionId)) };
         }
     }
 
@@ -82,14 +96,18 @@ public partial class FriendlyTeammateService
         }
     }
 
-    public void RecoverTeammateDeletion(MongoId sessionId)
+    public void RecoverTeammateDeletion(MongoId sessionId, bool allowPendingDelivery = false)
     {
         lock (CreationLock)
         {
             var journal = storage.Read<FriendlyTeammateDeletionJournal>(sessionId, DeletionDocument);
             if (journal?.State == "delivering")
             {
-                FinishTeammateRemovalDelivery(sessionId, journal);
+                try { FinishTeammateRemovalDelivery(sessionId, journal); }
+                catch (FriendlyTeammateException ex) when (allowPendingDelivery && ex.Message == "TeammateDeleteDeliveryFailed")
+                {
+                    // The roster is already committed. Leave the outbox intact for the next retry.
+                }
                 return;
             }
             if (journal?.State is not ("paying" or "refunding")) return;

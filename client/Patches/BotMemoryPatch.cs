@@ -1,7 +1,7 @@
 using EFT;
 
 using HarmonyLib;
-using SPT.Reflection.Patching;
+using SPTushonka.Reflection.Patching;
 using System.Reflection;
 
 using pitTeam.Modules;
@@ -12,12 +12,7 @@ namespace pitTeam.Patches
 {
     internal static class BotMemoryOwnerAccessor
     {
-        private static readonly FieldInfo OwnerField = AccessTools.Field(typeof(EFT.BotMemory), "_owner");
-
-        internal static BotOwner Get(EFT.BotMemory memory)
-        {
-            return OwnerField.GetValue(memory) as BotOwner;
-        }
+        internal static BotOwner Get(EFT.BotMemory memory) => memory?._owner;
     }
 
     /**
@@ -62,7 +57,7 @@ namespace pitTeam.Patches
 
                 botOwner_0.BotFollower.BossToFollow.Followers.ForEach(bt =>
                 {
-                    if (bt.ProfileId == damageInfo.Player.iPlayer.ProfileId) isTeamate = true;
+                    if (bt.Profile?.ProfileId == damageInfo.Player.iPlayer.ProfileId) isTeamate = true;
                 });
 
                 if (!(isBossEnemy || isTeamate)) return;
@@ -219,7 +214,7 @@ namespace pitTeam.Patches
             // the normal post-look recalculation can use the completed, corrected sensor state.
             if (!pitFireTeam.IsSAINInstalled &&
                 FollowerEnemyInfoCorrection.IsInsideLookCheck &&
-                Enemy.RequiresAcquisitionAwarenessGate(value.GroupInfo?.Cause))
+                Enemy.RequiresAcquisitionAwarenessGate(GroupRelations.Reason(value.GroupInfo?.LastHostilityRule)))
             {
                 blockedReason = "lookCheckGoalEnemyDeferred";
                 return true;

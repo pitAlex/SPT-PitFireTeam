@@ -1,3 +1,4 @@
+using Il2CppInterop.Runtime;
 using Comfort.Common;
 using EFT;
 using EFT.HealthSystem;
@@ -22,24 +23,24 @@ namespace pitTeam.Patches
             SkillsPanelHost = null;
         }
 
-        private static void DisplaySkillsPanel(OtherPlayerProfileScreen screen, ResultProfile profile, EFT.IEftSession session, IEnumerable<string> visibleSkills = null)
+        private static bool DisplaySkillsPanel(OtherPlayerProfileScreen screen, ResultProfile profile, EFT.IEftSession session, IEnumerable<string> visibleSkills = null)
         {
             if (screen == null || profile?.Skills == null || session?.Profile == null)
             {
                 pitFireTeam.Log.LogWarning("[UI] Skills panel skipped: missing screen, profile skills, or session profile.");
-                return;
+                return false;
             }
 
             SkillsScreen template = FindSkillsScreenTemplate();
             if (template == null || !TryPrepareSkillsHost(screen, out RectTransform hostParent))
             {
                 pitFireTeam.Log.LogWarning($"[UI] Skills panel skipped: template={(template != null)}.");
-                return;
+                return false;
             }
 
             ClearSkillsPanel();
 
-            GameObject hostObject = new GameObject("pitFireTeam_ProfileSkillsHost", typeof(RectTransform));
+            GameObject hostObject = new GameObject("pitFireTeam_ProfileSkillsHost", Il2CppType.Of<RectTransform>());
             hostObject.transform.SetParent(hostParent, false);
             RectTransform hostRect = hostObject.GetComponent<RectTransform>();
             StretchToFillParent(hostRect);
@@ -49,7 +50,7 @@ namespace pitTeam.Patches
             clone.name = "pitFireTeam_ProfileSkillsScreen";
             if (clone.transform is RectTransform cloneRect)
             {
-                ConfigureInjectedSkillsScreenRect(screen, cloneRect);
+                ConfigureInjectedSkillsScreenRect(screen.transform as RectTransform, hostRect, cloneRect);
             }
 
             Profile skillsProfile = BuildSkillsProfile(session.Profile, profile.Skills, visibleSkills);
@@ -58,21 +59,12 @@ namespace pitTeam.Patches
             {
                 GameObject.Destroy(hostObject);
                 GameObject.Destroy(clone.gameObject);
-                return;
-            }
-
-            object healthController = ResolveSkillsHealthController(profile, session);
-            if (healthController == null)
-            {
-                pitFireTeam.Log.LogWarning("[UI] Skills panel skipped: unable to resolve any health controller.");
-                GameObject.Destroy(hostObject);
-                GameObject.Destroy(clone.gameObject);
-                return;
+                return false;
             }
 
             try
             {
-                SkillsScreenShowMethod?.Invoke(clone, new object[] { skillsProfile, healthController });
+                clone.Show(skillsProfile, CreateProfileHealthController(skillsProfile));
                 HideDetailedSkillProgressChildren(clone.transform);
             }
             catch (Exception ex)
@@ -81,7 +73,7 @@ namespace pitTeam.Patches
                 Modules.Logger.LogError(ex);
                 GameObject.Destroy(hostObject);
                 GameObject.Destroy(clone.gameObject);
-                return;
+                return false;
             }
 
             EFT.UI.UIParent ui = UiField?.GetValue(screen) as EFT.UI.UIParent;
@@ -90,6 +82,7 @@ namespace pitTeam.Patches
             SkillsPanelHost = hostRect;
             SkillsPanel = clone;
             Modules.Logger.LogInfo($"[UI] Profile skills panel shown for '{profile.AccountId}'.");
+            return true;
         }
 
         private static Profile BuildSkillsProfile(Profile sessionProfile, SkillManager sourceSkills, IEnumerable<string> visibleSkills = null)
@@ -120,9 +113,9 @@ namespace pitTeam.Patches
             ReplaceSkillArray(SkillManagerSkillsField, skillManager, focus);
         }
 
-        private static void ReplaceSkillArray(FieldInfo field, SkillManager skillManager, HashSet<string> focus = null)
+        private static void ReplaceSkillArray(PropertyInfo property, SkillManager skillManager, HashSet<string> focus = null)
         {
-            if (field?.GetValue(skillManager) is not EFT.Skill[] skills)
+            if (property?.GetValue(skillManager) is not Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray<EFT.Skill> skills)
             {
                 return;
             }
@@ -132,7 +125,7 @@ namespace pitTeam.Patches
                 .Where(skill => focus == null || focus.Count == 0 || focus.Contains(skill.Id.ToString()))
                 .ToArray();
 
-            field.SetValue(skillManager, filtered);
+            property.SetValue(skillManager, new Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray<EFT.Skill>(filtered));
         }
 
         private static void HideDetailedSkillProgressChildren(Transform root)
@@ -148,35 +141,6 @@ namespace pitTeam.Patches
                 {
                     child.gameObject.SetActive(false);
                 }
-            }
-        }
-
-        private static object ResolveSkillsHealthController(ResultProfile profile, EFT.IEftSession session)
-        {
-            try
-            {
-                if (session?.Profile?.Health != null)
-                {
-                    return new ProfileSkillsHealthController(session.Profile.Health);
-                }
-            }
-            catch (Exception ex)
-            {
-                Modules.Logger.LogError("[UI] Failed to build session-profile health controller for skills panel.");
-                Modules.Logger.LogError(ex);
-            }
-
-            try
-            {
-                return Singleton<GameWorld>.Instantiated
-                    ? (object)Singleton<GameWorld>.Instance?.MainPlayer?.ActiveHealthController
-                    : null;
-            }
-            catch (Exception ex)
-            {
-                Modules.Logger.LogError("[UI] Failed to resolve live health controller fallback for skills panel.");
-                Modules.Logger.LogError(ex);
-                return null;
             }
         }
 
@@ -299,24 +263,6 @@ namespace pitTeam.Patches
             return null;
         }
 
-        private static void CopyRectTransform(RectTransform source, RectTransform target)
-        {
-            if (source == null || target == null)
-            {
-                return;
-            }
-
-            target.anchorMin = source.anchorMin;
-            target.anchorMax = source.anchorMax;
-            target.pivot = source.pivot;
-            target.anchoredPosition = source.anchoredPosition;
-            target.sizeDelta = source.sizeDelta;
-            target.offsetMin = source.offsetMin;
-            target.offsetMax = source.offsetMax;
-            target.localScale = source.localScale;
-            target.localRotation = source.localRotation;
-        }
-
         private static void StretchToFillParent(RectTransform target)
         {
             if (target == null)
@@ -335,63 +281,13 @@ namespace pitTeam.Patches
             target.localRotation = Quaternion.identity;
         }
 
-        private static void ConfigureInjectedSkillsScreenRect(OtherPlayerProfileScreen screen, RectTransform target)
+        private static void ConfigureInjectedSkillsScreenRect(RectTransform screen, RectTransform host, RectTransform target)
         {
-            if (target == null)
-            {
-                return;
-            }
-
-            float referenceHeight = ResolveReferencePanelHeight(screen);
-            float calculatedHeight = referenceHeight > 0f
-                ? referenceHeight + SkillsScreenOffset.y
-                : target.rect.height + SkillsScreenOffset.y;
-
-            target.anchorMin = new Vector2(0f, 1f);
-            target.anchorMax = new Vector2(1f, 1f);
-            target.pivot = new Vector2(0f, 1f);
-            target.anchoredPosition = SkillsScreenOffset * ResolveUiScaleCompensation(target);
-            target.sizeDelta = new Vector2(0f, calculatedHeight);
-            target.localScale = Vector3.one;
-            target.localRotation = Quaternion.identity;
-        }
-
-        private static float ResolveReferencePanelHeight(OtherPlayerProfileScreen screen)
-        {
-            if (screen == null)
-            {
-                return 0f;
-            }
-
-            InventoryPlayerModelWithStatsWindow playerModelWindow =
-                PlayerModelWindowField?.GetValue(screen) as InventoryPlayerModelWithStatsWindow;
-
-            if (TryGetClothingPanel(screen, playerModelWindow, out RectTransform clothingPanel, out _, out Transform parent))
-            {
-                if (parent is RectTransform parentRect && parentRect.rect.height > 0f)
-                {
-                    return parentRect.rect.height;
-                }
-
-                if (clothingPanel != null && clothingPanel.rect.height > 0f)
-                {
-                    return clothingPanel.rect.height;
-                }
-            }
-
-            if (playerModelWindow?.transform is RectTransform playerModelRect && playerModelRect.rect.height > 0f)
-            {
-                return playerModelRect.rect.height;
-            }
-
-            Transform playerModelRoot = screen.transform.Find("PlayerModelWithStats")
-                ?? FindChildRecursive(screen.transform, "PlayerModelWithStats");
-            if (playerModelRoot is RectTransform rootRect && rootRect.rect.height > 0f)
-            {
-                return rootRect.rect.height;
-            }
-
-            return 0f;
+            StretchToFillParent(target);
+            Vector2 offset = SkillsScreenOffset * ResolveUiScaleCompensation(target);
+            float bottom = screen != null ? GetProfileBottomInset(screen, host) : ProfileNavigationPadding;
+            target.offsetMin = new Vector2(offset.x, bottom);
+            target.offsetMax = new Vector2(offset.x, offset.y);
         }
     }
 }

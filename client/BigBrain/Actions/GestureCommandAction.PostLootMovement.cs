@@ -1,5 +1,6 @@
 using EFT;
 using pitTeam.Components;
+using pitTeam.Modules;
 using UnityEngine;
 
 namespace pitTeam.BigBrain.Actions
@@ -50,7 +51,7 @@ namespace pitTeam.BigBrain.Actions
                     continue;
                 }
 
-                if (BotOwner.BotFollower?.BossToFollow is pitAIBossPlayer boss &&
+                if (BossPlayers.ResolveBoss(BotOwner.BotFollower?.BossToFollow) is { } boss &&
                     boss.realPlayer != null)
                 {
                     Vector3 playerSpacing = target - boss.realPlayer.Position;

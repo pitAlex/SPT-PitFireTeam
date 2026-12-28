@@ -1,4 +1,4 @@
-using BepInEx.Bootstrap;
+using BepInEx.Unity.IL2CPP;
 using EFT;
 using HarmonyLib;
 using System;
@@ -20,7 +20,7 @@ namespace pitTeam.Modules
             }
 
             patchAttempted = true;
-            if (!Chainloader.PluginInfos.ContainsKey(AILimitPluginId))
+            if (!IL2CPPChainloader.Instance.Plugins.ContainsKey(AILimitPluginId))
             {
                 return;
             }

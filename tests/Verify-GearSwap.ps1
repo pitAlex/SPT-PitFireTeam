@@ -8,7 +8,7 @@ function Get-Region([string]$source, [string]$start, [string]$end) {
 }
 $session = Get-Content -Raw (Join-Path $RepositoryRoot 'client/Modules/TeammateGearSwap.cs')
 $panel = Get-Content -Raw (Join-Path $RepositoryRoot 'client/Patches/TeammateGearSwapPatch.cs')
-if (!$session.Contains('GearSwapSnapshot.Normalize(JsonConvert.SerializeObject(')) {
+if (!$session.Contains('GearSwapSnapshot.Normalize(GameJson.Serialize(')) {
     throw 'All opening, stale-state and final replay snapshots must use grid-order normalization'
 }
 foreach ($accessContract in @('AllowBackpackSwap = follower.IsSpawnedSquadMate',
@@ -20,7 +20,7 @@ foreach ($accessContract in @('AllowBackpackSwap = follower.IsSpawnedSquadMate',
 foreach ($obsolete in @('OpaqueBackpack', 'RememberBackpack', 'GearSwapBackpackPresentation', 'GearSwapBackpackOpenPatch')) {
     if ($session.Contains($obsolete) -or $panel.Contains($obsolete)) { throw "Abandoned backpack sealing remains: $obsolete" }
 }
-foreach ($patchType in @('GearSwapPocketSpecialSlotsPatch',
+foreach ($patchType in @('GearSwapDraftTransactionPatch', 'GearSwapDraftGridPatch', 'GearSwapPocketSpecialSlotsPatch',
     'GearSwapArmorSlotPatch', 'GearSwapArmorSlotUiPatch')) {
     if (!$panel.Contains("class $patchType") -or
         !(Get-Content -Raw (Join-Path $RepositoryRoot 'client/friendlyPlugin.cs')).Contains("new $patchType().Enable()")) {
@@ -95,7 +95,7 @@ foreach ($temporaryTrace in @('_diagnostics', 'GearSwapDiagnostics', '[SwapGear]
     }
 }
 $restore = Get-Region $session '        private Task RestoreHands(Player player, Item preferred)' '        private Task RestoreHandsCore(Player player, Item preferred)'
-foreach ($boundary in @('GearSwapBodyRefresh.Run(', 'player.PlayerBody.SlotViews.Where(view => view.LoadingJob != null).Select(view => view.LoadingJob)',
+foreach ($boundary in @('GearSwapBodyRefresh.Run(', 'player.PlayerBody.SlotViews.Where(view => view.LoadingJob != null).Select(view => view.LoadingJob.AsManaged())',
     '() => RestoreHandsCore(player, preferred)', '() => VerifyHeldWeaponBody(player)',
     'view._item != null || view.Model != null')) {
     if (!$restore.Contains($boundary)) { throw "Missing synchronized body/hands boundary: $boundary" }
@@ -127,7 +127,14 @@ if ($LASTEXITCODE -ne 0) { throw 'Gear Swap fixture failed' }
 
 $controllerExe = Join-Path $temporary 'GearSwapController.exe'
 $controllerArgs = @($arguments | Where-Object { $_ -notlike '/out:*' }) + "/out:$controllerExe"
-& dotnet @controllerArgs (Join-Path $PSScriptRoot 'GearSwapControllerFixture.cs') (Join-Path $RepositoryRoot 'client/Modules/GearSwapInventoryController.cs')
+$controllerFixture = Get-Content -Raw (Join-Path $PSScriptRoot 'GearSwapControllerFixture.cs')
+$bridge = Get-Region $panel '    internal sealed class GearSwapDraftTransactionPatch' '    internal sealed class GearSwapDraftGridPatch'
+$prefix = Get-Region $bridge '        private static bool Prefix(' "`n    }"
+$gridBridge = Get-Region $panel '    internal sealed class GearSwapDraftGridPatch' '    internal sealed class GearSwapPanelPatch'
+$gridPrefix = Get-Region $gridBridge '        private static bool GridPrefix(' "`n    }"
+$controllerFixtureSource = Join-Path $temporary 'GearSwapControllerFixture.cs'
+[IO.File]::WriteAllText($controllerFixtureSource, $controllerFixture.Replace('/* NATIVE PREFIX */', $prefix).Replace('/* GRID PREFIX */', $gridPrefix))
+& dotnet @controllerArgs $controllerFixtureSource (Join-Path $RepositoryRoot 'client/Modules/GearSwapInventoryController.cs')
 if ($LASTEXITCODE -ne 0) { throw 'Gear Swap controller fixture compilation failed' }
 & $controllerExe
 if ($LASTEXITCODE -ne 0) { throw 'Gear Swap controller fixture failed' }
@@ -145,6 +152,8 @@ if ($LASTEXITCODE -ne 0) { throw 'Gear Swap ammunition fixture failed' }
 
 $pockets = Get-Content -Raw (Join-Path $PSScriptRoot 'GearSwapPocketsFixture.cs')
 $pockets = $pockets.Replace('/* POCKETS PATCH */', (Get-Region $panel '    internal sealed class GearSwapPocketSpecialSlotsPatch' '    internal sealed class GearSwapArmorSlotPatch'))
+$containers = Get-Content -Raw (Join-Path $RepositoryRoot 'client/Patches/TeammateCorpseLootPatch.cs')
+$pockets = $pockets.Replace('/* PLAYER POCKETS */', (Get-Region $containers '        private static void PatchPostfix(ContainersPanel' '        private static void EnsurePlayerPouch('))
 $pocketsSource = Join-Path $temporary 'GearSwapPockets.cs'
 [IO.File]::WriteAllText($pocketsSource, $pockets)
 $pocketsExe = Join-Path $temporary 'GearSwapPockets.exe'
@@ -180,8 +189,11 @@ if ($LASTEXITCODE -ne 0) { throw 'Gear Swap body refresh fixture compilation fai
 if ($LASTEXITCODE -ne 0) { throw 'Gear Swap body refresh fixture failed' }
 
 $binding = Get-Content -Raw (Join-Path $RepositoryRoot 'client/Modules/FollowerLootedPrimaryWeaponBinding.cs')
+if (!$session.Contains('await RestoreHands(Bot.GetPlayer, committed ? RefreshWeapons() : botHands)')) {
+    throw 'Committed bot hands must follow the reconciled weapon selection'
+}
 $registration = (Get-Content -Raw (Join-Path $PSScriptRoot 'GearSwapWeaponRegistrationFixture.cs')).Replace('/* RECONCILE */',
-    (Get-Region $binding '        internal static void ReconcileExchangedEquipment(' '        private const int SwitchMaxAttempts'))
+    (Get-Region $binding '        internal static Weapon ReconcileExchangedEquipment(' '        private const int SwitchMaxAttempts'))
 $registrationSource = Join-Path $temporary 'GearSwapWeaponRegistration.cs'
 [IO.File]::WriteAllText($registrationSource, $registration)
 $registrationExe = Join-Path $temporary 'GearSwapWeaponRegistration.exe'
@@ -193,27 +205,45 @@ if ($LASTEXITCODE -ne 0) { throw 'Gear Swap weapon registration fixture failed' 
 
 $newtonsoft = Join-Path $RepositoryRoot 'client/libs4.1/Newtonsoft.Json.dll'
 Copy-Item -LiteralPath $newtonsoft -Destination $temporary
-$snapshotExe = Join-Path $temporary 'GearSwapSnapshot.exe'
-$snapshotArgs = @($arguments | Where-Object { $_ -notlike '/out:*' }) + "/out:$snapshotExe" +
-    "/reference:$newtonsoft" + "/reference:$(Join-Path $framework 'netstandard.dll')"
-& dotnet @snapshotArgs (Join-Path $PSScriptRoot 'GearSwapSnapshotFixture.cs') (Join-Path $RepositoryRoot 'client/Modules/GearSwapSnapshot.cs')
-if ($LASTEXITCODE -ne 0) { throw 'Gear Swap snapshot normalization fixture compilation failed' }
-& $snapshotExe
-if ($LASTEXITCODE -ne 0) { throw 'Gear Swap snapshot normalization fixture failed' }
-
-$scopeExe = Join-Path $temporary 'GearSwapReplayScope.exe'
-$scopeArgs = @($snapshotArgs | Where-Object { $_ -notlike '/out:*' }) + "/out:$scopeExe"
-& dotnet @scopeArgs (Join-Path $PSScriptRoot 'GearSwapReplayScopeFixture.cs') (Join-Path $RepositoryRoot 'client/Modules/GearSwapReplayScope.cs') (Join-Path $RepositoryRoot 'client/Modules/GearSwapSnapshot.cs') (Join-Path $RepositoryRoot 'client/Modules/GearSwapTransaction.cs')
-if ($LASTEXITCODE -ne 0) { throw 'Gear Swap replay-scope fixture compilation failed' }
-& $scopeExe
-if ($LASTEXITCODE -ne 0) { throw 'Gear Swap replay-scope fixture failed' }
+$jsonFixtureRoot = Join-Path $temporary 'JsonFixtures'
+New-Item -ItemType Directory -Path $jsonFixtureRoot | Out-Null
+$jsonSources = @(
+    (Join-Path $PSScriptRoot 'GearSwapSnapshotFixture.cs'),
+    (Join-Path $PSScriptRoot 'GearSwapReplayScopeFixture.cs'),
+    (Join-Path $RepositoryRoot 'client/Modules/GearSwapReplayScope.cs'),
+    (Join-Path $RepositoryRoot 'client/Modules/GearSwapSnapshot.cs'),
+    (Join-Path $RepositoryRoot 'client/Modules/GearSwapTransaction.cs')
+) | ForEach-Object { '<Compile Include="' + [Security.SecurityElement]::Escape($_) + '"/>' }
+$jsonReference = [Security.SecurityElement]::Escape($newtonsoft)
+foreach ($entryPoint in 'GearSwapSnapshotChecks', 'GearSwapReplayScopeFixture') {
+    $projectDirectory = Join-Path $jsonFixtureRoot $entryPoint
+    New-Item -ItemType Directory -Path $projectDirectory | Out-Null
+    $jsonFixtureProject = Join-Path $projectDirectory 'JsonFixtures.csproj'
+    @"
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>annotations</Nullable>
+    <StartupObject>$entryPoint</StartupObject>
+  </PropertyGroup>
+  <ItemGroup>
+    $($jsonSources -join "`n    ")
+    <Reference Include="Newtonsoft.Json"><HintPath>$jsonReference</HintPath></Reference>
+  </ItemGroup>
+</Project>
+"@ | Set-Content -LiteralPath $jsonFixtureProject
+    & dotnet run --project $jsonFixtureProject -p:NuGetAudit=false -v:q
+    if ($LASTEXITCODE -ne 0) { throw "Gear Swap JSON fixture failed: $entryPoint" }
+}
 
 $itemClone = Get-Content -Raw (Join-Path $PSScriptRoot 'GearSwapItemCloneFixture.cs')
 $itemClone = $itemClone.Replace('/* ITEM CLONE */', (Get-Region $session '        private static Item Clone(Item source)' '        internal static IEnumerable<Item> Tree('))
 $itemCloneSource = Join-Path $temporary 'GearSwapItemClone.cs'
 [IO.File]::WriteAllText($itemCloneSource, $itemClone)
 $itemCloneExe = Join-Path $temporary 'GearSwapItemClone.exe'
-$itemCloneArgs = @($snapshotArgs | Where-Object { $_ -notlike '/out:*' }) + "/out:$itemCloneExe" + '/nullable:annotations'
+$itemCloneArgs = @($arguments | Where-Object { $_ -notlike '/out:*' }) + "/out:$itemCloneExe" + '/nullable:annotations' +
+    "/reference:$newtonsoft" + "/reference:$(Join-Path $framework 'netstandard.dll')"
 & dotnet @itemCloneArgs $itemCloneSource (Join-Path $RepositoryRoot 'client/Modules/InventoryGridOrderScope.cs')
 if ($LASTEXITCODE -ne 0) { throw 'Gear Swap descriptor clone fixture compilation failed' }
 & $itemCloneExe
@@ -227,14 +257,14 @@ if ($oldWrapper -eq $controllerSource) { throw 'Missing local operation conversi
 [IO.File]::WriteAllText($oldWrapperSource, $oldWrapper)
 $oldWrapperExe = Join-Path $temporary 'OldGearSwapController.exe'
 $oldWrapperArgs = @($arguments | Where-Object { $_ -notlike '/out:*' }) + "/out:$oldWrapperExe"
-& dotnet @oldWrapperArgs (Join-Path $PSScriptRoot 'GearSwapControllerFixture.cs') $oldWrapperSource
+& dotnet @oldWrapperArgs $controllerFixtureSource $oldWrapperSource
 if ($LASTEXITCODE -ne 0) { throw 'Old wrapper reproduction failed to compile' }
 & $oldWrapperExe --expect-native-regression
 if ($LASTEXITCODE -ne 0) { throw 'Old wrapper busy-event reproduction failed' }
 
 # Check patch signatures on the installed runtime as well as compiling against the supported baseline.
 Add-Type -Path (Join-Path $RepositoryRoot 'client/libs/Mono.Cecil.dll')
-$module = [Mono.Cecil.ModuleDefinition]::ReadModule((Join-Path $GameRoot 'EscapeFromTarkov_Data/Managed/Assembly-CSharp.dll'))
+$module = [Mono.Cecil.ModuleDefinition]::ReadModule((Join-Path $GameRoot 'BepInEx/interop/Assembly-CSharp.dll'))
 try {
     foreach ($fieldContract in @(
         @('EFT.PlayerBody/SlotView', '_item'),
@@ -249,9 +279,21 @@ try {
         @('EFT.UI.DragAndDrop.SearchableSlotView', '_specSlotsPanel')
     )) {
         $nativeType = $module.GetType($fieldContract[0])
-        if (!$nativeType -or !($nativeType.Fields | Where-Object Name -eq $fieldContract[1])) {
+        if (!$nativeType -or !($nativeType.Properties | Where-Object Name -eq $fieldContract[1])) {
             throw "Installed native field missing: $($fieldContract -join ' / ')"
         }
+    }
+    $controller = $module.GetType('EFT.InventoryLogic.ItemController')
+    $grid = $module.GetType('EFT.UI.DragAndDrop.GridView')
+    if (!($grid.Methods | Where-Object { $_.Name -eq 'Method_Private_Task_IOperationResult_0' -and
+        $_.ReturnType.FullName -eq 'Il2CppSystem.Threading.Tasks.Task' -and
+        ($_.Parameters.ParameterType.FullName -join ',') -eq 'EFT.InventoryLogic.IOperationResult' }) -or
+        !($grid.Properties | Where-Object { $_.Name -eq '_itemController' -and $_.PropertyType.FullName -eq $controller.FullName })) {
+        throw 'Missing native grid transaction boundary'
+    }
+    if (!($controller.Methods | Where-Object { $_.Name -eq 'RunNetworkTransaction' -and
+        ($_.Parameters.ParameterType.FullName -join ',') -eq 'EFT.InventoryLogic.IOperationResult,Comfort.Common.Callback' })) {
+        throw 'Missing native draft transaction signature'
     }
     foreach ($contract in @(
         @('EFT.InventoryLogic.ItemManipulator', 'Discard', 4),
@@ -270,29 +312,15 @@ try {
         @('EFT.UI.BaseItemContextInteractions', 'IsActive', 1),
         @('EFT.UI.BaseItemContextInteractions', 'ExecuteInteractionInternal', 1),
         @('EFT.HealthSystem.PlayerHealthController', 'ApplyItem', 3),
-        @('EFT.UI.TabGroup', 'SelectTab', 2),
+        @('EFT.UI.TabGroup', 'SelectTab', 1),
         @('BotWeaponManager', 'ManualUpdate', 0)
     )) {
-        $type = $module.Types | Where-Object FullName -eq $contract[0]
+        $type = $module.GetType($contract[0])
         if (!($type.Methods | Where-Object { $_.Name -eq $contract[1] -and $_.Parameters.Count -eq $contract[2] })) {
             throw "Installed signature missing: $($contract -join ' / ')"
         }
     }
 } finally { $module.Dispose() }
-$sainPath = Join-Path $GameRoot 'BepInEx/plugins/SAIN/SAIN.dll'
-if (Test-Path -LiteralPath $sainPath) {
-    $sainModule = [Mono.Cecil.ModuleDefinition]::ReadModule($sainPath)
-    try {
-        $component = $sainModule.Types | Where-Object FullName -eq 'SAIN.Components.PlayerComponentSpace.PlayerComponent'
-        $equipment = $sainModule.Types | Where-Object FullName -eq 'SAIN.Components.PlayerComponentSpace.Classes.Equipment.SAINEquipmentClass'
-        if (!($component.Properties | Where-Object Name -eq 'Equipment') -or
-            !($equipment.Properties | Where-Object Name -eq 'WeaponInfos') -or
-            !($equipment.Methods | Where-Object { $_.Name -eq 'getAllWeapons' -and $_.Parameters.Count -eq 0 }) -or
-            !($equipment.Methods | Where-Object { $_.Name -eq 'OnWeaponEquiped' -and $_.Parameters.Count -eq 2 })) {
-            throw 'Installed optional SAIN equipment refresh boundary does not match'
-        }
-    } finally { $sainModule.Dispose() }
-}
 foreach ($language in @('en', 'ru', 'chs')) {
     $locale = Get-Content -Raw -Encoding UTF8 (Join-Path $RepositoryRoot "server/Resources/lang/$language.json") | ConvertFrom-Json
     foreach ($key in @('SwapGearApply', 'SwapGearTransferInProgress', 'SwapGearStale', 'SwapGearNeedsWeapon', 'SwapGearMagazineSpace', 'SwapGearRecoveryFailed', 'SwapGearUnavailable', 'SwapGearActionBlocked', 'SwapGearMixedStacks', 'SwapGearApplyFailed', 'SwapGearRefreshFailed')) {

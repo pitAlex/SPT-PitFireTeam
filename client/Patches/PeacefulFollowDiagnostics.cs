@@ -13,7 +13,7 @@ namespace pitTeam.Patches
     {
         internal static void Apply(Harmony harmony)
         {
-            Install(harmony, AccessTools.Method(typeof(BotMover), nameof(BotMover.method_12)),
+            Install(harmony, AccessTools.Method(typeof(BotMover), nameof(BotMover.SetPlayerToNavMesh)),
                 nameof(BeforeNavMeshCorrection), nameof(AfterNavMeshCorrection));
             Install(harmony, AccessTools.Method(typeof(Player), nameof(Player.Teleport),
                 new[] { typeof(Vector3), typeof(bool) }), nameof(BeforeTeleport));

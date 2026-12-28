@@ -9,6 +9,18 @@ using EFT.InventoryLogic;
 using pitTeam.Utils;
 using pitTeam.Modules;
 using UnityEngine;
+namespace Il2CppSystem
+{
+    public sealed class Nullable<T> where T : struct
+    {
+        private readonly T? value;
+        public Nullable() { }
+        private Nullable(T part) { value = part; }
+        public bool HasValue => value.HasValue;
+        public T Value => value.Value;
+        public static implicit operator Nullable<T>(T part) => new Nullable<T>(part);
+    }
+}
 namespace UnityEngine { public static class Time { public static float time; } }
 namespace EFT.InventoryLogic { public class Meds { } }
 namespace EFT.HealthSystem { }
@@ -48,7 +60,19 @@ namespace EFT
     }
     public class BotFirstAid
     {
-        public BotOwner _owner; public bool Using, Damaged; public EBodyPart? _bodyPartToHeal;
+        public BotOwner _owner; public bool Using, Damaged;
+        private Il2CppSystem.Nullable<EBodyPart> target = new Il2CppSystem.Nullable<EBodyPart>();
+        public int TargetWrites;
+        public Il2CppSystem.Nullable<EBodyPart> _bodyPartToHeal
+        {
+            get => target;
+            set
+            {
+                // Match IL2CPP.StoreValue: even an empty nullable needs a box.
+                target = value ?? throw new NullReferenceException("Unboxed medical target");
+                TargetWrites++;
+            }
+        }
         public Meds CurUsingMeds = new Meds();
         public EBodyPart[] parts = (EBodyPart[])Enum.GetValues(typeof(EBodyPart));
     }
@@ -114,9 +138,11 @@ public static class MedicalRecoveryChecks
         Check(FollowerFirstAidRetry.CanAttempt(b.GetPlayer, EBodyPart.LeftLeg), "live treatment is not counted as a failure");
         fa.Using = false; FollowerFirstAidRetry.Observe(b);
         Check(!FollowerFirstAidRetry.CanAttempt(b.GetPlayer, EBodyPart.LeftLeg), "first ineffective native treatment gets retry delay");
-        FollowerFirstAidRetry.ValidateSelection(fa); Check(!fa.Damaged && fa._bodyPartToHeal == null, "native stale target is withheld during retry");
+        FollowerFirstAidRetry.ValidateSelection(fa); Check(!fa.Damaged && !fa._bodyPartToHeal.HasValue, "native stale target is withheld during retry");
         Hp(b, EBodyPart.RightArm, 10); fa.Damaged = true; fa._bodyPartToHeal = EBodyPart.LeftLeg;
-        FollowerFirstAidRetry.ValidateSelection(fa); Check(fa.Damaged && fa._bodyPartToHeal == EBodyPart.RightArm, "another injured part retains native priority");
+        int writes = fa.TargetWrites;
+        FollowerFirstAidRetry.ValidateSelection(fa); Check(fa.Damaged && fa._bodyPartToHeal.Value == EBodyPart.RightArm, "another injured part retains native priority");
+        Check(fa.TargetWrites == writes + 1, "an alternate target is assigned without clearing first");
         Time.time = 104; Check(FollowerFirstAidRetry.CanAttempt(b.GetPlayer, EBodyPart.LeftLeg), "first retry becomes available");
         Attempt(b, EBodyPart.LeftLeg); Hp(b, EBodyPart.LeftLeg, 19); fa.Using = false; Time.time = 105; FollowerFirstAidRetry.Observe(b);
         Time.time = 110; Check(!FollowerFirstAidRetry.CanAttempt(b.GetPlayer, EBodyPart.LeftLeg), "second ineffective use blocks repeated treatment");

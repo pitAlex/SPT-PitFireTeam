@@ -1,4 +1,5 @@
 using EFT;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using pitTeam.Modules;
 using System;
 using System.Collections.Concurrent;
@@ -271,7 +272,7 @@ namespace pitTeam.Utils
                 }
 
                 // Find enemies in range
-                Collider[] hits = new Collider[20]; // Pre-allocated array to prevent memory allocation
+                var hits = new Il2CppReferenceArray<Collider>(20);
                 int numHits = Physics.OverlapSphereNonAlloc(position, radius, hits, LayersMaskController.PlayerMask);
 
                 if (numHits == 0)
@@ -338,7 +339,7 @@ namespace pitTeam.Utils
                     break;
                 }
 
-                BotOwner member = enemyGroup.Member(i);
+                BotOwner member = enemyGroup.MemberBot(i);
                 if (member == null ||
                     member.IsDead ||
                     member.BotState != EBotState.Active ||
@@ -360,7 +361,7 @@ namespace pitTeam.Utils
         public static EnemyInfo? MakeEnemy(
             BotOwner bot,
             Player enemy,
-            EBotEnemyCause cause = EBotEnemyCause.addPlayerToBoss,
+            GroupEnemyReason cause = GroupEnemyReason.SquadShare,
             bool countSharedSeenAsPersonal = true)
         {
             if (bot == null || enemy == null) return null;
@@ -406,21 +407,9 @@ namespace pitTeam.Utils
                 bot.BotsGroup.AddEnemy(enemy, cause);
                 bot.BotsGroup.Enemies.TryGetValue(enemy, out groupInfo);
 
-                // Some group validation paths can reject specific causes for same-side hostile AI.
-                // Retry with checkAddTODO so BotsGroup can still mark enemy/neutrals/allies correctly.
-                if (groupInfo == null && cause != EBotEnemyCause.checkAddTODO)
-                {
-                    bot.BotsGroup.AddEnemy(enemy, EBotEnemyCause.checkAddTODO);
-                    bot.BotsGroup.Enemies.TryGetValue(enemy, out groupInfo);
-                }
             }
 
-            if (groupInfo == null)
-            {
-                groupInfo = new BotGroupEnemyInfo(enemy, bot.BotsGroup, cause);
-
-                bot.Memory.AddEnemy(enemy, groupInfo, false);
-            }
+            if (groupInfo == null) return null;
 
             EnemyInfo info;
 
@@ -437,7 +426,7 @@ namespace pitTeam.Utils
             info.IgnoreUntilAggression = false;
             bool canPromoteSharedSeenToPersonal =
                 countSharedSeenAsPersonal &&
-                !RequiresAcquisitionAwarenessGate(groupInfo?.Cause);
+                !RequiresAcquisitionAwarenessGate(GroupRelations.Reason(groupInfo.LastHostilityRule));
             bool countAsSeen = info.IsVisible || info.CanShoot || (canPromoteSharedSeenToPersonal && info.HaveSeen);
             RepairPersonalMemory(info, enemy.Transform.position, countAsSeen);
 
@@ -465,49 +454,19 @@ namespace pitTeam.Utils
                 return false;
             }
 
-            return RequiresAcquisitionAwarenessGate(info.GroupInfo?.Cause);
+            return RequiresAcquisitionAwarenessGate(GroupRelations.Reason(info.GroupInfo?.LastHostilityRule));
         }
 
         public static bool IsRelationOnlyBossShareWithoutPersonalContact(EnemyInfo? info)
         {
             return info != null &&
                    !HasPersonalContactRecord(info) &&
-                   info.GroupInfo?.Cause == EBotEnemyCause.addPlayerToBoss;
+                   GroupRelations.Reason(info.GroupInfo?.LastHostilityRule) == GroupEnemyReason.SquadShare;
         }
 
-        public static bool RequiresAcquisitionAwarenessGate(EBotEnemyCause? cause)
-        {
-            if (!cause.HasValue)
-            {
-                return true;
-            }
-
-            switch (cause.Value)
-            {
-                case EBotEnemyCause.byKill:
-                case EBotEnemyCause.followGetHit:
-                case EBotEnemyCause.addPlayer:
-                case EBotEnemyCause.callBot:
-                case EBotEnemyCause.gifterKill:
-                case EBotEnemyCause.bossKillArena:
-                case EBotEnemyCause.KillaSyncTagilla:
-                case EBotEnemyCause.tagillaFindENemy:
-                case EBotEnemyCause.fuckGestus:
-                case EBotEnemyCause.pmcBossKill:
-                case EBotEnemyCause.christmas:
-                case EBotEnemyCause.synWithKilla:
-                case EBotEnemyCause.ravangeZryachiy:
-                case EBotEnemyCause.partisanBadKarma:
-                case EBotEnemyCause.attackBTR:
-                case EBotEnemyCause.tagillaAlarm:
-                case EBotEnemyCause.MarkOfUnknowsDist:
-                case EBotEnemyCause.zryachiyLogic:
-                case EBotEnemyCause.pairLogic:
-                    return false;
-                default:
-                    return true;
-            }
-        }
+        public static bool RequiresAcquisitionAwarenessGate(GroupEnemyReason reason) =>
+            reason is GroupEnemyReason.Ambient or GroupEnemyReason.Initial or
+                GroupEnemyReason.SquadShare or GroupEnemyReason.Retaliation;
 
         public static void RepairPersonalMemory(EnemyInfo? info, Vector3 fallbackPosition, bool countAsSeen)
         {
@@ -581,7 +540,7 @@ namespace pitTeam.Utils
             BotOwner follower,
             EnemyInfo? info,
             Vector3 enemyPosition,
-            Vector3 enemyWeaponRootPosition,
+
             float contactTime)
         {
             if (follower == null || info == null || !IsFinite(enemyPosition))
@@ -622,9 +581,6 @@ namespace pitTeam.Utils
             groupInfo.EnemyLastSeenTimeReal = observedAt;
             groupInfo.IsHaveSeen = true;
             groupInfo.IsLastPositionChecked = false;
-            groupInfo.EnemyWeaponRootLastPos = IsFinite(enemyWeaponRootPosition)
-                ? enemyWeaponRootPosition
-                : enemyPosition + Vector3.up * 1.2f;
         }
 
         private static bool IsFinite(Vector3 value)
@@ -657,7 +613,7 @@ namespace pitTeam.Utils
 
             for (int i = 0; i < group.MembersCount; i++)
             {
-                BotOwner member = group.Member(i);
+                BotOwner member = group.MemberBot(i);
                 ForceIgnoreUntilAggressionOff(member);
             }
         }

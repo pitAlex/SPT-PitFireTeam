@@ -21,6 +21,9 @@ using EFT.InventoryLogic;
 using pitTeam.Components;
 using pitTeam.Utils;
 using UnityEngine;
+namespace Il2CppSystem.Collections.Generic {
+    public class List<T> : System.Collections.Generic.List<T> { }
+}
 namespace UnityEngine {
     public static class Time { public static float time; }
     public static class Mathf { public static float Abs(float x)=>Math.Abs(x); }

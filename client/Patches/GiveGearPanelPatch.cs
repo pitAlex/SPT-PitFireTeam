@@ -1,3 +1,4 @@
+using Il2CppInterop.Runtime;
 using System;
 using System.Collections.Generic;
 using System.Reflection;
@@ -5,7 +6,7 @@ using EFT.InventoryLogic;
 using EFT.UI;
 using HarmonyLib;
 using pitTeam.Modules;
-using SPT.Reflection.Patching;
+using SPTushonka.Reflection.Patching;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -28,12 +29,12 @@ namespace pitTeam.Patches
                 __instance._containerNamePanel.SetActive(true);
                 var header = (RectTransform)__instance._containerNamePanel.transform;
                 var nameRect = __instance._containerName.rectTransform;
-                var wrapper = new GameObject("pitFireTeam_GiveItems", typeof(RectTransform), typeof(LayoutElement));
+                var wrapper = new GameObject("pitFireTeam_GiveItems", Il2CppType.Of<RectTransform>(), Il2CppType.Of<LayoutElement>());
                 wrapper.transform.SetParent(header.parent, false);
                 wrapper.GetComponent<LayoutElement>().ignoreLayout = true;
                 var rect = (RectTransform)wrapper.transform;
                 rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(0.5f, 0.5f);
-                Canvas.WillRenderCanvases positionButton = null;
+                Action positionButton = null;
                 Cleanup.Add(__instance, () =>
                 {
                     if (positionButton != null) Canvas.willRenderCanvases -= positionButton;

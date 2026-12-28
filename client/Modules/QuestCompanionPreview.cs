@@ -1,10 +1,11 @@
+using System.Text.Json;
+using pitTeam.Utils;
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using EFT;
 using EFT.Quests;
 using EFT.UI.Matchmaker;
-using Newtonsoft.Json;
 using pitTeam.Patches;
 using ProfileResult = EFT.ProfileDescriptor;
 
@@ -47,15 +48,13 @@ namespace pitTeam.Modules
         {
             var selected = (roles ?? Array.Empty<string>()).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
             if (controller?.CurrentPlayer?.Info == null || selected.Length == 0) { Remove(); return; }
-            if (!ReferenceEquals(owner, controller)) Remove();
+            if (owner?.Pointer != controller.Pointer) Remove();
             owner = controller;
             foreach (var removed in previews.Keys.Except(selected, StringComparer.OrdinalIgnoreCase).ToArray())
             {
                 controller.GroupPlayers.Remove(previews[removed]);
                 previews.Remove(removed);
             }
-            var serializer = JsonSerializer.Create(new JsonSerializerSettings
-                { Converters = OtherPlayerProfileScreenPatch.GetDefaultJsonConverters() });
             foreach (var role in selected)
             {
                 var descriptor = CompanionRaidPreparation.QuestProfileFor(role) ??
@@ -66,7 +65,7 @@ namespace pitTeam.Modules
                     previews.Remove(role);
                     continue;
                 }
-                var profile = new Profile(descriptor.ToObject<ProfileResult>(serializer));
+                var profile = new Profile(GameJson.DeserializeNative<ProfileResult>(descriptor.ToJsonString()));
                 if (previews.TryGetValue(role, out var preview))
                 {
                     if (preview.Id == profile.Id)
@@ -82,6 +81,7 @@ namespace pitTeam.Modules
                 visual.Info.SavageLockTime = current.SavageLockTime;
                 visual.Info.GameVersion = current.GameVersion;
                 visual.Info.HasCoopExtension = current.HasCoopExtension;
+                visual.Info.UnlockedLocations = TeammateLocationAccess.ForGroup(controller);
                 preview = new RaidPlayer(new GroupPlayer
                 {
                     Id = profile.Id, AccountId = profile.AccountId,

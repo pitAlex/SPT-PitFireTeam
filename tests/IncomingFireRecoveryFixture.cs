@@ -63,8 +63,10 @@ namespace EFT {
     public class Reload { public bool Reloading; }
     public class ShootController { public void SetTriggerPressed(bool b){} }
     public class ShootData { public bool Shooting,CanShootByState=true; public int Shots; public bool Shoot(){Shots++;Shooting=true;return true;} public void EndShoot(){Shooting=false;} }
-    public interface IBotAiming { bool IsReady{get;} void SetTarget(Vector3 p); }
-    public class Aiming:IBotAiming { public bool Ready=true; public bool IsReady=>Ready; public Vector3 Target; public void SetTarget(Vector3 p){Target=p;} }
+    public enum ELookObstacleType { None }
+    public readonly record struct BotAimTarget(Vector3 Point, bool AttackEnemy, ELookObstacleType BotToTargetObstacleType);
+    public interface IBotAiming { bool IsReady{get;} void SetTarget(BotAimTarget target); }
+    public class Aiming:IBotAiming { public bool Ready=true; public bool IsReady=>Ready; public Vector3 Target; public void SetTarget(BotAimTarget target){Target=target.Point;} }
     public class AimManager { public IBotAiming CurrentAiming=new Aiming(); public void NodeUpdate(){} }
     public class ShootToPoint { public Vector3 Point; public ShootToPoint(Vector3 p,float f){Point=p;} }
     public class CustomNavigationPoint { public int Id; public Vector3 Position; public bool CanIShootToEnemy,Usable=true,Hard=true; public float NavDistance; }
@@ -131,8 +133,11 @@ public static class IncomingFireRecoveryChecks {
     private static int count; private static void Check(bool ok,string name){if(!ok)throw new Exception(name);count++;}
     private static EnemyInfo Setup(out BotOwner bot){Time.time=100;bot=new BotOwner();var e=new EnemyInfo{EnemyLastPositionReal=new Vector3(40,-62,50)};e.Person.Transform.position=e.EnemyLastPositionReal;Singleton<GameWorld>.Instance.Source=e.Person;bot.Memory.GoalEnemy=e;return e;}
     public static int Run(){
-        var enemy=Setup(out var bot);var bullet=new EFT.Ballistics.Shot{HitPoint=new Vector3(1,0,1)};
-        FollowerAwareness.BulletFelt(bot,bullet);var state=FollowerAwareness.States.GetOrCreateValue(bot);
+        var enemy=Setup(out var bot);
+        EFT.Ballistics.Shot ShotFromEnemy() => new EFT.Ballistics.Shot {
+            HitPoint=new Vector3(1,0,1),Player=new EFT.Ballistics.ShotPlayer { iPlayer=enemy.Person }
+        };
+        FollowerAwareness.BulletFelt(bot,ShotFromEnemy());var state=FollowerAwareness.States.GetOrCreateValue(bot);
         var expected=enemy.Person.Transform.position+BotOwner.STAY_HEIGHT+new Vector3(0.2f,0,0);
         Check(state.IncomingFirePoint==expected,"bullet bearing has firing height and retains planar dispersion");
         Check(FollowerSuppressTargetPolicy.TryGetTargetForOwner(bot,enemy,out var target)&&target==expected,"no visual report can use same-source incoming fire");
@@ -149,13 +154,13 @@ public static class IncomingFireRecoveryChecks {
         state.HasIncomingFireSource=false;Check(!FollowerAwareness.TryGetIncomingFireSuppressTarget(bot,enemy,out _),"unknown source cannot enter target-scoped action");state.HasIncomingFireSource=true;
         enemy.IsVisible=true;enemy.BodyPoint=new Vector3(10,1,10);Check(FollowerSuppressTargetPolicy.TryGetTargetForOwner(bot,enemy,out target)&&target==enemy.BodyPoint,"direct visual body retains priority");enemy.IsVisible=false;
         foreach(var gate in new[]{"clear","hard","friendly","actualFriendly","aimFriendly","aimNotReady","reload","empty","sprint"}){
-            enemy=Setup(out bot);FollowerAwareness.BulletFelt(bot,bullet);Utils.Direct=gate!="hard";FollowerCombatCommon.SoftLane=false;
+            enemy=Setup(out bot);FollowerAwareness.BulletFelt(bot,ShotFromEnemy());Utils.Direct=gate!="hard";FollowerCombatCommon.SoftLane=false;
             FollowerShotSafety.Checks=0;FollowerShotSafety.Friendly=gate=="friendly";FollowerShotSafety.ActualFriendly=gate=="actualFriendly";FollowerShotSafety.AimFriendly=gate=="aimFriendly";
             ((Aiming)bot.AimingManager.CurrentAiming).Ready=gate!="aimNotReady";bot.WeaponManager.Reload.Reloading=gate=="reload";bot.WeaponManager.HaveBullets=gate!="empty";bot.Sprinting=gate=="sprint";
             var overlay=new FollowerCombatFireOverlay(bot);overlay.Update(enemy,"recovery.noCoverThreatHold",true,true,out var fired);
             Check(fired==(gate=="clear")&&bot.ShootData.Shots==(gate=="clear"?1:0),"production overlay gate "+gate);
         }
-        enemy=Setup(out bot);FollowerAwareness.Protected=true;FollowerAwareness.BulletFelt(bot,bullet);Check(!FollowerAwareness.TryGetIncomingFireSuppressTarget(bot,enemy,out _),"protected impact grants no suppression");FollowerAwareness.Protected=false;
+        enemy=Setup(out bot);FollowerAwareness.Protected=true;FollowerAwareness.BulletFelt(bot,ShotFromEnemy());Check(!FollowerAwareness.TryGetIncomingFireSuppressTarget(bot,enemy,out _),"protected impact grants no suppression");FollowerAwareness.Protected=false;
         var unsafeCover=new CustomNavigationPoint{Id=1,Position=new Vector3(1,0,0),NavDistance=1};var safe=new CustomNavigationPoint{Id=2,Position=new Vector3(-5,0,0),NavDistance=5};
         Covers.Unsafe.Add(1);var common=new FollowerCombatCommon(bot);common.Candidates.AddRange(new[]{unsafeCover,safe});
         Check(common.Recover(enemy)&&bot.Memory.BotCurrentCoverInfo.Selected==safe,"unsafe nearest retreat cannot hide valid alternative");

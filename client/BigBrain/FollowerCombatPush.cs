@@ -866,7 +866,7 @@ namespace pitTeam.BigBrain
                     targetHaveSeenPersonal = goalEnemy.HaveSeenPersonal,
                     targetPersonalSeenTime = goalEnemy.PersonalSeenTime,
                     targetPersonalLastSeenTime = goalEnemy.PersonalLastSeenTime,
-                    targetCause = goalEnemy.GroupInfo?.Cause.ToString(),
+                    targetCause = goalEnemy.GroupInfo?.LastHostilityRule,
                     targetDistance = pitTeam.Modules.FollowerEnemyTracking.Distance(goalEnemy)
                 });
 #endif
@@ -1217,7 +1217,7 @@ namespace pitTeam.BigBrain
 
         private void ReleasePushEvent(string reason)
         {
-            if (botOwner.BotFollower?.BossToFollow is pitAIBossPlayer boss)
+            if (BossPlayers.ResolveBoss(botOwner.BotFollower?.BossToFollow) is { } boss)
             {
                 boss.CombatEvents.TryReleasePush(botOwner, reason);
             }

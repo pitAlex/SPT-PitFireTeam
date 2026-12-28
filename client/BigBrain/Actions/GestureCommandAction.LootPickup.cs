@@ -23,6 +23,8 @@ namespace pitTeam.BigBrain.Actions
     internal partial class GestureCommandAction
     {
         private Dictionary<string, int>? scavLootPickupBefore;
+        private const float PickupSettleSeconds = 0.35f;
+        private const float WeaponRefusalSeconds = 2.5f;
         // Loose item pickup is a direct "pick this up" command, not the body/container looting
         // scenario. It stays separate from loot-search voice, delay, and filtering rules.
         private void HandleTakeLootItem()
@@ -73,6 +75,7 @@ namespace pitTeam.BigBrain.Actions
             if (distance > 1.75f)
             {
                 lootPickupReadyAt = 0f;
+                pendingWeaponRefusal = null;
                 BotOwner.GoToSomePointData.SetPoint(lootPosition);
                 BotOwner.GoToSomePointData.UpdateToGo(false);
                 BotOwner.Steering.LookToMovingDirection();
@@ -98,7 +101,7 @@ namespace pitTeam.BigBrain.Actions
                     StopLootPickupState(BotOwner?.GetPlayer);
                     lootPickupInProgress = false;
                     lootPickupAttemptStartedAt = 0f;
-                    lootPickupReadyAt = Time.time + 0.35f;
+                    lootPickupReadyAt = Time.time + PickupSettleSeconds;
                 }
 
                 return;
@@ -106,12 +109,21 @@ namespace pitTeam.BigBrain.Actions
 
             if (lootPickupReadyAt <= 0f)
             {
-                lootPickupReadyAt = Time.time + 0.35f;
+                lootPickupReadyAt = Time.time + PickupSettleSeconds;
                 return;
             }
 
             if (Time.time < lootPickupReadyAt)
             {
+                return;
+            }
+
+            if (pendingWeaponRefusal != null)
+            {
+                string reason = pendingWeaponRefusal;
+                pendingWeaponRefusal = null;
+                SayLootPhrase(EPhraseTrigger.Negative);
+                ClearTakeLootState(reason);
                 return;
             }
 
@@ -203,8 +215,7 @@ namespace pitTeam.BigBrain.Actions
                 if (TryStartRecruitLooseEquipment(rootItem)) return;
                 if (UsesFixedCompanionGear)
                 {
-                    BotOwner.BotTalk.TrySay(EPhraseTrigger.Negative, false);
-                    ClearTakeLootState("TakeLoot:companionEquipmentFixed");
+                    RejectLoosePickup(rootItem, "TakeLoot:companionEquipmentFixed");
                     return;
                 }
 
@@ -224,8 +235,7 @@ namespace pitTeam.BigBrain.Actions
                         out EFT.InventoryLogic.IItemOperationResult? pickupOperation,
                         out string pickupFailureReason))
                 {
-                    BotOwner.BotTalk.TrySay(EPhraseTrigger.Negative, false);
-                    ClearTakeLootState($"TakeLoot:{pickupFailureReason}");
+                    RejectLoosePickup(rootItem, $"TakeLoot:{pickupFailureReason}");
                     return;
                 }
 
@@ -300,7 +310,7 @@ namespace pitTeam.BigBrain.Actions
             Diz.LanguageExtensions.OperationResult<EFT.InventoryLogic.IItemOperationResult> pickupResult = EFT.InventoryLogic.ItemManipulator.QuickFindAppropriatePlace(
                 rootItem,
                 inventory,
-                new[] { inventory.Inventory.Equipment },
+                new CompoundItem[] { inventory.Inventory.Equipment }.ToNativeList(),
                 EFT.InventoryLogic.ItemManipulator.EMoveItemOrder.PickUp,
                 true);
             if (!pickupResult.Succeeded)
@@ -508,13 +518,14 @@ namespace pitTeam.BigBrain.Actions
                     if (!PreservesEquippedMagazineReloadSpace(inventory.Inventory.Equipment, rootItem, moveAction.To))
                     {
                         StopLootPickupState(botPlayer);
-                        ClearTakeLootState("TakeLoot:reloadLandingSpace");
+                        if (rootItem is Weapon) RejectLoosePickup(rootItem, "TakeLoot:reloadLandingSpace");
+                        else ClearTakeLootState("TakeLoot:reloadLandingSpace");
                         return;
                     }
                 }
 
                 scavLootPickupBefore = AllegianceScavCargo.CaptureCommandedLoot(BotOwner);
-                inventory.RunNetworkTransaction(pickupAction, new Callback(result => CompleteLootPickup(result, botPlayer, rootItem)));
+                inventory.RunNetworkTransaction(pickupAction, new Action<Comfort.Common.IResult>(result => CompleteLootPickup(result, botPlayer, rootItem)));
             }
             catch (Exception ex)
             {
@@ -536,8 +547,7 @@ namespace pitTeam.BigBrain.Actions
                     return;
                 }
 
-                BotOwner.BotTalk.TrySay(EPhraseTrigger.Negative, false);
-                ClearTakeLootState("TakeLoot:transactionFailed");
+                RejectLoosePickup(rootItem, "TakeLoot:transactionFailed");
             }
             catch (Exception ex)
             {
@@ -623,6 +633,25 @@ namespace pitTeam.BigBrain.Actions
             {
                 QueueLoosePickupPrimaryWeaponBinding(primaryWeaponToBind);
             }
+        }
+
+        private void RejectLoosePickup(Item item, string reason)
+        {
+            if (!(item is Weapon))
+            {
+                BotOwner.BotTalk.TrySay(EPhraseTrigger.Negative, false);
+                ClearTakeLootState(reason);
+                return;
+            }
+
+            // Roger acknowledges assignment. Keep the refusal on the active command
+            // so combat, cancellation or loss of the target can still interrupt it.
+            if (pendingWeaponRefusal != null || !InteractableObjects.IsTaker(BotOwner) ||
+                activeLootItem == null || !IsSameLootItem(activeLootItem.ItemOwner?.RootItem, item)) return;
+            lootPickupInProgress = false;
+            lootPickupAttemptStartedAt = 0f;
+            pendingWeaponRefusal = reason;
+            lootPickupReadyAt += WeaponRefusalSeconds - PickupSettleSeconds;
         }
 
         private void RegisterCommandedLooseMagazineForEquippedWeapon(Item item)
@@ -846,7 +875,7 @@ namespace pitTeam.BigBrain.Actions
 
         private static bool IsDogtagLoot(Item item)
         {
-            return item?.GetItemComponent<DogtagComponent>() != null;
+            return item?.TryCast<Dogtag>()?.DogtagComponent != null;
         }
 
         private bool TryBeginLootPickupSuccessLead(BodyGearMove move, ref bool alreadySpoken)
@@ -959,6 +988,7 @@ namespace pitTeam.BigBrain.Actions
             ResetRecruitGearCommand();
             lootPickupInProgress = false;
             lootPickupReadyAt = 0f;
+            pendingWeaponRefusal = null;
             lootPickupAttemptStartedAt = 0f;
             activeLootItem = null;
             scavLootPickupBefore = null;

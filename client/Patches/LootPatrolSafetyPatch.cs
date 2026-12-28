@@ -1,10 +1,11 @@
 using EFT;
 using pitTeam.Modules;
 using HarmonyLib;
-using SPT.Reflection.Patching;
+using SPTushonka.Reflection.Patching;
 using System;
 using System.Collections.Generic;
 using System.Reflection;
+using ActiveLayers = Il2CppSystem.Collections.Generic.List<AICoreLayer<BotLogicDecision>>;
 
 namespace pitTeam.Patches
 {
@@ -28,7 +29,7 @@ namespace pitTeam.Patches
             }
 
             EndStatefulNonCombatAction(botOwner, currentDecision);
-            layer._onEndCurDecision?.Invoke(new AICoreActionEnd(reason, true));
+            layer.OnEndCurDecisionField?.Invoke(new AICoreActionEnd(reason, true));
         }
 
         public static bool ShouldSuppressLayerUse(AICoreLayer<BotLogicDecision> layer)
@@ -41,7 +42,7 @@ namespace pitTeam.Patches
             return !IsCombatLayer(layer) && HasHostileBossOrFollowerEnemy(GetBotOwner(layer));
         }
 
-        public static bool HasUsableCombatLayer(List<AICoreLayer<BotLogicDecision>> activeLayerList)
+        public static bool HasUsableCombatLayer(ActiveLayers activeLayerList)
         {
             if (activeLayerList == null)
             {
@@ -228,10 +229,6 @@ namespace pitTeam.Patches
 
     internal class HostileNonCombatActiveLayerFilterPatch : ModulePatch
     {
-        private static FieldInfo _activeLayerListField;
-        private static PropertyInfo _activeLayerProperty;
-        private static bool _resolved;
-
         protected override MethodBase GetTargetMethod()
         {
             return AccessTools.Method(typeof(AICoreStrategy<BotLogicDecision>), "Update");
@@ -240,7 +237,7 @@ namespace pitTeam.Patches
         [PatchPrefix]
         [HarmonyPriority(Priority.First)]
         private static void PatchPrefix(
-            object __instance,
+            AICoreStrategy<BotLogicDecision> __instance,
             AICoreActionResult<BotLogicDecision, CoreActionResultParams> prevResult,
             ref FilterState __state)
         {
@@ -251,14 +248,7 @@ namespace pitTeam.Patches
                     return;
                 }
 
-                Resolve(__instance.GetType());
-                if (_activeLayerListField == null)
-                {
-                    return;
-                }
-
-                List<AICoreLayer<BotLogicDecision>> activeLayerList =
-                    _activeLayerListField.GetValue(__instance) as List<AICoreLayer<BotLogicDecision>>;
+                var activeLayerList = __instance._activeLayers;
                 if (activeLayerList == null || activeLayerList.Count == 0)
                 {
                     return;
@@ -280,8 +270,7 @@ namespace pitTeam.Patches
                 // AICoreStrategy.Update selects the first active layer from List_0.
                 // For this single update, hide peaceful layers so an already-hostile bot can fall
                 // through to SAIN/vanilla combat. The finalizer restores the list immediately after.
-                AICoreLayer<BotLogicDecision> activeLayer =
-                    _activeLayerProperty?.GetValue(__instance, null) as AICoreLayer<BotLogicDecision>;
+                var activeLayer = __instance.CurLayer;
                 FilterState state = null;
                 for (int i = activeLayerList.Count - 1; i >= 0; i--)
                 {
@@ -291,11 +280,11 @@ namespace pitTeam.Patches
                         continue;
                     }
 
-                    state ??= new FilterState(activeLayerList);
+                    state ??= __state = new FilterState(activeLayerList);
                     state.Removed.Add(new RemovedLayer(i, layer));
                     activeLayerList.RemoveAt(i);
 
-                    if (ReferenceEquals(layer, activeLayer))
+                    if (layer.Pointer == activeLayer?.Pointer)
                     {
                         HostilePeacefulLayerInterrupt.ForceEndActiveLayer(
                             layer,
@@ -304,8 +293,6 @@ namespace pitTeam.Patches
                             "pitFireTeamHostileEnemy");
                     }
                 }
-
-                __state = state;
             }
             catch (Exception ex)
             {
@@ -330,49 +317,7 @@ namespace pitTeam.Patches
             return __exception;
         }
 
-        private static void Resolve(Type strategyType)
-        {
-            if (_resolved) return;
-            _resolved = true;
-
-            for (Type type = strategyType; type != null; type = type.BaseType)
-            {
-                if (_activeLayerListField == null)
-                {
-                    _activeLayerListField = AccessTools.Field(type, "_activeLayers");
-                    if (_activeLayerListField == null)
-                    {
-                        foreach (FieldInfo field in type.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
-                        {
-                            if (field.FieldType == typeof(List<AICoreLayer<BotLogicDecision>>))
-                            {
-                                _activeLayerListField = field;
-                                break;
-                            }
-                        }
-                    }
-                }
-
-                if (_activeLayerProperty == null)
-                {
-                    foreach (PropertyInfo property in type.GetProperties(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
-                    {
-                        if (property.PropertyType == typeof(AICoreLayer<BotLogicDecision>))
-                        {
-                            _activeLayerProperty = property;
-                            break;
-                        }
-                    }
-                }
-
-                if (_activeLayerListField != null && _activeLayerProperty != null)
-                {
-                    break;
-                }
-            }
-        }
-
-        private static BotOwner GetAnyBotOwner(List<AICoreLayer<BotLogicDecision>> activeLayerList)
+        private static BotOwner GetAnyBotOwner(ActiveLayers activeLayerList)
         {
             for (int i = 0; i < activeLayerList.Count; i++)
             {
@@ -388,9 +333,9 @@ namespace pitTeam.Patches
 
         private sealed class FilterState
         {
-            private readonly List<AICoreLayer<BotLogicDecision>> _list;
+            private readonly ActiveLayers _list;
 
-            public FilterState(List<AICoreLayer<BotLogicDecision>> list)
+            public FilterState(ActiveLayers list)
             {
                 _list = list;
             }
@@ -427,11 +372,6 @@ namespace pitTeam.Patches
     // BigBrain scans active layers every update. Ensure crashed vanilla LootPatrol layer is removed from that list first.
     internal class LootPatrolActiveLayerListPatch : ModulePatch
     {
-        private static FieldInfo _activeLayerListField;
-        private static PropertyInfo _activeLayerProperty;
-        private static Func<object, BotOwner> _layerBotOwnerGetter;
-        private static bool _resolved;
-
         protected override MethodBase GetTargetMethod()
         {
             return AccessTools.Method(typeof(AICoreStrategy<BotLogicDecision>), "Update");
@@ -439,20 +379,14 @@ namespace pitTeam.Patches
 
         [PatchPrefix]
         [HarmonyPriority(Priority.First)]
-        private static void PatchPrefix(object __instance)
+        private static void PatchPrefix(AICoreStrategy<BotLogicDecision> __instance)
         {
             try
             {
-                if (__instance == null) return;
-                Resolve(__instance.GetType());
-                if (_activeLayerListField == null) return;
-
-                List<AICoreLayer<BotLogicDecision>> activeLayerList =
-                    _activeLayerListField.GetValue(__instance) as List<AICoreLayer<BotLogicDecision>>;
+                var brain = __instance?.TryCast<BaseBrain>();
+                if (brain == null || !IsConfirmedFollower(brain._owner)) return;
+                var activeLayerList = brain._activeLayers;
                 if (activeLayerList == null || activeLayerList.Count == 0) return;
-
-                BotOwner botOwner = GetBotOwner(activeLayerList);
-                if (!IsConfirmedFollower(botOwner)) return;
 
                 bool removed = false;
                 for (int i = activeLayerList.Count - 1; i >= 0; i--)
@@ -464,71 +398,14 @@ namespace pitTeam.Patches
                     removed = true;
                 }
 
-                if (!removed || _activeLayerProperty == null || !_activeLayerProperty.CanRead || !_activeLayerProperty.CanWrite)
-                    return;
-
-                AICoreLayer<BotLogicDecision> activeLayer =
-                    _activeLayerProperty.GetValue(__instance, null) as AICoreLayer<BotLogicDecision>;
-                if (activeLayer != null && IsVanillaLootPatrol(activeLayer))
-                {
-                    _activeLayerProperty.SetValue(__instance, null, null);
-                }
+                if (removed && IsVanillaLootPatrol(brain.CurLayer))
+                    brain.CurLayer = null;
             }
             catch (Exception ex)
             {
                 Logger.LogError("LootPatrolActiveLayerListPatch failed");
                 Logger.LogError(ex);
             }
-        }
-
-        private static void Resolve(Type strategyType)
-        {
-            if (_resolved) return;
-            _resolved = true;
-
-            Type type = strategyType;
-            while (type != null && _activeLayerListField == null)
-            {
-                _activeLayerListField = AccessTools.Field(type, "_activeLayers");
-                if (_activeLayerListField == null)
-                {
-                    foreach (FieldInfo field in type.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
-                    {
-                        if (field.FieldType == typeof(List<AICoreLayer<BotLogicDecision>>))
-                        {
-                            _activeLayerListField = field;
-                            break;
-                        }
-                    }
-                }
-
-                foreach (PropertyInfo property in type.GetProperties(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
-                {
-                    if (property.PropertyType == typeof(AICoreLayer<BotLogicDecision>))
-                    {
-                        _activeLayerProperty = property;
-                        break;
-                    }
-                }
-
-                type = type.BaseType;
-            }
-
-            _layerBotOwnerGetter = BuildBotOwnerGetter(typeof(AICoreLayer<BotLogicDecision>));
-        }
-
-        private static BotOwner GetBotOwner(List<AICoreLayer<BotLogicDecision>> activeLayerList)
-        {
-            if (_layerBotOwnerGetter == null) return null;
-
-            for (int i = 0; i < activeLayerList.Count; i++)
-            {
-                object layer = activeLayerList[i];
-                if (layer == null) continue;
-                BotOwner botOwner = _layerBotOwnerGetter(layer);
-                if (botOwner != null) return botOwner;
-            }
-            return null;
         }
 
         private static bool IsVanillaLootPatrol(AICoreLayer<BotLogicDecision> layer)
@@ -547,6 +424,15 @@ namespace pitTeam.Patches
             }
 
             return name.IndexOf("LootPatrol", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        internal static bool IsConfirmedFollower(BotOwner botOwner)
+        {
+            if (botOwner == null) return false;
+            if (botOwner.IsDead || botOwner.BotState != EBotState.Active) return false;
+            if (botOwner.BotFollower == null || !botOwner.BotFollower.HaveBoss) return false;
+            var boss = BossPlayers.Instance?.GetFollower(botOwner)?.GetBoss();
+            return boss != null && botOwner.BotFollower.BossToFollow?.Pointer == boss.Pointer;
         }
 
         internal static Func<object, BotOwner> BuildBotOwnerGetter(Type layerType)
@@ -574,15 +460,6 @@ namespace pitTeam.Patches
             }
 
             return null;
-        }
-
-        private static bool IsConfirmedFollower(BotOwner botOwner)
-        {
-            if (botOwner == null) return false;
-            if (botOwner.IsDead || botOwner.BotState != EBotState.Active) return false;
-            if (botOwner.BotFollower == null || !botOwner.BotFollower.HaveBoss) return false;
-            if (botOwner.BotFollower.BossToFollow is not Components.pitAIBossPlayer) return false;
-            return BossPlayers.Instance?.GetFollower(botOwner) != null;
         }
     }
 
@@ -615,7 +492,7 @@ namespace pitTeam.Patches
                     return true;
                 }
 
-                if (!IsConfirmedFollower(botOwner)) return true;
+                if (!LootPatrolActiveLayerListPatch.IsConfirmedFollower(botOwner)) return true;
 
                 __result = new AICoreActionResult<BotLogicDecision, CoreActionResultParams>(
                     BaseLogicLayerSimple.HoldOrCover(botOwner),
@@ -667,15 +544,6 @@ namespace pitTeam.Patches
 
             return null;
         }
-
-        private static bool IsConfirmedFollower(BotOwner botOwner)
-        {
-            if (botOwner == null) return false;
-            if (botOwner.IsDead || botOwner.BotState != EBotState.Active) return false;
-            if (botOwner.BotFollower == null || !botOwner.BotFollower.HaveBoss) return false;
-            if (botOwner.BotFollower.BossToFollow is not Components.pitAIBossPlayer) return false;
-            return BossPlayers.Instance?.GetFollower(botOwner) != null;
-        }
     }
 
     // Prevent followers from being trapped in vanilla AdvAssaultTarget due to stale GoalTarget/ZeroGoalTarget.
@@ -695,7 +563,7 @@ namespace pitTeam.Patches
 
             _botOwnerGetter ??= LootPatrolActiveLayerListPatch.BuildBotOwnerGetter(__instance.GetType());
             BotOwner botOwner = _botOwnerGetter?.Invoke(__instance);
-            if (!IsConfirmedFollower(botOwner))
+            if (!LootPatrolActiveLayerListPatch.IsConfirmedFollower(botOwner))
             {
                 return true;
             }
@@ -707,15 +575,6 @@ namespace pitTeam.Patches
 
             __result = false;
             return false;
-        }
-
-        private static bool IsConfirmedFollower(BotOwner botOwner)
-        {
-            if (botOwner == null) return false;
-            if (botOwner.IsDead || botOwner.BotState != EBotState.Active) return false;
-            if (botOwner.BotFollower == null || !botOwner.BotFollower.HaveBoss) return false;
-            if (botOwner.BotFollower.BossToFollow is not Components.pitAIBossPlayer) return false;
-            return BossPlayers.Instance?.GetFollower(botOwner) != null;
         }
     }
 }

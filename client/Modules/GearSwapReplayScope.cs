@@ -1,8 +1,7 @@
+using System.Text.Json.Nodes;
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
 
 namespace pitTeam.Modules
 {
@@ -27,35 +26,47 @@ namespace pitTeam.Modules
 
         internal string Snapshot(Func<string, string> itemState, Func<string, string> address)
         {
-            return new JObject
+            return new JsonObject
             {
-                ["Items"] = new JArray(_items.OrderBy(id => id, StringComparer.Ordinal).Select(id => new JObject
+                ["Items"] = new JsonArray(_items.OrderBy(id => id, StringComparer.Ordinal).Select(id => new JsonObject
                 {
                     ["Id"] = id,
                     ["Address"] = address(id),
                     // Changed/moved items retain their entire subtree, not only identity.
-                    ["State"] = JToken.Parse(itemState(id))
-                })),
-                ["Containers"] = new JArray(_containers.OrderBy(id => id, StringComparer.Ordinal).Select(id =>
-                    Layout(itemState(id))))
-            }.ToString(Formatting.None);
+                    ["State"] = JsonNode.Parse(itemState(id))
+                }).ToArray()),
+                ["Containers"] = new JsonArray(_containers.OrderBy(id => id, StringComparer.Ordinal).Select(id =>
+                    Layout(itemState(id))).ToArray())
+            }.ToJsonString();
         }
 
-        private static JObject Layout(string serialized)
+        private static JsonObject Layout(string serialized)
         {
-            var item = JObject.Parse(serialized);
-            var layout = new JObject { ["Id"] = item["Id"], ["TemplateId"] = item["TemplateId"] };
+            var item = JsonNode.Parse(serialized)!.AsObject();
+            var layout = new JsonObject { ["Id"] = item["Id"]?.DeepClone(), ["TemplateId"] = item["TemplateId"]?.DeepClone() };
             foreach (string name in new[] { "Slots", "StackSlots", "Grids" })
-                if (item.Property(name) != null) layout[name] = item[name].DeepClone();
+                if (item.TryGetPropertyValue(name, out var value)) layout[name] = value?.DeepClone();
             // Container membership, slot numbers, cartridge order and grid coordinates are
             // relevant; state inside an untouched sibling item is not part of this exchange.
-            foreach (JObject descendant in layout.Descendants().OfType<JObject>().Where(obj =>
-                obj["Id"] != null && obj["TemplateId"] != null).ToArray())
-            {
-                if (descendant.Parent != null)
-                    descendant.Replace(new JObject { ["Id"] = descendant["Id"] });
-            }
+            StripNestedItemState(layout);
             return layout;
+        }
+
+        private static void StripNestedItemState(JsonNode root)
+        {
+            IEnumerable<JsonNode?> children = root switch
+            {
+                JsonObject obj => obj.Select(pair => pair.Value),
+                JsonArray array => array,
+                _ => Array.Empty<JsonNode>()
+            };
+            foreach (JsonNode? child in children.ToArray())
+            {
+                if (child is JsonObject item && item["Id"] != null && item["TemplateId"] != null)
+                    child.ReplaceWith(new JsonObject { ["Id"] = item["Id"].DeepClone() });
+                else if (child != null)
+                    StripNestedItemState(child);
+            }
         }
     }
 }

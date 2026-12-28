@@ -54,4 +54,4 @@ namespace HarmonyLib
     public class PatchPrefix : Attribute { }
     public static class AccessTools { public static MethodBase Method(Type type, string name) => type.GetMethod(name); }
 }
-namespace SPT.Reflection.Patching { public abstract class ModulePatch { protected abstract MethodBase GetTargetMethod(); } }
+namespace SPTushonka.Reflection.Patching { public abstract class ModulePatch { protected abstract MethodBase GetTargetMethod(); } }

@@ -57,7 +57,7 @@ public class FriendlyTeammateMatchCallbacks(
                     });
                 });
 
-                return new ValueTask<string>(previousOutput ?? httpResponseUtil.GetBody("pitfireteam-teammate-invite"));
+                return InviteResponse(teammate);
             }
 
             return new ValueTask<string>(previousOutput ?? httpResponseUtil.NullResponse());
@@ -86,7 +86,18 @@ public class FriendlyTeammateMatchCallbacks(
             });
         });
 
-        return new ValueTask<string>(previousOutput ?? httpResponseUtil.GetBody("pitfireteam-teammate-invite"));
+        return InviteResponse(teammate!);
+    }
+
+    private ValueTask<string> InviteResponse(GroupCharacter teammate)
+    {
+        // SPT returns a bare string. EFT expects a pending group player here.
+        // The separate accept or decline notification resolves the invitation.
+        return new ValueTask<string>(httpResponseUtil.GetBody(new
+        {
+            requestId = new MongoId().ToString(),
+            groupPlayer = teammate with { IsReady = false }
+        }));
     }
 
     public ValueTask<string> GenerateFollowerProfile(

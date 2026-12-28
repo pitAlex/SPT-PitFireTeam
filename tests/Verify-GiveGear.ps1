@@ -129,12 +129,13 @@ foreach ($localeName in @('en','ru','chs')) {
     }
 }
 Add-Type -Path (Join-Path $RepositoryRoot 'client/libs/Mono.Cecil.dll')
-$module = [Mono.Cecil.ModuleDefinition]::ReadModule((Join-Path $GameRoot 'EscapeFromTarkov_Data/Managed/Assembly-CSharp.dll'))
+$module = [Mono.Cecil.ModuleDefinition]::ReadModule((Join-Path $GameRoot 'BepInEx/interop/Assembly-CSharp.dll'))
+$playerEnums = [Mono.Cecil.ModuleDefinition]::ReadModule((Join-Path $GameRoot 'BepInEx/interop/PlayerEnums.dll'))
 try {
     $weaponTemplate = $module.GetType('EFT.InventoryLogic.WeaponTemplate')
     foreach ($field in @(@('BoltAction','System.Boolean'), @('SingleFireRate','System.Int32'), @('bEffDist','System.Int32'),
-        @('weapFireType','EFT.InventoryLogic.Weapon/EFireMode[]'))) {
-        if (!($weaponTemplate.Fields | Where-Object { $_.Name -eq $field[0] -and $_.FieldType.FullName -eq $field[1] -and $_.IsPublic })) {
+        @('weapFireType','Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray`1<EFT.InventoryLogic.Weapon/EFireMode>'))) {
+        if (!($weaponTemplate.Properties | Where-Object { $_.Name -eq $field[0] -and $_.PropertyType.FullName -eq $field[1] -and $_.GetMethod.IsPublic })) {
             throw "Installed native weapon cadence metadata changed: $($field[0])"
         }
     }
@@ -144,7 +145,7 @@ try {
         }
     }
     $armor = $module.GetType('EFT.InventoryLogic.ArmorComponent')
-    foreach ($property in @(@('ArmorColliders', 'System.Collections.Generic.IEnumerable`1<EBodyPartColliderType>'),
+    foreach ($property in @(@('ArmorColliders', 'Il2CppSystem.Collections.Generic.IEnumerable`1<EBodyPartColliderType>'),
         @('ArmorPlateCollidersMask', 'EArmorPlateCollider'))) {
         if (!($armor.Properties | Where-Object { $_.Name -eq $property[0] -and $_.PropertyType.FullName -eq $property[1] -and $_.GetMethod.IsPublic })) {
             throw "Installed native armor coverage API changed: $($property[0])"
@@ -152,7 +153,7 @@ try {
     }
     foreach ($boundary in @(@('EArmorPlateCollider', @('Plate_Granit_SAPI_chest','Plate_Korund_chest','Plate_Granit_SAPI_back','Plate_6B13_back')),
         @('EBodyPartColliderType', @('RibcageUp','RibcageLow','SpineTop','SpineDown')))) {
-        $coverage = $module.GetType($boundary[0])
+        $coverage = $playerEnums.GetType($boundary[0])
         foreach ($name in $boundary[1]) {
             if (!($coverage.Fields | Where-Object { $_.Name -eq $name -and $_.HasConstant })) {
                 throw "Installed native armor coverage enum changed: $($boundary[0]).$name"
@@ -190,7 +191,7 @@ try {
         (Get-Content -Raw (Join-Path $RepositoryRoot 'client/friendlyPlugin.cs')).Contains('new GiveGearDonationMovePatch().Enable()')) {
         throw 'Restricted loans must remain transferable; filtering belongs to permanent gifts/returns/invitations'
     }
-    foreach ($target in @(@('EFT.UI.SimpleStashPanel','Show',8), @('EFT.UI.SimpleStashPanel','Close',0),
+    foreach ($target in @(@('EFT.UI.SimpleStashPanel','Show',7), @('EFT.UI.SimpleStashPanel','Close',0),
         @('EFT.GameWorld','CreateLootWithRigidbody',9), @('EFT.GameWorld','DestroyLoot',1))) {
         $type = $module.Types | Where-Object FullName -eq $target[0]
         if (!($type.Methods | Where-Object { $_.Name -eq $target[1] -and $_.Parameters.Count -eq $target[2] })) {
@@ -201,7 +202,7 @@ try {
     $magazine = $module.GetType('EFT.InventoryLogic.Magazine')
     $reload = $module.GetType('BotReload')
     $ownerType = $reload
-    while ($ownerType -and !($ownerType.Fields | Where-Object { $_.Name -eq '_owner' -and $_.IsPublic })) {
+    while ($ownerType -and !($ownerType.Properties | Where-Object { $_.Name -eq '_owner' -and $_.GetMethod.IsPublic })) {
         $ownerType = $module.GetType($ownerType.BaseType.FullName)
     }
     if (!($reload.Methods | Where-Object { $_.Name -eq 'AddAmmoToMag' -and $_.Parameters.Count -eq 2 -and $_.IsPublic }) -or
@@ -209,13 +210,13 @@ try {
         throw 'Installed native shared refill entry point changed'
     }
     $applyItem = $magazine.Methods | Where-Object { $_.Name -eq 'ApplyItem' -and $_.Parameters.Count -eq 4 }
-    if (!$applyItem -or !($applyItem.Body.Instructions | Where-Object { $_.Operand -is [Mono.Cecil.MethodReference] -and
-        $_.Operand.DeclaringType.Name -eq 'LoadInsertedMagazineError' })) {
-        throw 'Installed detachable-magazine loading restriction changed; recheck deferred ordinary refill/reload'
+    # Interop exposes the native entry point and error type, not the native method body.
+    if (!$applyItem -or !$module.GetType('EFT.InventoryLogic.Magazine/LoadInsertedMagazineError')) {
+        throw 'Installed magazine loading API changed; recheck deferred ordinary refill/reload'
     }
-    if (!($company.Fields | Where-Object { $_.Name -eq '_missingInsuredItems' -and $_.IsPublic }) -or
+    if (!($company.Properties | Where-Object { $_.Name -eq '_missingInsuredItems' -and $_.GetMethod.IsPublic }) -or
         !($company.Methods | Where-Object { $_.Name -eq 'get_InsuredItems' })) {
         throw 'Installed native exact insurance cancellation API changed'
     }
-} finally { $module.Dispose() }
+} finally { $playerEnums.Dispose(); $module.Dispose() }
 Write-Output 'Give Gear shared-scope/ownership guards, EN/RU/CHS locales and installed native boundaries verified; not a raid/UI test.'

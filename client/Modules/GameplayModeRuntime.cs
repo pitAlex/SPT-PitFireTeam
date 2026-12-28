@@ -1,7 +1,8 @@
+using System.Text.Json.Nodes;
+using System.Text.Json;
+using pitTeam.Utils;
 using BepInEx.Configuration;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
-using SPT.Common.Http;
+using SPTushonka.Common.Http;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -64,7 +65,7 @@ namespace pitTeam.Modules
         private static async Task<bool> IsServerExtensionAvailableAsync()
         {
             string response = await Task.Run(() => RequestHandler.GetJson("/singleplayer/pitfireteam/gameplay-mode"));
-            JToken root = JToken.Parse(response);
+            JsonNode root = JsonNode.Parse(response);
             return (bool?)((root["data"] ?? root)["goingRogueAvailable"]) == true;
         }
 
@@ -130,7 +131,7 @@ namespace pitTeam.Modules
 
         private static List<SavedValue> ReadSnapshot()
         {
-            var values = JsonConvert.DeserializeObject<List<SavedValue>>(File.ReadAllText(SnapshotPath));
+            var values = GameJson.Deserialize<List<SavedValue>>(File.ReadAllText(SnapshotPath));
             if (values == null || values.Count == 0) throw new InvalidDataException("Empty Guns for Hire settings snapshot.");
             // Validate every known value before applying any of them.
             foreach (var value in values)
@@ -155,7 +156,7 @@ namespace pitTeam.Modules
         private static void SaveSnapshot(List<SavedValue> values)
         {
             string temporary = SnapshotPath + ".tmp";
-            File.WriteAllText(temporary, JsonConvert.SerializeObject(values, Formatting.Indented));
+            File.WriteAllText(temporary, GameJson.Serialize(values, new JsonSerializerOptions(GameJson.Options) { WriteIndented = true }));
             if (File.Exists(SnapshotPath)) File.Replace(temporary, SnapshotPath, null);
             else File.Move(temporary, SnapshotPath);
         }
@@ -198,7 +199,7 @@ namespace pitTeam.Modules
                 {
                     // A lost HTTP response may follow a committed server switch. Query before rolling back.
                     string response = await Task.Run(() => RequestHandler.GetJson("/singleplayer/pitfireteam/gameplay-mode"));
-                    JToken root = JToken.Parse(response);
+                    JsonNode root = JsonNode.Parse(response);
                     string actual = (root["data"] ?? root)["gameplayMode"]?.ToString();
                     if (!string.Equals(actual, Current.ToString(), StringComparison.Ordinal)) throw;
                 }
@@ -236,7 +237,7 @@ namespace pitTeam.Modules
 
         private static Task SendSettingsAsync()
         {
-            string body = JsonConvert.SerializeObject(new
+            string body = GameJson.Serialize(new
             {
                 gameplayMode = Current.ToString(),
                 pmcArmbands = pitFireTeam.pmcArmbands.Value,
@@ -245,8 +246,8 @@ namespace pitTeam.Modules
             });
             return Task.Run(() =>
             {
-                var response = JObject.Parse(RequestHandler.PostJson("/singleplayer/pitfireteam/settings", body));
-                if (response["err"]?.Value<int>() != 0) throw new ModeRejectedException(response["errmsg"]?.ToString() ?? "Mode synchronization failed.");
+                var response = JsonNode.Parse(RequestHandler.PostJson("/singleplayer/pitfireteam/settings", body));
+                if (response["err"]?.GetValue<int>() != 0) throw new ModeRejectedException(response["errmsg"]?.ToString() ?? "Mode synchronization failed.");
             });
         }
     }

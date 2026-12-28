@@ -52,6 +52,28 @@ public partial class FriendlyTeammateService
     {
         if (journal.Delivery == null || journal.DeliveryReceipt <= 0)
             throw new FriendlyTeammateException("TeammateDeleteDeliveryFailed");
+        try
+        {
+            bool alreadyDelivered = StageTeammateRemovalDelivery(sessionId, journal);
+            insuranceDiagnostics.ObserveMemberRemovalCourier(sessionId, journal.DeliverySourceIds);
+            saveServer.SaveProfileAsync(sessionId).GetAwaiter().GetResult();
+            var saved = ReadSavedPlayerProfile(sessionId);
+            if (saved?.SptData?.Migrations?.GetValueOrDefault(RemovalDeliveryReceiptKey) != journal.DeliveryReceipt)
+                throw new IOException("Removal delivery receipt was not saved to the player profile");
+            journal.State = "complete";
+            storage.Write(sessionId, DeletionDocument, journal);
+            if (!alreadyDelivered) _ = NotifyTeammateRemovalDelivery(sessionId, journal.Delivery);
+        }
+        catch (Exception ex)
+        {
+            logger.Warning($"Removal courier remains pending for '{journal.Aid}': {ex}");
+            throw new FriendlyTeammateException("TeammateDeleteDeliveryFailed");
+        }
+    }
+
+    private bool StageTeammateRemovalDelivery(MongoId sessionId, FriendlyTeammateDeletionJournal journal)
+    {
+        var delivery = journal.Delivery ?? throw new InvalidOperationException("Missing removal courier message");
         var profile = profileHelper.GetFullProfile(sessionId);
         profile.SptData ??= new Spt();
         profile.SptData.Migrations ??= [];
@@ -64,33 +86,18 @@ public partial class FriendlyTeammateService
                 profile.DialogueRecords[trader] = dialogue = new Dialogue
                 { Id = trader, Type = MessageType.NpcTraderMessage, Messages = [], Pinned = false, New = 0, AttachmentsNew = 0 };
             dialogue.Messages ??= [];
-            if (!dialogue.Messages.Any(message => message.Id == journal.Delivery.Id))
+            if (!dialogue.Messages.Any(message => message.Id == delivery.Id))
             {
                 // An interrupted outbox may resume days later; start the pickup window on delivery.
-                journal.Delivery.DateTime = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-                dialogue.Messages.Add(cloner.Clone(journal.Delivery)!);
+                delivery.DateTime = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+                dialogue.Messages.Add(cloner.Clone(delivery)!);
                 dialogue.New = (dialogue.New ?? 0) + 1;
                 dialogue.AttachmentsNew = (dialogue.AttachmentsNew ?? 0) + 1;
             }
             ClearRemovalDeliveryInsurance(profile, journal.DeliverySourceIds);
             profile.SptData.Migrations[RemovalDeliveryReceiptKey] = journal.DeliveryReceipt;
         }
-        try
-        {
-            insuranceDiagnostics.ObserveMemberRemovalCourier(sessionId, journal.DeliverySourceIds);
-            saveServer.SaveProfileAsync(sessionId).GetAwaiter().GetResult();
-            var saved = ReadSavedPlayerProfile(sessionId);
-            if (saved?.SptData?.Migrations?.GetValueOrDefault(RemovalDeliveryReceiptKey) != journal.DeliveryReceipt)
-                throw new IOException("Removal delivery receipt was not saved to the player profile");
-            journal.State = "complete";
-            storage.Write(sessionId, DeletionDocument, journal);
-        }
-        catch (Exception ex)
-        {
-            logger.Warning($"Removal courier remains pending for '{journal.Aid}': {ex}");
-            throw new FriendlyTeammateException("TeammateDeleteDeliveryFailed");
-        }
-        if (!alreadyDelivered) _ = NotifyTeammateRemovalDelivery(sessionId, journal.Delivery);
+        return alreadyDelivered;
     }
 
     private async Task NotifyTeammateRemovalDelivery(MongoId sessionId, Message delivery)

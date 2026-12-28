@@ -1,6 +1,6 @@
 using System;
 using System.Reflection;
-using BepInEx.Bootstrap;
+using BepInEx.Unity.IL2CPP;
 using EFT;
 using HarmonyLib;
 
@@ -43,7 +43,7 @@ namespace pitTeam.Utils
 
             _initialized = true;
 
-            if (!Chainloader.PluginInfos.ContainsKey(PluginGuid))
+            if (!IL2CPPChainloader.Instance.Plugins.ContainsKey(PluginGuid))
             {
                 _available = false;
                 return false;

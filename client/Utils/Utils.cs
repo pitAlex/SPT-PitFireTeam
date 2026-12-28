@@ -62,9 +62,6 @@ namespace pitTeam.Utils
         private static Dictionary<string, bool> flags = new Dictionary<string, bool>();
 
         private static Dictionary<string, int> values = new Dictionary<string, int>();
-        [ThreadStatic]
-        private static RaycastHit[]? _singleRaycastHitBuffer;
-
 
         /** Get distance between 2 points via navigation path **/
         public static float GetNavDistance(Vector3 point1, Vector3 point2, NavMeshPath existingMesh = null)
@@ -106,17 +103,17 @@ namespace pitTeam.Utils
         /** Shortcut to check if bot has boss **/
         public static bool HasBoss(BotOwner botOwner)
         {
-            return botOwner.BotFollower.HaveBoss && botOwner.BotFollower.BossToFollow is pitAIBossPlayer;
+            return botOwner.BotFollower.HaveBoss && BossPlayers.ResolveBoss(botOwner.BotFollower.BossToFollow) != null;
         }
         /** Shortcut to get the boss the follower has **/
         public static pitAIBossPlayer GetBoss(BotOwner botOwner)
         {
-            return (pitAIBossPlayer)botOwner.BotFollower.BossToFollow;
+            return BossPlayers.ResolveBoss(botOwner.BotFollower.BossToFollow);
         }
         /** Recreation of javascript SetTimeout **/
         public static TimerManager.ITimer SetTimeout(Action func, int timer, bool isLopped = false)
         {
-            var timeout = StaticManager.Instance.TimerManager.MakeTimer(TimeSpan.FromMilliseconds(timer), isLopped);
+            var timeout = StaticManager.Instance.TimerManager.MakeTimer(Il2CppSystem.TimeSpan.FromMilliseconds(timer), isLopped);
             timeout.OnTimer += () =>
             {
                 try
@@ -136,7 +133,7 @@ namespace pitTeam.Utils
         /** Shortcut to EFT method of doign MakeTimer in relation to bot activity **/
         public static TimerManager.ITimer SetBotTimer(Action func, float seconds)
         {
-            var Timer = StaticManager.Instance.TimerManager.MakeTimer(TimeSpan.FromSeconds(seconds), false);
+            var Timer = StaticManager.Instance.TimerManager.MakeTimer(Il2CppSystem.TimeSpan.FromSeconds(seconds), false);
 
             Timer.OnTimer += () =>
             {
@@ -268,10 +265,7 @@ namespace pitTeam.Utils
         {
             if (shootToPoint == null) return false;
 
-            // Reuse a tiny per-thread buffer to avoid hot-path allocations.
-            RaycastHit[] hits = _singleRaycastHitBuffer ??= new RaycastHit[1];
-
-            if (CanShootToTargetFromOrigin(shootToPoint, firePos, mask, hits, doubleSide))
+            if (CanShootToTargetFromOrigin(shootToPoint, firePos, mask, doubleSide))
             {
                 return true;
             }
@@ -281,7 +275,7 @@ namespace pitTeam.Utils
                 for (int i = 0; i < GroundOriginFireProbeHeights.Length; i++)
                 {
                     Vector3 probeOrigin = firePos + Vector3.up * GroundOriginFireProbeHeights[i];
-                    if (CanShootToTargetFromOrigin(shootToPoint, probeOrigin, mask, hits, false))
+                    if (CanShootToTargetFromOrigin(shootToPoint, probeOrigin, mask, false))
                     {
                         return true;
                     }
@@ -295,7 +289,6 @@ namespace pitTeam.Utils
             ShootToPoint shootToPoint,
             Vector3 firePos,
             LayerMask mask,
-            RaycastHit[] hits,
             bool doubleSide)
         {
             Vector3 direction = shootToPoint.Point - firePos;
@@ -305,13 +298,13 @@ namespace pitTeam.Utils
                 return false;
             }
 
-            if (Physics.RaycastNonAlloc(new Ray(firePos, direction), hits, distance * shootToPoint.DistCoef, mask) == 0)
+            if (!Physics.Raycast(new Ray(firePos, direction), distance * shootToPoint.DistCoef, mask))
             {
                 return true;
             }
 
             return doubleSide &&
-                   Physics.RaycastNonAlloc(new Ray(shootToPoint.Point, -direction), hits, distance, mask) == 0;
+                   !Physics.Raycast(new Ray(shootToPoint.Point, -direction), distance, mask);
         }
 
         private static bool IsGroundLikeFireOrigin(Vector3 firePos)
@@ -332,7 +325,9 @@ namespace pitTeam.Utils
 
         public static bool CanHide(Vector3 posToHide, Vector3 wallVector, IEnumerable<Vector3> positionsIMustCare, float minSDistToEnemy, bool useRaycast, bool useAng = true)
         {
-            return PointsSearchHelper.CanIHide(posToHide, wallVector, positionsIMustCare, minSDistToEnemy, useRaycast, useAng);
+            var positions = new Il2CppSystem.Collections.Generic.HashSet<Vector3>();
+            foreach (Vector3 position in positionsIMustCare) positions.Add(position);
+            return PointsSearchHelper.CanIHide(posToHide, wallVector, positions, minSDistToEnemy, useRaycast, useAng);
         }
 
         public static float Random(float a, float b)

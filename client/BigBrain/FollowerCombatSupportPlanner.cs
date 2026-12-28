@@ -22,8 +22,8 @@ namespace pitTeam.BigBrain
         {
             if (TryPush(out decision)) return true;
             var engagement = combatCommon.TryGetAllyEngagementSupportDecision();
-            if (!engagement.HasValue) return false;
-            decision = engagement.Value;
+            if (!(engagement is not null)) return false;
+            decision = engagement;
             return true;
         }
         private bool TryPush(out AICoreActionResult<BotLogicDecision, CoreActionResultParams> decision)
@@ -61,7 +61,7 @@ namespace pitTeam.BigBrain
                 combatCommon.TryGetImmediateShootDecision("allyPushSupport.immediateShoot");
             if (immediate != null)
             {
-                decision = immediate.Value;
+                decision = immediate;
                 return true;
             }
 

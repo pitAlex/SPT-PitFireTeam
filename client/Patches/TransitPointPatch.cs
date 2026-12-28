@@ -6,7 +6,7 @@ using EFT.Game.Spawning;
 using pitTeam.Components;
 using pitTeam.Modules;
 using HarmonyLib;
-using SPT.Reflection.Patching;
+using SPTushonka.Reflection.Patching;
 using System;
 using System.Collections.Generic;
 using System.Reflection;
@@ -22,11 +22,7 @@ namespace pitTeam.Patches
         }
 
         [PatchPostfix]
-        private static void PatchPostfix(string groupId,
-                        HashSet<string> __result,
-                        HashSet<string> singlePlayers,
-                        HashSet<string> partyPlayers,
-                        ref bool partyIsFull)
+        private static void PatchPostfix(string groupId, ref bool partyIsFull)
         {
             partyIsFull = true;
 
@@ -64,6 +60,7 @@ namespace pitTeam.Patches
 
                             bool isBoss = Utils.Props.BossFollowersType.Contains(transitProfile.Info.Settings.Role);
 
+                            var routes = TeammateLocationAccess.Copy(player.Profile.UnlockedLocations);
                             EFT.PlayerVisualRepresentation playerVisualization = new EFT.PlayerVisualRepresentation(new JsonType.PlayerInfo
                             {
                                 Level = info.Level,
@@ -71,6 +68,7 @@ namespace pitTeam.Patches
                                 SelectedMemberCategory = info.SelectedMemberCategory,
                                 Nickname = info.Nickname,
                                 Side = info.Side,
+                                UnlockedLocations = routes,
                                 Health = transitProfile.Health
                             }, transitProfile.Customization, transitProfile.Inventory.Equipment);
 
@@ -81,7 +79,7 @@ namespace pitTeam.Patches
                                 Info = new JsonType.PlayerInfo
                                 {
                                     Level = info.Level,
-                                    PrestigeLevel = info.PrestigeLevel,
+                                    PrestigeLevel = transitProfile.PrestigeLevel,
                                     MemberCategory = info.MemberCategory,
                                     SelectedMemberCategory = info.SelectedMemberCategory,
                                     Nickname = transitProfile.GetCorrectedNickname(),
@@ -90,6 +88,7 @@ namespace pitTeam.Patches
                                     SavageNickname = player.Profile.Info.Nickname,
                                     GameVersion = info.GameVersion,
                                     HasCoopExtension = info.HasCoopExtension,
+                                    UnlockedLocations = routes,
                                     Health = transitProfile.Health,
                                 },
                                 PlayerVisualRepresentation = playerVisualization

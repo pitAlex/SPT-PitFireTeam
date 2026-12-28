@@ -4,7 +4,7 @@ using EFT;
 using EFT.HealthSystem;
 using HarmonyLib;
 using pitTeam.Modules;
-using SPT.Reflection.Patching;
+using SPTushonka.Reflection.Patching;
 using UnityEngine;
 
 namespace pitTeam.Patches
@@ -46,9 +46,9 @@ namespace pitTeam.Patches
         protected override MethodBase GetTargetMethod() => AccessTools.Method(typeof(Player.FirearmController),
             nameof(Player.FirearmController.SetTriggerPressed), new[] { typeof(bool) });
         [PatchPrefix, HarmonyPriority(Priority.First)]
-        private static void Prefix(Player ____player, ref bool pressed)
+        private static void Prefix(Player.FirearmController __instance, ref bool pressed)
         {
-            if (TeammateGearSwap.Protects(____player)) pressed = false;
+            if (TeammateGearSwap.Protects(__instance._player)) pressed = false;
         }
     }
 
@@ -89,7 +89,7 @@ namespace pitTeam.Patches
             AccessTools.Method(typeof(BotStimulators), nameof(BotStimulators.TryApply));
 
         [PatchPrefix, HarmonyPriority(Priority.First)]
-        private static bool Prefix(BotStimulators __instance, Action<bool> callback)
+        private static bool Prefix(BotStimulators __instance, Il2CppSystem.Action<bool> callback)
         {
             if (!TeammateGearSwap.Protects(__instance?._owner?.GetPlayer)) return true;
             callback?.Invoke(false);

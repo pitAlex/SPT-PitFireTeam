@@ -36,10 +36,11 @@ public class BotsGroup {
     }
 }
 namespace pitTeam.Patches {
-    public class Boss { public List<BotOwner> Followers=new List<BotOwner>(); }
+    public class Boss { public List<BotOwner> FollowerBots=new List<BotOwner>(); }
     public class BotsGroupPlayer : BotsGroup { public Boss Boss=new Boss(); }
 }
 namespace pitTeam.Modules {
+    public static class GroupRelations { public static Boss Owner(BotsGroup group) => (group as BotsGroupPlayer)?.Boss; }
     public static class FollowerEnemyTracking { public static string Mode="Realistic";public static float RememberSeconds=60; }
     public class BossPlayers { public static BossPlayers Instance=new BossPlayers();public Follower Follower=new Follower();public Follower GetFollower(BotOwner owner)=>Follower; }
     public class Follower { public string Block="recentGroupContact";public string DescribePatrolCombatBlock()=>Block; }
@@ -72,7 +73,7 @@ public static class GroupSightChecks {
     private static void Check(bool condition,string message){if(!condition)throw new Exception(message);checks++;}
     public static void Main(){
         GroupSightRecorderPatch.Apply(new Harmony("pit.group.recorder.fixture"));
-        var g=new BotsGroupPlayer();var bot=new BotOwner{ProfileId="follower",BotsGroup=g};g.Boss.Followers.Add(bot);
+        var g=new BotsGroupPlayer();var bot=new BotOwner{ProfileId="follower",BotsGroup=g};g.Boss.FollowerBots.Add(bot);
         var enemy=new Player{ProfileId="enemy"};g.Contact=new BotGroupEnemyInfo{Player=enemy,_botGroup=g};
         UnityEngine.Time.time=10;g.ReportAboutEnemy(enemy,EEnemyPartVisibleType.Visible,bot);
         var e=BattleRecorder.Events[0];

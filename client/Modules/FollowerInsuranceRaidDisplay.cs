@@ -1,8 +1,9 @@
+using System.Text.Json.Nodes;
+using System.Text.Json;
+using pitTeam.Utils;
 using System;
 using System.Collections.Generic;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
-using SPT.Common.Http;
+using SPTushonka.Common.Http;
 
 namespace pitTeam.Modules
 {
@@ -52,11 +53,11 @@ namespace pitTeam.Modules
             }
             try
             {
-                string response = RequestHandler.PostJson(Route, JsonConvert.SerializeObject(new { InsuranceServerId = serverId }));
-                var body = JObject.Parse(response);
-                if (body["err"]?.Value<int?>() != 0)
+                string response = RequestHandler.PostJson(Route, GameJson.Serialize(new { InsuranceServerId = serverId }));
+                var body = JsonNode.Parse(response);
+                if (body["err"]?.GetValue<int>() != 0)
                     throw new InvalidOperationException("Raid display policy request failed.");
-                var policies = body["data"]?.ToObject<List<Policy>>() ?? new List<Policy>();
+                var policies = body["data"]?.Deserialize<List<Policy>>(GameJson.Options) ?? new List<Policy>();
                 if (FollowerInsuranceRaidReports.CurrentServerId != serverId) return;
                 lock (Gate)
                 {

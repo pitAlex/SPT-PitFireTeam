@@ -12,7 +12,7 @@ Last updated: 2026-10-11
 
 ## Runtime Ownership
 
-Core combat is objective-routed.
+Core combat is objective-routed. An action that should keep running returns `FollowerCombatCommon.Continue()`. The IL2CPP wrapper for `AICoreActionEnd` is a managed reference, so `default` cannot supply the `Value` flag the combat layer reads.
 
 - `FollowerCombatLogicBase` owns objective selection and command handoff.
 - Rifleman/default combat is implemented by `FollowerCombatDefaultObjective` plus `FollowerCombatDefault`.
@@ -220,6 +220,7 @@ Objective behavior:
 - If launcher support is unavailable, primary weapon suppression first checks whether the bot already has a safe lane from place.
 - If a better suppress-from point exists, primary weapon suppression can move there and suppress from that point.
 - If direct primary fire is blocked only by foliage, explicitly ordered suppression may still fire through that soft obstruction after friendly safety passes.
+- The foliage check and each launcher arc segment must have room for all returned hits. A full buffer can hide a solid obstacle, so that check cannot authorize the shot.
 - A hard wall, vehicle, or building rejects the suppress decision. The firing action revalidates direct-or-foliage geometry immediately before every ordinary suppress shot, including after movement to a suppress-from point.
 - The objective has an ordered-suppression protected window so one short obstruction or controller completion does not instantly cancel it.
 - Ordered weapon suppression has a hard 2-second cap. It should create a burst of pressure, not keep firing until EFT's suppression controller empties magazines.
@@ -529,7 +530,7 @@ Core combat uses a dedicated `CombatPostCombatLingerAction` for the three-second
 - Entry stops inherited movement, sprint, and firearm use, then preserves the live horizontal look direction and current non-prone pose for a short randomized `0.35-0.6s` transition.
 - Each linger samples its presentation once in `Start()`: standing (`1.0`), half stance (`0.5`), or full crouch (`0.0`), plus one left/right horizontal glance `35-75` degrees from the inherited look direction. These values are held for the action; they are not rerolled per update.
 - Pose level `0.0` is crouch, not prone. The dedicated action never requests prone. If the preceding combat action legitimately ended prone, linger repeatedly requests EFT's normal get-up transition and applies the sampled stance after the bot is no longer prone.
-- Peaceful follow, patrol, and Hold keep checking for a prone follower after the handoff and retry the native get-up transition while the follower is safe to stand. Hold resumes its ordered stance in place.
+- Peaceful follow, patrol, and Hold retry the native get-up transition and release lingering aim down sights when safe after handoff. Aim recovery waits for reloads and weapon changes to finish and preserves deliberate patrol watch actions during their timed stop. Hold resumes its ordered stance in place.
 - Renewed combat, pending medical work, force release, and ordinary request-layer command handoff retain their existing layer-level priority and can end linger immediately. The presentation action does not own those lifecycle decisions.
 - Post-combat `EPhraseTrigger.Clear` is squad-scoped. `pitAIBossPlayer` tracks which followers participated in the combat episode and waits until the last tracked core combat layer releases through normal `lingerExpired`. It then performs one `35%` roll for the squad, chooses one living/non-busy participant, and calls `TrySay(Clear, true)` so at most one follower is selected and EFT's group delay remains a second safeguard.
 - Vanilla and external-SAIN automatic `Clear`/lost-visual requests remain muted. The selected speaker receives a short owner-specific `Clear` permit that survives the `BotTalk` query path and is consumed at actual `Player.Say` output. General speech compatibility with external SAIN remains core-owned; the same permit applies through the core SAIN speech hook.

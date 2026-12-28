@@ -1,3 +1,4 @@
+using Il2CppInterop.Runtime;
 using ChatShared;
 using BepInEx.Configuration;
 using Comfort.Common;
@@ -10,10 +11,8 @@ using EFT.UI.Settings;
 using pitTeam.Modules;
 using pitTeam.Patches;
 using HarmonyLib;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
 using PlayerIcons;
-using SPT.Common.Http;
+using SPTushonka.Common.Http;
 using TMPro;
 using System;
 using System.Collections;
@@ -52,7 +51,7 @@ namespace pitTeam.Components
                 ? (Action)(() => RemoveTeammateFromGroup(entry))
                 : () => InviteTeammateToGroup(entry);
 
-            GameObject overlayRoot = new GameObject("pitFireTeam_PortraitContextMenuOverlay", typeof(RectTransform), typeof(Image), typeof(Button));
+            GameObject overlayRoot = new GameObject("pitFireTeam_PortraitContextMenuOverlay", Il2CppType.Of<RectTransform>(), Il2CppType.Of<Image>(), Il2CppType.Of<Button>());
             overlayRoot.transform.SetParent(overlayParent, false);
             RectTransform overlayRect = overlayRoot.GetComponent<RectTransform>();
             Stretch(overlayRect);
@@ -72,7 +71,7 @@ namespace pitTeam.Components
                 return;
             }
 
-            GameObject menuObject = new GameObject("pitFireTeam_PortraitContextMenu", typeof(RectTransform), typeof(Image), typeof(VerticalLayoutGroup), typeof(ContentSizeFitter));
+            GameObject menuObject = new GameObject("pitFireTeam_PortraitContextMenu", Il2CppType.Of<RectTransform>(), Il2CppType.Of<Image>(), Il2CppType.Of<VerticalLayoutGroup>(), Il2CppType.Of<ContentSizeFitter>());
             menuObject.transform.SetParent(overlayRoot.transform, false);
             RectTransform menuRect = menuObject.GetComponent<RectTransform>();
             menuRect.anchorMin = new Vector2(0.5f, 0.5f);
@@ -255,7 +254,7 @@ namespace pitTeam.Components
 
         private void CreateContextMenuButton(Transform parent, string label, Action onClick)
         {
-            GameObject buttonObject = new GameObject("pitFireTeam_ContextMenuButton", typeof(RectTransform), typeof(Image), typeof(Button), typeof(LayoutElement));
+            GameObject buttonObject = new GameObject("pitFireTeam_ContextMenuButton", Il2CppType.Of<RectTransform>(), Il2CppType.Of<Image>(), Il2CppType.Of<Button>(), Il2CppType.Of<LayoutElement>());
             buttonObject.transform.SetParent(parent, false);
 
             LayoutElement layout = buttonObject.GetComponent<LayoutElement>();

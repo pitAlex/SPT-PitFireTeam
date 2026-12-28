@@ -86,7 +86,7 @@ namespace pitTeam.Utils
         private sealed class FirstAidTopOffState
         {
             public readonly FollowerFirstAidTopOffPolicy Policy = new FollowerFirstAidTopOffPolicy();
-            public readonly List<EFT.InventoryLogic.Meds> Meds = new List<EFT.InventoryLogic.Meds>();
+            public readonly Il2CppSystem.Collections.Generic.List<EFT.InventoryLogic.Meds> Meds = new();
             public float NextScanAt;
             public float Supplies;
             public bool SafeSlots;
@@ -153,7 +153,7 @@ namespace pitTeam.Utils
         internal static void FinishExplicitHealHands(Player player)
         {
             if (player?.HandsController is not Player.MedsController hands || hands.CurrentOperation == null) return;
-            hands._failedToApply = true;
+            hands.FailedToApply = true;
             hands.CurrentOperation.State = Player.EOperationState.Finished;
             // The normal weapon return invokes native HideWeapon and its use callback.
             // Do not fast-forward unrelated firearm, reload or inventory operations.
@@ -1057,8 +1057,8 @@ namespace pitTeam.Utils
                 }
                 if (!needsTreatment) return false;
             }
-            EquipmentSlot[] searchSlots = firstAid._shallUseInSafe ? BotMedecine.secureSlots : BotMedecine.anySlots;
-            List<EFT.InventoryLogic.Meds> meds = state?.Meds ?? new List<EFT.InventoryLogic.Meds>();
+            var searchSlots = firstAid._shallUseInSafe ? BotMedecine.secureSlots : BotMedecine.anySlots;
+            var meds = state?.Meds ?? new Il2CppSystem.Collections.Generic.List<EFT.InventoryLogic.Meds>();
             meds.Clear();
             player.InventoryController.GetAcceptableItemsNonAlloc<EFT.InventoryLogic.Meds>(searchSlots, meds, null, null);
             if (state != null)
@@ -1150,7 +1150,7 @@ namespace pitTeam.Utils
 
         private static bool TrySelectTopOffMed(
             Player player,
-            List<EFT.InventoryLogic.Meds> meds,
+            Il2CppSystem.Collections.Generic.List<EFT.InventoryLogic.Meds> meds,
             EBodyPart bodyPart,
             float missingHealth,
             out EFT.InventoryLogic.Meds selected,

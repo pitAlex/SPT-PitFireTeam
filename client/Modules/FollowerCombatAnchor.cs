@@ -28,7 +28,7 @@ namespace pitTeam.Modules
 
         public static Vector3 GetRealBossPosition(BotOwner botOwner)
         {
-            if (botOwner?.BotFollower?.BossToFollow is pitAIBossPlayer boss &&
+            if (BossPlayers.ResolveBoss(botOwner?.BotFollower?.BossToFollow) is { } boss &&
                 boss.realPlayer != null &&
                 IsFinite(boss.realPlayer.Transform.position))
             {

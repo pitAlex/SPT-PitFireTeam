@@ -1,13 +1,17 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using BepInEx;
 using BepInEx.Configuration;
 using BepInEx.Logging;
+using BepInEx.Unity.IL2CPP;
+using BepInEx.Unity.IL2CPP.Utils.Collections;
 using Comfort.Common;
 using EFT;
 using EFT.InventoryLogic;
 using EFT.UI;
 using HarmonyLib;
-using SPT.Common.Http;
-using SPT.Common.Utils;
+using SPTushonka.Common.Http;
+using SPTushonka.Common.Utils;
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -17,7 +21,6 @@ using System.Threading.Tasks;
 using TMPro;
 using UnityEngine;
 using UnityEngine.AI;
-using Newtonsoft.Json;
 
 using pitTeam.Modules;
 using pitTeam.BigBrain;
@@ -129,7 +132,7 @@ namespace pitTeam
         public Dictionary<string, string> loadoutManagementExtreme { get; set; }
         public Dictionary<string, string> npcSendMessage { get; set; }
 
-        [JsonProperty("friendlyPMC")]
+        [JsonPropertyName("friendlyPMC")]
         public Dictionary<string, string> pitFireTeam { get; set; }
         public Dictionary<string, string> badGuy { get; set; }
         public Dictionary<string, string> factionHostilities { get; set; }
@@ -208,14 +211,10 @@ namespace pitTeam
         public string Message { get; set; }
     }
 
-    [BepInPlugin("xyz.pit.fireteam", "PitAlex-PitFireTeam", "1.1.5")]
-    [BepInDependency("xyz.drakia.bigbrain")]
-#if NETFRAMEWORK
-    [BepInDependency(pitFireTeam.SainPluginId, BepInDependency.DependencyFlags.SoftDependency)]
-    [BepInDependency(pitFireTeam.MenuOverhaulPluginId, BepInDependency.DependencyFlags.SoftDependency)]
-    [BepInDependency(OtherPlayerProfileScreenPatch.InterfaceBackportPluginId, BepInDependency.DependencyFlags.SoftDependency)]
-#endif
-    public class pitFireTeam : BaseUnityPlugin
+    [BepInPlugin("xyz.pit.fireteam", "PitAlex-PitFireTeam", "1.2.0")]
+    [BepInDependency("com.sptushonka.core", "5.x")]
+    [BepInDependency("xyz.drakia.bigbrain", "2.0.0")]
+    public class pitFireTeam : BasePlugin
     {
         public const string SainPluginId = "me.sol.sain";
         public const string SainAddonPluginId = "xyz.pit.fireteam.sainaddon";
@@ -333,8 +332,9 @@ namespace pitTeam
         private string currentLanguageCode = "en";
         private float nextLanguageCheckTime;
         private bool startupRecoveryNoticeRequested;
+        private FireTeamLifecycle lifecycle;
 
-        public static ManualLogSource Log => Instance.Logger;
+        public static new ManualLogSource Log => ((BasePlugin)Instance).Log;
 
         public static bool IsSAINInstalled { get; private set; }
         public static bool IsSAINAddonInstalled { get; private set; }
@@ -347,7 +347,7 @@ namespace pitTeam
         public static bool ShouldDisableSainForFollower(BotOwner? botOwner) =>
             IsSAINInstalled && !UseSainFollowerCombat(botOwner);
 
-        private void Awake()
+        public override void Load()
         {
 
             if (!awaken)
@@ -369,10 +369,12 @@ namespace pitTeam
             AILimitCompatibility.PatchIfInstalled(harmony);
 
             // bot patches to help with various scenarios while being a follower of the player
-            // Temporarily disabled for 4.x stability; revisit once BotsGroup method signatures are remapped.
+            new BotDefaultPlayerChancePatch().Enable();
+            new BotHostilityToPlayerPatch().Enable();
+            new BotHostilityToBotPatch().Enable();
             new BotGroupAddEnemyPatch().Enable();
+            new BotGroupMembershipPatch().Enable();
             new BotGroupReportEnemyPatch().Enable();
-            new BotGroupUsecEnemyPatch().Enable();
             new BotGroupCalcGoalPatch().Enable();
             new BotControllerEnemyPropagationSafetyPatch().Enable();
             new PmcFriendlyFireRetaliationBridgePatch().Enable();
@@ -386,9 +388,7 @@ namespace pitTeam
             new BotOwnerIsFolowerPatch().Enable();
             new BotOwnerManualUpdatePatch().Enable();
             new BotOwnerActivatePatch().Enable();
-            new FollowerFoundInRaidPatch().Enable();
             new FollowerHumanPatrolChooserPatch().Enable();
-            new FollowerNativeBrainActivationPatch().Enable();
             new FollowerRogueStationaryInitializationPatch().Enable();
             new SessionLoadBotsEnglishVoicePatch().Enable();
             new LootPatrolActiveLayerListPatch().Enable();
@@ -399,9 +399,6 @@ namespace pitTeam
             new PatrolDataFollowerUpdateGuardPatch().Enable();
             new AvoidDangerFollowerGuardPatch().Enable();
             FollowerTripwireAwarenessPatch.Apply(harmony);
-            new FollowerNightVisionActivatePatch().Enable();
-            new FollowerNightVisionOnPatch().Enable();
-            new FollowerNightVisionOffPatch().Enable();
             new PmcBearCombatLayerSuppressionPatch().Enable();
             new PmcUsecCombatLayerSuppressionPatch().Enable();
             new PmcFlankCombatLayerSuppressionPatch().Enable();
@@ -414,7 +411,6 @@ namespace pitTeam
 #if DEBUG
             new AICoreAgentUpdatePatch().Enable();
             RuntimeFailureDiagnostics.Apply(harmony);
-            GroupSightRecorderPatch.Apply(harmony);
             PeacefulFollowDiagnostics.Apply(harmony);
 #endif
 
@@ -426,6 +422,8 @@ namespace pitTeam
             new FollowerDoorAutoClosePatch().Enable();
             new FollowerBotRequestTakePatch().Enable();
             new TeammateBackpackInspectionUpdatePatch().Enable();
+            new GearSwapDraftTransactionPatch().Enable();
+            new GearSwapDraftGridPatch().Enable();
             new GearSwapPanelPatch().Enable();
             new GearSwapPanelClosePatch().Enable();
             new GiveGearPanelPatch().Enable();
@@ -484,15 +482,13 @@ namespace pitTeam
             new PmcKarmaRaidEndPatch().Enable();
             new LocalGameCleanupPatch().Enable();
 
-            // Only patch LocalGame ctor here; avoid broad PatchAll side effects at menu/hideout time.
-            harmony.CreateClassProcessor(typeof(LocalGameCtorPatch)).Patch();
-            new BotsEventsControllerSpawnPatch().Enable();
+            new LocalGameCreatePatch().Enable();
+            new LocalBotsSpawnInitializationPatch().Enable();
             new BossSpawnWaveManagerClassPatch().Enable();
 
             // patch bot equipment to prevent looting companions
             new UnlootableComponentPatch().Enable();
             new ModRaidModdablePatch().Enable();
-            new ItemSpecificationPanelPatch().Enable();
 
             // bot misc patches
             new BotTalkTrySayPatch().Enable();
@@ -515,7 +511,6 @@ namespace pitTeam
             new FollowerFirearmUpdateSafetyPatch().Enable();
             new FollowerAutomaticFireSafetyPatch().Enable();
             new FollowerShootFromPlaceCrouchPatch().Enable();
-            new FollowerGrenadeAvailabilityPatch().Enable();
             new FollowerGrenadeCooldownPatch().Enable();
             new FollowerGrenadeThrowFinishPatch().Enable();
             new FollowerGrenadeReleasePatch().Enable();
@@ -532,12 +527,13 @@ namespace pitTeam
             new FollowerFirstAidFracturePatch().Enable();
             new FollowerFirstAidAttemptPatch().Enable();
             new FollowerFirstAidTimeoutPatch().Enable();
+            new FollowerFirstAidTimeoutSchedulingPatch().Enable();
+            new FollowerSurgeryDrawScopePatch().Enable();
             new FollowerMedicalDrawPatch().Enable();
             new FollowerSurgeryTargetPatch().Enable();
             new FollowerEnemyInfoCorrectionPatch().Enable();
             new FollowerEnemyInfoSetVisibleCorrectionPatch().Enable();
             new BulletImpactPatch().Enable();
-            new HearingSensorPatch().Enable();
             new FootstepSoundPatch().Enable();
             new PlayerSayPatch().Enable();
             new PlayerContactAudioFallbackPatch().Enable();
@@ -554,10 +550,11 @@ namespace pitTeam
             new AddTeammateNicknameFieldEndEditPatch().Enable();
             new AddTeammateNicknameFieldInitPatch().Enable();
             new AddTeammateNicknameFieldStatusPatch().Enable();
+            new AddTeammateNicknameValidationPatch().Enable();
             new AddTeammateNicknameValueChangedPatch().Enable();
             new AddTeammateHeadSelectionOptionsPatch().Enable();
             new AddTeammateFinishPatch().Enable();
-            new TeammateHiringPreviewInputPatch().Enable();
+            new TeammateProfileInputPatch().Enable();
 
             // AIBossPlayer class patch
             new AIDataContructPatch().Enable();
@@ -572,28 +569,24 @@ namespace pitTeam
             new CreatePhraseGroupPatch().Enable();
             new TeamSplitMenuAvailabilityPatch().Enable();
             new CreateGesturesPatch().Enable();
-            new CustomPlayerGestureIntPatch().Enable();
-            new CustomPlayerGestureInteractionPatch().Enable();
             new GestureCommandNamePatch().Enable();
             new GestureMenuAvailablePhrasesPatch().Enable();
             new GestureMenuCooperationVisibilityPatch().Enable();
             new GestureMenuCooperationPhrasePatch().Enable();
             new ViewBackpackQuickPanelTextPatch().Enable();
             new ViewBackpackQuickPanelItemTextPatch().Enable();
-            new EPhraseTriggerPatch().Enable();
+            new GesturePhraseLabelPatch().Enable();
             new PlayPhraseOrGesturePatch().Enable();
             new QuickMumbleStartViewBackpackPatch().Enable();
             new FollowerQuickInteractionDropdownPatch().Enable();
             new BotReceiverGestureOverridePatch().Enable();
             new RaidStartPatch().Enable();
-            new MainMenuControllerPatch().Enable();
-            new MainMenuControllerReadyScreenGatePatch().Enable();
+            new TarkovApplicationReadyCallerPatch().Enable();
             new TarkovApplicationLocalRaidStartPatch().Enable();
             // Compatibility guard: hideout/trader-scene cleanup can null-ref while
             // the teammate flow forces the raid into local mode. Keep this narrow
             // so only that synthetic raid-start unload window is affected.
             new HideoutGameDisposeSyntheticRaidGuardPatch().Enable();
-            new MatchmakerPlayerControllerClassAddMemberPatch().Enable();
             new MatchmakerPlayerControllerClassDisbandGroupPatch().Enable();
             new MatchmakerPlayerControllerClassAbortPatch().Enable();
             new MatchMakerAcceptScreenPatch().Enable();
@@ -616,7 +609,6 @@ namespace pitTeam
             new MainMenuControllerOpenSideSelectionGuardPatch().Enable();
             new CurrentScreenTryReturnToRootScreenPatch().Enable();
             new PlayerModelViewShowProfilePatch().Enable();
-            new MatchMakerGroupPreviewClosePlayerPatch().Enable();
             new PlayerModelViewShowLastStatePatch().Enable();
 
             //new ConditionCounterPatch().Enable();
@@ -624,6 +616,7 @@ namespace pitTeam
             // social / teammate management patches
             new SocialNetworkClassPatch().Enable();
             new TeammateSocialDeletionPatch().Enable();
+            new TeammateChatDeletionPatch().Enable();
             new FriendListInvitePlayerPanelPatch().Enable();
             new TeammateContextMenuButtonsPatch().Enable();
             new TeammateGroupContextMenuButtonsPatch().Enable();
@@ -640,11 +633,14 @@ namespace pitTeam
             SetConfiguration();
             BattleRecorder.Initialize();
 
-            new FriendlyDropdownNamePatch().Enable();
             new OtherPlayerProfileScreenPatch().Enable();
+            new TeammateClothingTooltipEnterPatch().Enable();
+            new TeammateClothingTooltipExitPatch().Enable();
             OtherPlayerProfileScreenPatch.PatchInterfaceBackport(harmony);
             new ArmBandPreviewBodyFallbackPatch().Enable();
             new OtherPlayerProfileScreenClosePatch().Enable();
+            new OtherPlayerProfileScreenPatch.TreatmentMedkitActivePatch().Enable();
+            new OtherPlayerProfileScreenPatch.TreatmentMedkitSelectPatch().Enable();
             new LoadoutEditorUnloadAmmoPatch().Enable();
             new LoadoutEditorRepairContextInteractionPatch().Enable();
             new LoadoutEditorInsurancePurchasePatch().Enable();
@@ -673,11 +669,26 @@ namespace pitTeam
             // External SAIN patches
             if (IsSAINInstalled)
             {
+                // Only the legacy managed grenade planner reads HaveGrenade.
+                // Native callers inline it and share its body with loading operations.
+                new FollowerGrenadeAvailabilityPatch().Enable();
                 SAINPatch.PatchSAINIfInstalled(harmony);
             }
+            lifecycle = AddComponent<FireTeamLifecycle>();
+            lifecycle.Bind(this);
+            Log.LogInfo($"Core client initialized on SPT {typeof(RequestHandler).Assembly.GetName().Version?.ToString(3)}.");
         }
 
-        private void Start()
+        internal Coroutine StartCoroutine(IEnumerator routine) =>
+            lifecycle == null ? null : lifecycle.StartCoroutine(routine.WrapToIl2Cpp());
+
+        internal void StopCoroutine(Coroutine routine)
+        {
+            if (lifecycle != null && routine != null)
+                lifecycle.StopCoroutine(routine);
+        }
+
+        internal void Start()
         {
             RefreshPluginFlags();
             // Optional mode plugins register in Awake; all Awake calls precede Start.
@@ -691,7 +702,7 @@ namespace pitTeam
             StartCoroutine(ShowStartupRecoveryNoticeCoroutine());
         }
 
-        private void OnDestroy()
+        internal void OnDestroy()
         {
             if (hideUnsupportedCommands != null)
             {
@@ -768,13 +779,13 @@ namespace pitTeam
             }
 
             StartupRecoveryNoticeBodyResponse<FriendlyTeammateStartupRecoveryNotice> body =
-                JsonConvert.DeserializeObject<StartupRecoveryNoticeBodyResponse<FriendlyTeammateStartupRecoveryNotice>>(responseJson);
+                GameJson.Deserialize<StartupRecoveryNoticeBodyResponse<FriendlyTeammateStartupRecoveryNotice>>(responseJson);
             if (body != null && body.err != 0)
             {
                 throw new InvalidOperationException(body.errmsg ?? "Unknown teammate backend error");
             }
 
-            return body?.data ?? JsonConvert.DeserializeObject<FriendlyTeammateStartupRecoveryNotice>(responseJson);
+            return body?.data ?? GameJson.Deserialize<FriendlyTeammateStartupRecoveryNotice>(responseJson);
         }
 
         private static bool TryShowStartupRecoveryNoticeModal(string title, string message)
@@ -880,7 +891,7 @@ namespace pitTeam
         private static bool HasPlugin(string pluginId)
         {
             if (!LegacyOptionalModHooksEnabled) return false;
-            var pluginInfos = BepInEx.Bootstrap.Chainloader.PluginInfos;
+            var pluginInfos = IL2CPPChainloader.Instance.Plugins;
             if (pluginInfos.ContainsKey(pluginId))
             {
                 return true;
@@ -987,10 +998,10 @@ namespace pitTeam
 
             try
             {
-                string embeddedEnglishJson = JsonConvert.SerializeObject(fallback);
-                string requestBody = JsonConvert.SerializeObject(new { locale = languageCode, englishJson = embeddedEnglishJson });
+                string embeddedEnglishJson = GameJson.Serialize(fallback);
+                string requestBody = GameJson.Serialize(new { locale = languageCode, englishJson = embeddedEnglishJson });
                 string responseJson = RequestHandler.PostJson("/singleplayer/pitfireteam/lang", requestBody);
-                LanguageOptions loaded = JsonConvert.DeserializeObject<LanguageOptions>(responseJson);
+                LanguageOptions loaded = GameJson.Deserialize<LanguageOptions>(responseJson);
                 return ApplyLanguageFallback(loaded, fallback);
             }
             catch (Exception ex)
@@ -1112,13 +1123,10 @@ namespace pitTeam
         {
             Config.SaveOnConfigSet = false;
 
-            savedConfigValues = new Dictionary<ConfigDefinition, string>();
-
             var orphanedEntries = AccessTools.Property(typeof(ConfigFile), "OrphanedEntries").GetValue(Config) as Dictionary<ConfigDefinition, string>;
-            orphanedEntries.ExecuteForEach(it =>
-            {
-                savedConfigValues.Add(it.Key, it.Value);
-            });
+            savedConfigValues = orphanedEntries == null
+                ? new Dictionary<ConfigDefinition, string>()
+                : new Dictionary<ConfigDefinition, string>(orphanedEntries);
 
             scanDistance = Config.Bind("", "01 ScanDistance", 140, new ConfigDescription(optionsLang.scanDistance["Description"], new AcceptableValueRange<int>(50, 300), CreateConfigAttributes(-100, false, optionsLang.scanDistance)));
 
@@ -1529,21 +1537,7 @@ namespace pitTeam
         {
             try
             {
-                Type consoleType = AccessTools.TypeByName("EFT.UI.ConsoleScreen")
-                    ?? AccessTools.TypeByName("ConsoleScreen");
-                if (consoleType == null)
-                {
-                    Modules.Logger.LogError("ConsoleScreen type not found; debug spawn commands not registered.");
-                    return;
-                }
-
-                FieldInfo processorField = AccessTools.Field(consoleType, "Processor");
-                object processor = processorField?.GetValue(null);
-                if (processor == null)
-                {
-                    PropertyInfo processorProperty = AccessTools.Property(consoleType, "Processor");
-                    processor = processorProperty?.GetValue(null);
-                }
+                object processor = EFT.UI.ConsoleScreen.Processor;
                 if (processor == null)
                 {
                     Modules.Logger.LogError("ConsoleScreen.Processor not found; debug spawn commands not registered.");
@@ -1869,7 +1863,7 @@ namespace pitTeam
             else Modules.Logger.LogInfo(message);
         }
 
-        void Update()
+        internal void Update()
         {
             CheckLanguageSettingChanged();
 
@@ -1918,6 +1912,27 @@ namespace pitTeam
                 _BotHeal();
             }
 
+        }
+    }
+
+    public sealed class FireTeamLifecycle : MonoBehaviour
+    {
+        private pitFireTeam owner;
+
+        public FireTeamLifecycle(IntPtr pointer) : base(pointer) { }
+
+        [Il2CppInterop.Runtime.Attributes.HideFromIl2Cpp]
+        internal void Bind(pitFireTeam plugin) => owner = plugin;
+
+        private void Start() => owner?.Start();
+
+        private void Update() => owner?.Update();
+
+        private void OnDestroy()
+        {
+            var plugin = owner;
+            owner = null;
+            plugin?.OnDestroy();
         }
     }
 }

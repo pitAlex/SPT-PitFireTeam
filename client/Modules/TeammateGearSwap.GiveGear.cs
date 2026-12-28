@@ -1,7 +1,8 @@
+using System.Text.Json;
+using pitTeam.Utils;
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using Newtonsoft.Json;
 using EFT;
 using EFT.InventoryLogic;
 
@@ -163,7 +164,7 @@ namespace pitTeam.Modules
                 string actual = actualSnapshot();
                 if (expected == actual) return;
                 var data = new { phase, side, differences = GearSwapSnapshot.DescribeDifferences(expected, actual) };
-                Logger.LogError($"[GiveGear:{_donationDiagnosticId}] follower='{Bot?.Profile?.Nickname}' profile={Bot?.ProfileId} comparison=" + JsonConvert.SerializeObject(data));
+                Logger.LogError($"[GiveGear:{_donationDiagnosticId}] follower='{Bot?.Profile?.Nickname}' profile={Bot?.ProfileId} comparison=" + GameJson.Serialize(data));
 #if DEBUG
                 try { BattleRecorder.RecordGiveGear(Bot, _donationDiagnosticId, data); } catch { }
 #endif
@@ -195,7 +196,10 @@ namespace pitTeam.Modules
                     offeredIds = _offeredDonationIds?.OrderBy(id => id).ToArray()
                 };
                 // Snapshots/outcomes are not subject to the trial-detail limit.
-                DonationDiagnosticWrite("snapshot=" + JsonConvert.SerializeObject(data), data);
+                // Keep native descriptors out of the recorder's camel-case serializer.
+                string json = GameJson.Serialize(data);
+                using var snapshot = JsonDocument.Parse(json);
+                DonationDiagnosticWrite("snapshot=" + json, snapshot.RootElement);
             }
             catch (Exception ex) { DonationDiagnosticWrite($"phase={phase} snapshotError={ex.GetType().Name}:{ex.Message}"); }
 #endif

@@ -532,7 +532,7 @@ namespace pitTeam.BigBrain
                 CombatCommon.ClearCommittedMovement();
             }
 
-            return moveEnd.Value ? moveEnd : default;
+            return moveEnd;
         }
 
         private AICoreActionEnd EndRetryHold()
@@ -543,7 +543,7 @@ namespace pitTeam.BigBrain
             }
 
             CombatCommon.HoldFor(Mathf.Max(0.05f, retryScanUntil - Time.time));
-            return default;
+            return FollowerCombatCommon.Continue();
         }
 
         private AICoreActionResult<BotLogicDecision, CoreActionResultParams> RetryOrFail(string suffix)

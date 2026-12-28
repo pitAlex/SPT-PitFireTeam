@@ -102,7 +102,7 @@ public class FriendlyTeammateInsuranceService(
             if (slot?.Properties?.Filters?.Any(filter => filter.Locked == true) == true) return false;
         }
         return properties.IsAlwaysAvailableForInsurance == true
-            || ((!globalTable.Configuration.DiscardLimitsEnabled || properties.DiscardLimit.GetValueOrDefault(-1) < 0)
+            || ((!globalTable.Configuration.DiscardLimitsEnabled || properties.DiscardLimit < 0)
                 && !RestrictedClasses.Any(baseClass => itemHelper.IsOfBaseclass(item.Template, baseClass)));
     }
 

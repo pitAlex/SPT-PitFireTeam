@@ -28,7 +28,7 @@ namespace pitTeam.Utils
             var attempt = new Attempt(item);
             Attempts.Remove(medicine);
             Attempts.Add(medicine, attempt);
-            return result =>
+            return new Action<Result<IMedsController>>(result =>
             {
                 if (!Owns(medicine, attempt) || attempt.DrawCompleted) return;
                 attempt.DrawCompleted = true;
@@ -36,7 +36,7 @@ namespace pitTeam.Utils
                 {
                     try
                     {
-                        if (!result.Succeed) callback(result);
+                        if (!result.Succeed) callback.Invoke(result);
                     }
                     finally
                     {
@@ -45,19 +45,19 @@ namespace pitTeam.Utils
                     return;
                 }
 
-                callback(result);
+                callback.Invoke(result);
                 // EFT owns the actual use and supplies its completion callback once the
                 // hands controller is ready. Keep an older completion from clearing a newer use.
                 IQuickUseItem hands = result.Value;
                 var complete = hands.GetOnUsedCallback();
                 if (complete != null)
-                    hands.SetOnUsedCallback(outcome =>
+                    hands.SetOnUsedCallback(new Action<Result<IQuickUseItem>>(outcome =>
                     {
                         if (!Owns(medicine, attempt)) return;
                         Attempts.Remove(medicine);
-                        complete(outcome);
-                    });
-            };
+                        complete.Invoke(outcome);
+                    }));
+            });
         }
 
         internal static void Reconcile(BotOwner bot)

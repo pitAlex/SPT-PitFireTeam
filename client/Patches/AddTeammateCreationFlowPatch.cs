@@ -2,7 +2,7 @@ using EFT.UI;
 using EFT.UI.Screens;
 using pitTeam.Modules;
 using HarmonyLib;
-using SPT.Reflection.Patching;
+using SPTushonka.Reflection.Patching;
 using System;
 using System.Reflection;
 
@@ -39,7 +39,10 @@ namespace pitTeam.Patches
         [PatchPrefix]
         private static bool PatchPrefix(SideSelectionState __instance)
         {
-            if (!AddTeammateCreationFlow.IsActive)
+            // Native Close resets the side models. Only bypass it when preparation
+            // left those models unavailable, otherwise let EFT release them.
+            if (!AddTeammateCreationFlow.IsActive ||
+                __instance._prepareTask?.Status == Il2CppSystem.Threading.Tasks.TaskStatus.RanToCompletion)
             {
                 return true;
             }

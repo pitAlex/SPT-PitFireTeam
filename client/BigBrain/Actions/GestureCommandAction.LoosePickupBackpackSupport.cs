@@ -258,7 +258,7 @@ namespace pitTeam.BigBrain.Actions
             RunBodyGearMoveTransaction(
                 inventory,
                 move,
-                new Callback(result => CompleteLoosePickupBackpackSupportMove(result, move)));
+                new Action<Comfort.Common.IResult>(result => CompleteLoosePickupBackpackSupportMove(result, move)));
         }
 
         private void CompleteLoosePickupBackpackSupportMove(IResult result, BodyGearMove move)

@@ -1,5 +1,6 @@
+using Il2CppInterop.Runtime;
 using ChatShared;
-using BepInEx.Bootstrap;
+using BepInEx.Unity.IL2CPP;
 using BepInEx.Configuration;
 using Comfort.Common;
 using EFT;
@@ -11,10 +12,8 @@ using EFT.UI.Settings;
 using pitTeam.Modules;
 using pitTeam.Patches;
 using HarmonyLib;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
 using PlayerIcons;
-using SPT.Common.Http;
+using SPTushonka.Common.Http;
 using TMPro;
 using System;
 using System.Collections;
@@ -62,18 +61,17 @@ namespace pitTeam.Components
             DefaultUIButton buttonTemplate = ResolveSideSelectionBackButton(parent)
                 ?? standaloneCloseButton
                 ?? playerButton;
+            if (buttonTemplate == null)
+                throw new InvalidOperationException("No button template available for teammate removal.");
             DefaultUIButton button = Instantiate(buttonTemplate, parent, false);
             button.name = "pitFireTeam_OverlayActionButton";
-            RectTransform rect = button.transform as RectTransform;
-            if (rect != null)
-            {
-                rect.anchorMin = new Vector2(0.5f, 0f);
-                rect.anchorMax = new Vector2(0.5f, 0f);
-                rect.pivot = new Vector2(0.5f, 0f);
-                rect.anchoredPosition = anchoredPosition;
-                rect.sizeDelta = size;
-                rect.localScale = Vector3.one * 0.9f;
-            }
+            RectTransform rect = button.GetComponent<RectTransform>();
+            rect.anchorMin = new Vector2(0.5f, 0f);
+            rect.anchorMax = new Vector2(0.5f, 0f);
+            rect.pivot = new Vector2(0.5f, 0f);
+            rect.anchoredPosition = anchoredPosition;
+            rect.sizeDelta = size;
+            rect.localScale = Vector3.one * 0.9f;
 
             button.gameObject.SetActive(true);
             button.Interactable = true;
@@ -83,7 +81,7 @@ namespace pitTeam.Components
 
         private Button CreateWindowCloseButton(Transform parent, string name)
         {
-            GameObject buttonObject = new GameObject(name, typeof(RectTransform), typeof(Image), typeof(Button));
+            GameObject buttonObject = new GameObject(name, Il2CppType.Of<RectTransform>(), Il2CppType.Of<Image>(), Il2CppType.Of<Button>());
             buttonObject.transform.SetParent(parent, false);
 
             RectTransform rect = buttonObject.GetComponent<RectTransform>();
@@ -94,7 +92,7 @@ namespace pitTeam.Components
             background.color = new Color(0.43f, 0.12f, 0.12f, 1f);
             background.raycastTarget = true;
 
-            GameObject labelObject = new GameObject($"{name}_Label", typeof(RectTransform), typeof(TextMeshProUGUI));
+            GameObject labelObject = new GameObject($"{name}_Label", Il2CppType.Of<RectTransform>(), Il2CppType.Of<TextMeshProUGUI>());
             labelObject.transform.SetParent(buttonObject.transform, false);
             RectTransform labelRect = labelObject.GetComponent<RectTransform>();
             Stretch(labelRect);
@@ -134,7 +132,7 @@ namespace pitTeam.Components
             cachedSettingsScreenTemplate = Resources.FindObjectsOfTypeAll<SettingsScreen>()
                 .FirstOrDefault(screen =>
                     screen != null &&
-                    SettingsScreenGameTabField?.GetValue(screen) is GameSettingsTab);
+                    screen._gameSettingsScreen != null);
             return cachedSettingsScreenTemplate;
         }
 
@@ -167,7 +165,7 @@ namespace pitTeam.Components
             }
 
             SettingsScreen settingsScreen = ResolveSettingsScreenTemplate();
-            cachedGameSettingsTabTemplate = SettingsScreenGameTabField?.GetValue(settingsScreen) as GameSettingsTab;
+            cachedGameSettingsTabTemplate = settingsScreen?._gameSettingsScreen;
             return cachedGameSettingsTabTemplate;
         }
 
@@ -179,45 +177,8 @@ namespace pitTeam.Components
             }
 
             GameSettingsTab gameSettingsTab = ResolveGameSettingsTabTemplate();
-            cachedSettingsToggleTemplate = GameSettingsToggleTemplateField?.GetValue(gameSettingsTab) as UpdatableToggle;
+            cachedSettingsToggleTemplate = gameSettingsTab?._toggleTemplate?.Toggle;
             return cachedSettingsToggleTemplate;
-        }
-
-        private RectTransform ResolveSettingsSliderContainerTemplate()
-        {
-            if (cachedSettingsSliderContainerTemplate != null)
-            {
-                return cachedSettingsSliderContainerTemplate;
-            }
-
-            GameSettingsTab gameSettingsTab = ResolveGameSettingsTabTemplate();
-            if (gameSettingsTab == null)
-            {
-                return null;
-            }
-
-            Transform sliderRoot = gameSettingsTab.transform.Find("Image/Scroll View/Viewport/Other Settings/Scrolls/FOV");
-            if (sliderRoot is RectTransform sliderRect)
-            {
-                cachedSettingsSliderContainerTemplate = sliderRect;
-                return cachedSettingsSliderContainerTemplate;
-            }
-
-            NumberSlider fallbackSlider = ResolveSettingsSliderTemplate();
-            cachedSettingsSliderContainerTemplate = fallbackSlider?.transform as RectTransform;
-            return cachedSettingsSliderContainerTemplate;
-        }
-
-        private NumberSlider ResolveSettingsSliderTemplate()
-        {
-            if (cachedSettingsSliderTemplate != null)
-            {
-                return cachedSettingsSliderTemplate;
-            }
-
-            GameSettingsTab gameSettingsTab = ResolveGameSettingsTabTemplate();
-            cachedSettingsSliderTemplate = GameSettingsSliderTemplateField?.GetValue(gameSettingsTab) as NumberSlider;
-            return cachedSettingsSliderTemplate;
         }
 
         private TradingPlayerPanel ResolveTradingPlayerPanelTemplate()
@@ -247,7 +208,7 @@ namespace pitTeam.Components
 
         private static Scrollbar CreateFallbackScrollbar(RectTransform parent)
         {
-            GameObject root = new GameObject("pitFireTeam_SquadControlScrollbar", typeof(RectTransform), typeof(Image), typeof(Scrollbar));
+            GameObject root = new GameObject("pitFireTeam_SquadControlScrollbar", Il2CppType.Of<RectTransform>(), Il2CppType.Of<Image>(), Il2CppType.Of<Scrollbar>());
             root.transform.SetParent(parent, false);
 
             RectTransform rootRect = root.GetComponent<RectTransform>();
@@ -260,14 +221,14 @@ namespace pitTeam.Components
             Image background = root.GetComponent<Image>();
             background.color = new Color(1f, 1f, 1f, 0.12f);
 
-            GameObject slidingArea = new GameObject("Sliding Area", typeof(RectTransform));
+            GameObject slidingArea = new GameObject("Sliding Area", Il2CppType.Of<RectTransform>());
             slidingArea.transform.SetParent(root.transform, false);
             RectTransform slidingRect = slidingArea.GetComponent<RectTransform>();
             Stretch(slidingRect);
             slidingRect.offsetMin = new Vector2(0f, 4f);
             slidingRect.offsetMax = new Vector2(0f, -4f);
 
-            GameObject handle = new GameObject("Handle", typeof(RectTransform), typeof(Image));
+            GameObject handle = new GameObject("Handle", Il2CppType.Of<RectTransform>(), Il2CppType.Of<Image>());
             handle.transform.SetParent(slidingArea.transform, false);
             RectTransform handleRect = handle.GetComponent<RectTransform>();
             handleRect.anchorMin = Vector2.zero;
@@ -305,7 +266,8 @@ namespace pitTeam.Components
 
         private void ShiftButtonsBelowPlayer(RectTransform playerRect, float verticalStep)
         {
-            foreach (RectTransform sibling in playerButton.transform.parent.Cast<Transform>().Select(t => t as RectTransform).Where(t => t != null))
+            foreach (RectTransform sibling in Enumerable.Range(0, playerButton.transform.parent.childCount)
+                .Select(playerButton.transform.parent.GetChild).OfType<RectTransform>())
             {
                 if (sibling == playerRect || sibling == squadButton.transform)
                 {
@@ -333,7 +295,8 @@ namespace pitTeam.Components
 
         private void CaptureOriginalButtonPositions(RectTransform playerRect)
         {
-            foreach (RectTransform sibling in playerButton.transform.parent.Cast<Transform>().Select(t => t as RectTransform).Where(t => t != null))
+            foreach (RectTransform sibling in Enumerable.Range(0, playerButton.transform.parent.childCount)
+                .Select(playerButton.transform.parent.GetChild).OfType<RectTransform>())
             {
                 if (sibling == null || sibling == squadButton.transform)
                 {
@@ -390,7 +353,7 @@ namespace pitTeam.Components
             }
 
             bool useInverseIcon = pitFireTeam.LegacyOptionalModHooksEnabled &&
-                Chainloader.PluginInfos.ContainsKey(pitFireTeam.MenuOverhaulPluginId);
+                IL2CPPChainloader.Instance.Plugins.ContainsKey(pitFireTeam.MenuOverhaulPluginId);
             string iconPath = FindSquadIconPath(useInverseIcon ? "squad-inverse.png" : "squad.png");
             if (string.IsNullOrEmpty(iconPath) && useInverseIcon)
             {

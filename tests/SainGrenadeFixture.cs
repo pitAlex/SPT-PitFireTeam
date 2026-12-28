@@ -44,8 +44,9 @@ namespace EFT {
     public class AIData {public BotOwner BotOwner;}
     public class Grenade {}
     public class Player {
-        public string ProfileId;public Health HealthController=new();public Vector3 Position;public AIData AIData=new();public object HandsController;
+        public string ProfileId;public Health HealthController=new();public Vector3 Position;public AIData AIData=new();public BaseGrenadeHandsController HandsController;
         public class BaseGrenadeHandsController {
+            public object Pointer => this;
             public Player _player;public int Consumed,Spawned;public bool InventorySucceeds=true;
             [MethodImpl(MethodImplOptions.NoInlining)]
             public virtual void ThrowGrenade(float timeSinceSafetyLevelRemoved,Vector3 position,Quaternion rotation,Vector3 force,bool lowThrow) {
@@ -120,7 +121,7 @@ namespace SAIN.SAINComponent.Classes.WeaponFunction {
         __NATIVE_THROW__
     }
 }
-namespace SPT.Reflection.Patching {
+namespace SPTushonka.Reflection.Patching {
     public abstract class ModulePatch {protected abstract MethodBase GetTargetMethod();}
     public class PatchPrefixAttribute:Attribute {}
     public class PatchPostfixAttribute:Attribute {}
@@ -287,7 +288,7 @@ public static class GrenadeChecks {
             if(veto=="trajectory")pitTeam.Utils.FollowerShotSafety.TrajectoryUnsafe=true;
             if(veto=="missingData")g.AIGreanageThrowData=null;
             if(veto=="revoked")FollowerGrenadeRuntimeGate.EnforceDisabled(b);
-            if(veto=="staleHands")b.GetPlayer.HandsController=new object();
+            if(veto=="staleHands")b.GetPlayer.HandsController=new Player.BaseGrenadeHandsController();
             Drop(hands);
             Check(hands.Consumed==0&&hands.Spawned==0,"final veto precedes inventory consumption and spawn: "+addonTactic+"/"+veto);
             Check(!FollowerGrenadeRuntimeGate.HasReleasedThrow(b)&&!BattleRecorder.Events.Contains("release:cooldownStart"),"blocked throw is never recorded as released");

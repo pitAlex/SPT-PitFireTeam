@@ -20,8 +20,10 @@ namespace UnityEngine {
 }
 namespace pitTeam.BigBrain {public static class FollowerEnemyInfoCorrection{public static bool IsInsideLookCheck=>false;}}
 namespace EFT {
+    public enum EBotState { Active, Inactive }
     public class Player { public string ProfileId="enemy"; public Vector3 Position; }
     public class BotOwner {
+        public bool IsDead;public EBotState BotState;
         public string ProfileId="follower"; public bool Follower=true,Addon;
         public Vector3 Position; public Memory Memory=new Memory(); public Controller EnemiesController=new Controller();
         public ShootToPoint CurrentEnemyTargetPosition(bool _)=>new ShootToPoint(Memory.GoalEnemy.CurrPosition,1);
@@ -60,10 +62,16 @@ namespace pitTeam.Modules {
     public static class GameplayModeRuntime {
         public static T GetEffectiveValue<T>(pitTeam.ConfigValue<T> entry,T fallback=default(T)) => entry==null ? fallback : entry.Value;
     }
-    public class Follower {public void ClearOrderedPushTargetLock(string _){} }
+    public class Follower {
+        public BotOwner Bot;public bool CombatIndependent;public object Boss;
+        public object GetBoss()=>Boss;public BotOwner GetBot()=>Bot;
+        public void ClearOrderedPushTargetLock(string _){}
+    }
     public class BossPlayers {
         public static BossPlayers Instance=new BossPlayers();public static bool IsFollower(BotOwner o)=>o.Follower;
-        public Follower GetFollower(BotOwner o)=>new Follower();
+        public static List<Follower> Squad=new List<Follower>();
+        public static List<Follower> GetFollowers()=>Squad;
+        public Follower GetFollower(BotOwner o)=>Squad.Find(f=>f.Bot==o)??new Follower();
     }
     public static class SainGoalEnemyBridge {
         public static bool TrySyncTrackingReport(EnemyInfo enemy,Vector3 point,float observedAt,bool sight)=>false;
@@ -139,7 +147,32 @@ public static class TrackingChecks {
         Check(noGroup.PersonalLastPos.x==60 && FollowerEnemyTracking.IsEligible(noGroup),
             "null group and invalid live coordinates recover from the supplied fallback");
     }
+    private static void CheckIndependentHold() {
+        FollowerEnemyTracking.BeginRaid(); Tick(1);
+        var boss=new object();
+        var guard=new Follower{Bot=new BotOwner{ProfileId="guard"},Boss=boss,CombatIndependent=true};
+        var scout=new Follower{Bot=new BotOwner{ProfileId="scout"},Boss=boss};
+        BossPlayers.Squad.Add(guard);BossPlayers.Squad.Add(scout);
+        var target=Contact(guard.Bot,"shared",90);
+        var search=Contact(scout.Bot,"shared",90);
+        target.IsVisible=search.IsVisible=false;
+        FollowerEnemyTracking.Report(target,new Vector3(12,0,0),1,"squadReport");
+        FollowerEnemyTracking.Report(search,new Vector3(12,0,0),1,"sensedReport");
+        Tick(12);FollowerEnemyTracking.SearchTick(search);
+        Tick(22);FollowerEnemyTracking.Update(guard.Bot);
+        Check(guard.Bot.Memory.GoalEnemy==target && FollowerEnemyTracking.ShouldRetainSearch(target),"independent hold follows live squad search");
+        Check(FollowerEnemyTracking.TryGetKnownPosition(target,out var point,out var at)&&point.x==12&&at==1&&!target.IsVisible&&!target.CanShoot,"no renewed evidence or shot permission");
+        guard.CombatIndependent=false;Check(!FollowerEnemyTracking.IsEligible(target),"ordinary expiry unchanged");guard.CombatIndependent=true;
+        scout.Boss=new object();Check(!FollowerEnemyTracking.IsEligible(target),"unrelated search cannot retain target");scout.Boss=boss;
+        scout.Bot.IsDead=true;Check(!FollowerEnemyTracking.IsEligible(target),"dead searcher releases hold");scout.Bot.IsDead=false;
+        guard.Bot.Memory.GoalEnemy=null;Check(!FollowerEnemyTracking.IsEligible(target),"no resurrection of dropped goals");guard.Bot.Memory.GoalEnemy=target;
+        FollowerEnemyTracking.CompleteSearch(search,1);Check(!FollowerEnemyTracking.IsEligible(target),"completed search releases hold");
+        FollowerEnemyTracking.EndSearch(scout.Bot,"shared");FollowerEnemyTracking.Update(guard.Bot);
+        Check(guard.Bot.Memory.GoalEnemy==null,"expired report releases without a circular wait");
+        BossPlayers.Squad.Clear();
+    }
     public static void Main() {
+        CheckIndependentHold();
         CheckMarkerCadence();
         CheckMemoryRepair();
         FollowerEnemyTracking.BeginRaid();Tick(1);

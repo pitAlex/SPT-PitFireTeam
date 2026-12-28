@@ -107,7 +107,7 @@ namespace pitTeam.BigBrain.Actions
 
             stepEndsAt = now + StepTimeout;
             if (mover.Sprinting) mover.Sprint(false, false);
-            previousSpeed = mover.DestMoveSpeed;
+            previousSpeed = mover.MoveSpeed;
             mover.SetTargetMoveSpeed(StepSpeed);
             BattleRecorder.RecordPeacefulFollowPath(bot, "playerClearance", point, NavMeshPathStatus.PathComplete, 0);
             return true;
@@ -120,7 +120,7 @@ namespace pitTeam.BigBrain.Actions
             {
                 var currentPath = mover.ActualPathController?.CurPath;
                 if (ReferenceEquals(stepPath, currentPath)) bot?.StopMove();
-                if ((currentPath == null || ReferenceEquals(stepPath, currentPath)) && mover.DestMoveSpeed == StepSpeed)
+                if ((currentPath == null || ReferenceEquals(stepPath, currentPath)) && mover.MoveSpeed == StepSpeed)
                     mover.SetTargetMoveSpeed(previousSpeed);
                 nextProbeAt = Time.time + StepCooldown;
             }

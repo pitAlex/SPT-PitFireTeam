@@ -9,12 +9,14 @@ function Read-Method([string]$Path, [string]$Name) {
 }
 $methods = @('NormalizePlayerStashSnapshot','BuildPlayerStashRefreshDelta','ToFlatItemDictionary',
     'ExpandAddCandidatesWithAddressableParents','HasAncestorInSet','ReduceToRootCandidates',
-    'ExpandFlatItemRoots','AddFlatItemTree','PlacementChanged','GetParentId','JsonTokenEquals','IsNullOrEmptyJson') |
+    'ExpandFlatItemRoots','AddFlatItemTree','PlacementMismatch','ComparableGridLocation','GetParentId',
+    'JsonTokenEquals','IsNullOrEmptyJson','StashItemsMatch','FlatItemStateEquals') |
     ForEach-Object { Read-Method 'client/Patches/OtherPlayerProfileScreenPatch.LoadoutUi.cs' $_ }
 $code = Get-Content -Raw (Join-Path $PSScriptRoot 'TeammateDeletionUiFixture.cs')
 $code = $code.Replace('__STASH_METHODS__', ($methods -join "`n"))
 $code = $code.Replace('__DELETE_METHOD__', (Read-Method 'client/Modules/TeammateDeletion.cs' 'DeleteAsync'))
-$overlayMethods = @('RemoveTeammate','CloseRemoveConfirmOverlay') | ForEach-Object { Read-Method 'client/Components/SquadControlMenuUi.Roster.cs' $_ }
+$code = $code.Replace('__SOCIAL_METHOD__', (Read-Method 'client/Modules/TeammateDeletion.cs' 'AllowStockRemoval'))
+$overlayMethods = @('ShowRemoveConfirmOverlay','RemoveTeammate','CloseRemoveConfirmOverlay') | ForEach-Object { Read-Method 'client/Components/SquadControlMenuUi.Roster.cs' $_ }
 $code = $code.Replace('__OVERLAY_METHODS__', ($overlayMethods -join "`n"))
 $temporary = Join-Path ([IO.Path]::GetTempPath()) ('pitFireTeam-deletion-ui-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $temporary | Out-Null

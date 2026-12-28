@@ -1,3 +1,4 @@
+using pitTeam.Utils;
 using EFT.InventoryLogic;
 using Comfort.Common;
 using JsonType;
@@ -8,7 +9,7 @@ using System.Threading.Tasks;
 using EFT;
 using EFT.UI;
 using EFT.UI.Insurance;
-using SPT.Common.Http;
+using SPTushonka.Common.Http;
 
 namespace pitTeam.Patches
 {
@@ -41,16 +42,18 @@ namespace pitTeam.Patches
             IResult result;
             try
             {
-                EnsureRepairStashRefreshReady();
+                EnsureLoadoutStashReady();
+                if (!EditorPanelsReady) throw new InvalidOperationException("FollowerInsuranceInvalidSelection");
                 var selected = items.Where(item => item?.Item != null && insurance.ItemTypeAvailableForInsurance(item)
                     && !insurance.Insured(item.Id)).ToList();
                 if (profile == null || !pitFireTeam.IsFollowerLoadoutLootableMode() || selected.Count == 0
                     || selected.Any(item => !IsLoadoutEditorEquipmentItem(item.Item)))
                     throw new InvalidOperationException("FollowerInsuranceInvalidSelection");
+                string aid = profile.AccountId;
                 string traderId = insurance.SelectedInsurerId;
-                int quotedTotal = insurance.ItemsPrice(selected);
+                int quotedTotal = insurance.ItemsPrice(selected.ToNativeList());
                 string[] ids = selected.Select(item => item.Id).Distinct().ToArray();
-                pitFireTeam.Log.LogInfo($"[FollowerInsurance:Confirm] teammateAid='{profile.AccountId}' traderId='{traderId}' quotedRoubles={quotedTotal} itemIds='{string.Join(",", ids)}'");
+                pitFireTeam.Log.LogInfo($"[FollowerInsurance:Confirm] teammateAid='{aid}' traderId='{traderId}' quotedRoubles={quotedTotal} itemIds='{string.Join(",", ids)}'");
 
                 // Same explicit service boundary as repair: persist staged equipment before buying coverage.
                 if (HasPendingLoadoutEditorRealChanges())
@@ -58,12 +61,10 @@ namespace pitTeam.Patches
                     var committed = await CommitLoadoutEditorStateBeforeServiceAsync(profile);
                     if (committed.Failed) throw new InvalidOperationException("FollowerInsurancePurchaseFailed");
                 }
-                InsuranceRefreshRequiredForAid = profile.AccountId;
+                string body = SerializeBody(new { aid, traderId, itemIds = ids, quotedTotal });
+                InsuranceRefreshRequiredForAid = aid;
                 InsuranceUiStage = "purchase";
-                string json = await Task.Run(() => RequestHandler.PostJson(FollowerInsuranceRoute, SerializeBody(new
-                {
-                    aid = profile.AccountId, traderId, itemIds = ids, quotedTotal
-                })));
+                string json = await Task.Run(() => RequestHandler.PostJson(FollowerInsuranceRoute, body));
                 var response = DeserializeBodySuccess<FriendlyTeammateDefaultEquipmentResponse>(json)?.data;
                 if (response?.playerStashItems == null) throw new InvalidOperationException("FollowerInsurancePurchaseFailed");
                 ApplyFollowerInsuranceResponse(response);
@@ -73,7 +74,7 @@ namespace pitTeam.Patches
                     insurance.RemoveItemFromInsuranceQueue(item, false);
                     insurance.OnItemInsured.Invoke(item);
                 }
-                pitFireTeam.Log.LogInfo($"[FollowerInsurance:Paid] teammateAid='{profile.AccountId}' paidRoubles={response.insurancePaid}");
+                pitFireTeam.Log.LogInfo($"[FollowerInsurance:Paid] teammateAid='{aid}' paidRoubles={response.insurancePaid}");
                 result = SuccessfulResult.New;
             }
             catch (Exception ex)
@@ -112,7 +113,7 @@ namespace pitTeam.Patches
                 if (profile != null)
                 {
                     InsuranceUiStage = "selector-refresh";
-                    RefreshCurrentTeammateLoadoutSelector(profile);
+                    RefreshCurrentTeammateLoadoutPreview(profile);
                     MarkSquadRosterDirty(profile.AccountId);
                 }
                 LogInsuranceUiState($"finished-success={result.Succeed}");
@@ -149,7 +150,7 @@ namespace pitTeam.Patches
                 // the open stash grids, just as repair does, and reset the post-payment save baseline.
                 RebuildLoadoutEditorItemIndexes();
                 var editorMoneyIds = LoadoutEditorStashItemsById.Values.Where(item =>
-                    CurrencyUtil.TryGetCurrencyType(new MongoID?(item.TemplateId), out ECurrencyType currency)
+                    CurrencyUtil.TryGetCurrencyType(new Il2CppSystem.Nullable<MongoID>(item.TemplateId), out ECurrencyType currency)
                     && currency == ECurrencyType.RUB).Select(item => item.Id).ToHashSet();
                 var savedIds = response.insurancePlayerRoubles.Select(item => item._id.ToString()).ToHashSet();
                 ApplyServerRepairLoadoutEditorStashChanges(new FriendlyTeammateRepairEquipmentResponse
@@ -180,23 +181,22 @@ namespace pitTeam.Patches
             // Stock payment can also consume money from player equipment/secure containers.
             // A complete money snapshot makes response recovery safe even after partial UI application.
             var currentMoney = player.Inventory.AllRealPlayerItems.Where(item =>
-                CurrencyUtil.TryGetCurrencyType(new MongoID?(item.TemplateId), out ECurrencyType currency)
+                CurrencyUtil.TryGetCurrencyType(new Il2CppSystem.Nullable<MongoID>(item.TemplateId), out ECurrencyType currency)
                 && currency == ECurrencyType.RUB).ToDictionary(item => item.Id);
             var savedIds = response.insurancePlayerRoubles.Select(item => item._id.ToString()).ToHashSet();
-            var updater = new EFT.ProfileUpdatesHandler(player, controller, null, session.RagFair);
-            ((EFT.IProfileUpdatesHandler)updater).UpdateProfile(new EFT.ProfileChanges
+            var updater = new EFT.ProfileUpdatesHandler(player, controller, null, null, session.RagFair);
+            if (response.insurancePlayerTraders != null)
+                updater.ApplyTradersChanges(response.insurancePlayerTraders.ToNativeDictionary());
+            if (response.insurancePlayerSkills != null)
+                updater.ApplySkillsChanges(response.insurancePlayerSkills);
+            ApplyInventoryChanges(updater, new EFT.StashChangesResponse
             {
-                Stash = new EFT.StashChangesResponse
-                {
-                    @new = response.insurancePlayerRoubles.Where(item => !currentMoney.ContainsKey(item._id.ToString())).ToArray(),
-                    change = response.insurancePlayerRoubles.Where(item => currentMoney.ContainsKey(item._id.ToString())).ToArray(),
-                    del = CreateDeletedFlatItems(currentMoney.Keys.Where(id => !savedIds.Contains(id)))
-                },
-                Skills = response.insurancePlayerSkills,
-                TradersData = response.insurancePlayerTraders
+                @new = response.insurancePlayerRoubles.Where(item => !currentMoney.ContainsKey(item._id.ToString())).ToArray(),
+                change = response.insurancePlayerRoubles.Where(item => currentMoney.ContainsKey(item._id.ToString())).ToArray(),
+                del = CreateDeletedFlatItems(currentMoney.Keys.Where(id => !savedIds.Contains(id)))
             });
             var updatedMoney = player.Inventory.AllRealPlayerItems.Where(item =>
-                CurrencyUtil.TryGetCurrencyType(new MongoID?(item.TemplateId), out ECurrencyType currency)
+                CurrencyUtil.TryGetCurrencyType(new Il2CppSystem.Nullable<MongoID>(item.TemplateId), out ECurrencyType currency)
                 && currency == ECurrencyType.RUB).ToDictionary(item => item.Id);
             if (!updatedMoney.Keys.ToHashSet().SetEquals(savedIds) || response.insurancePlayerRoubles.Any(saved =>
                 updatedMoney[saved._id.ToString()].StackObjectsCount != (int?)(saved.upd?.JToken?["StackObjectsCount"] ?? 1)))
@@ -262,8 +262,8 @@ namespace pitTeam.Patches
                 // RegisterInsuredItems leaves its missing-item cache untouched for an empty list.
                 insurance._missingInsuredItems?.Clear();
                 insurance.RegisterInsuredItems(
-                    policies.GroupBy(policy => policy.ItemId).Select(group => group.First()).ToArray(),
-                    itemsById.Values);
+                    policies.GroupBy(policy => policy.ItemId).Select(group => group.First()).ToNativeList(),
+                    itemsById.Values.ToNativeList());
             }
             catch (Exception ex)
             {

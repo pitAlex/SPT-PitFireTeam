@@ -1,3 +1,7 @@
+using System.Text.Json.Nodes;
+using System.Text.Json;
+using pitTeam.Utils;
+using Il2CppInterop.Runtime;
 using ChatShared;
 using BepInEx.Configuration;
 using Comfort.Common;
@@ -10,10 +14,8 @@ using EFT.UI.Settings;
 using pitTeam.Modules;
 using pitTeam.Patches;
 using HarmonyLib;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
 using PlayerIcons;
-using SPT.Common.Http;
+using SPTushonka.Common.Http;
 using TMPro;
 using System;
 using System.Collections;
@@ -44,6 +46,8 @@ namespace pitTeam.Components
         // is inactive. Its visible panel must own the polling lifecycle.
         private sealed class RosterHealthRefreshController : MonoBehaviour
         {
+            public RosterHealthRefreshController(System.IntPtr pointer) : base(pointer) { }
+
             internal SquadControlMenuUi Owner;
 
             private void OnEnable()
@@ -99,7 +103,7 @@ namespace pitTeam.Components
             try
             {
                 string json = await Task.Run(() => RequestHandler.GetJson(TeammatesRoute + "/health"));
-                var response = JsonConvert.DeserializeObject<RosterHealthResponse>(json);
+                var response = GameJson.Deserialize<RosterHealthResponse>(json);
                 if (response == null || response.err != 0 || response.data == null)
                     throw new InvalidOperationException(response?.errmsg ?? "Roster health response unavailable");
                 if (this == null || rosterPanel == null || !rosterPanel.activeInHierarchy || version != rosterBuildVersion || GameplayModeRuntime.IsSwitching)
@@ -296,14 +300,14 @@ namespace pitTeam.Components
                 string response = RequestHandler.GetJson(TeammatesRoute);
                 if (!string.IsNullOrWhiteSpace(response))
                 {
-                    JToken root = JToken.Parse(response);
-                    if (root.Type == JTokenType.Object && root["err"]?.Value<int>() != 0)
+                    JsonNode root = JsonNode.Parse(response);
+                    if (root is JsonObject && root["err"]?.GetValue<int>() != 0)
                         throw new InvalidOperationException(root["errmsg"]?.ToString());
-                    JToken dataToken = root.Type == JTokenType.Array ? root : root["data"];
-                    if (dataToken is JArray teammates)
+                    JsonNode dataToken = root is JsonArray ? root : root["data"];
+                    if (dataToken is JsonArray teammates)
                     {
                         rosterLoadSucceeded = true;
-                        foreach (JToken teammate in teammates)
+                        foreach (JsonNode teammate in teammates)
                         {
                             string accountId = teammate?["Aid"]?.ToString() ?? teammate?["aid"]?.ToString() ?? string.Empty;
                             string socialMemberId = teammate?["Id"]?.ToString() ?? teammate?["id"]?.ToString() ?? string.Empty;
@@ -321,7 +325,7 @@ namespace pitTeam.Components
                                 Nickname = nickname,
                                 Level = level,
                                 Side = teammate?["Info"]?["Side"]?.ToString() ?? teammate?["info"]?["side"]?.ToString() ?? string.Empty,
-                                RecruitmentGearPrice = (teammate?["RecruitmentGearPrice"] ?? teammate?["recruitmentGearPrice"])?.Value<int?>(),
+                                RecruitmentGearPrice = (teammate?["RecruitmentGearPrice"] ?? teammate?["recruitmentGearPrice"])?.GetValue<int>(),
                                 PortraitColor = (teammate?["PortraitColor"] ?? teammate?["portraitColor"])?.ToString(),
                                 PinnedRoster = ParseBool((teammate?["PinnedRoster"] ?? teammate?["pinnedRoster"])?.ToString()),
                                 IsWounded = ParseBool((teammate?["IsWounded"] ?? teammate?["isWounded"])?.ToString()),
@@ -443,10 +447,10 @@ namespace pitTeam.Components
         {
             GameObject tileObject = new GameObject(
                 $"pitFireTeam_RosterTile_{entry.AccountId}",
-                typeof(RectTransform),
-                typeof(Image),
-                typeof(LayoutElement),
-                typeof(Button));
+                Il2CppType.Of<RectTransform>(),
+                Il2CppType.Of<Image>(),
+                Il2CppType.Of<LayoutElement>(),
+                Il2CppType.Of<Button>());
             tileObject.transform.SetParent(parent, false);
 
             RectTransform tileRect = tileObject.GetComponent<RectTransform>();
@@ -462,7 +466,7 @@ namespace pitTeam.Components
             ResolveRosterTileColors(entry, out Color normalColor, out Color hoverColor, out Color pressedColor);
             tileBackground.color = normalColor;
 
-            GameObject tileOverlayObject = new GameObject("BackgroundOverlay", typeof(RectTransform), typeof(Image));
+            GameObject tileOverlayObject = new GameObject("BackgroundOverlay", Il2CppType.Of<RectTransform>(), Il2CppType.Of<Image>());
             tileOverlayObject.transform.SetParent(tileRect, false);
             RectTransform tileOverlayRect = tileOverlayObject.GetComponent<RectTransform>();
             tileOverlayRect.anchorMin = new Vector2(0f, 1f);
@@ -524,7 +528,7 @@ namespace pitTeam.Components
         private void CreateRemoveButton(RectTransform tileRect, SquadRosterEntry entry)
         {
             if (entry.PinnedRoster) return;
-            GameObject buttonObject = new GameObject("pitFireTeam_RemoveButton", typeof(RectTransform), typeof(Image), typeof(Button));
+            GameObject buttonObject = new GameObject("pitFireTeam_RemoveButton", Il2CppType.Of<RectTransform>(), Il2CppType.Of<Image>(), Il2CppType.Of<Button>());
             buttonObject.transform.SetParent(tileRect, false);
 
             RectTransform rect = buttonObject.GetComponent<RectTransform>();
@@ -552,7 +556,7 @@ namespace pitTeam.Components
             TooltipHoverController tooltipHover = buttonObject.AddComponent<TooltipHoverController>();
             tooltipHover.Configure(GetSocialUiText("SquadControlDeleteTooltip"));
 
-            GameObject labelObject = new GameObject("Label", typeof(RectTransform), typeof(TextMeshProUGUI));
+            GameObject labelObject = new GameObject("Label", Il2CppType.Of<RectTransform>(), Il2CppType.Of<TextMeshProUGUI>());
             labelObject.transform.SetParent(buttonObject.transform, false);
             RectTransform labelRect = labelObject.GetComponent<RectTransform>();
             Stretch(labelRect);
@@ -587,7 +591,7 @@ namespace pitTeam.Components
                 return;
             }
 
-            GameObject badgeObject = new GameObject("pitFireTeam_AutoJoinBadge", typeof(RectTransform), typeof(Image));
+            GameObject badgeObject = new GameObject("pitFireTeam_AutoJoinBadge", Il2CppType.Of<RectTransform>(), Il2CppType.Of<Image>());
             badgeObject.transform.SetParent(tileRect, false);
 
             RectTransform rect = badgeObject.GetComponent<RectTransform>();
@@ -643,7 +647,7 @@ namespace pitTeam.Components
                 return;
             }
 
-            GameObject badgeObject = new GameObject("pitFireTeam_GroupBadge", typeof(RectTransform), typeof(Image));
+            GameObject badgeObject = new GameObject("pitFireTeam_GroupBadge", Il2CppType.Of<RectTransform>(), Il2CppType.Of<Image>());
             badgeObject.transform.SetParent(tileRect, false);
 
             RectTransform rect = badgeObject.GetComponent<RectTransform>();
@@ -699,7 +703,23 @@ namespace pitTeam.Components
                 return;
             }
 
-            GameObject overlayRoot = new GameObject("pitFireTeam_RemoveOverlay", typeof(RectTransform), typeof(Image));
+            try
+            {
+                removeConfirmOverlay = new GameObject("pitFireTeam_RemoveOverlay", Il2CppType.Of<RectTransform>(), Il2CppType.Of<Image>());
+                removeConfirmOverlay.SetActive(false);
+                BuildRemoveConfirmOverlay(removeConfirmOverlay, overlayParent, entry);
+                removeConfirmOverlay.SetActive(true);
+            }
+            catch (Exception ex)
+            {
+                CloseRemoveConfirmOverlay();
+                pitFireTeam.Log.LogError($"[UI] Failed to open removal confirmation for '{entry.AccountId}': {ex}");
+                AddTeammateCreationFlow.ShowToast(GetSocialUiText("TeammateDeleteFailed"));
+            }
+        }
+
+        private void BuildRemoveConfirmOverlay(GameObject overlayRoot, Transform overlayParent, SquadRosterEntry entry)
+        {
             overlayRoot.transform.SetParent(overlayParent, false);
             RectTransform overlayRect = overlayRoot.GetComponent<RectTransform>();
             Stretch(overlayRect);
@@ -709,7 +729,7 @@ namespace pitTeam.Components
             backdrop.color = new Color(0f, 0f, 0f, 0.12f);
             backdrop.raycastTarget = true;
 
-            GameObject panel = new GameObject("pitFireTeam_RemovePanel", typeof(RectTransform), typeof(Image));
+            GameObject panel = new GameObject("pitFireTeam_RemovePanel", Il2CppType.Of<RectTransform>(), Il2CppType.Of<Image>());
             panel.transform.SetParent(overlayRoot.transform, false);
             RectTransform panelRect = panel.GetComponent<RectTransform>();
             panelRect.anchorMin = new Vector2(0.5f, 0.5f);
@@ -721,7 +741,7 @@ namespace pitTeam.Components
             panelImage.color = new Color(0.02f, 0.02f, 0.02f, 0.98f);
             panelImage.raycastTarget = true;
 
-            GameObject header = new GameObject("pitFireTeam_RemoveHeader", typeof(RectTransform), typeof(Image));
+            GameObject header = new GameObject("pitFireTeam_RemoveHeader", Il2CppType.Of<RectTransform>(), Il2CppType.Of<Image>());
             header.transform.SetParent(panel.transform, false);
             RectTransform headerRect = header.GetComponent<RectTransform>();
             headerRect.anchorMin = new Vector2(0f, 1f);
@@ -747,13 +767,11 @@ namespace pitTeam.Components
             titleRect.offsetMax = new Vector2(-42f, 0f);
 
             Button closeButton = CreateWindowCloseButton(header.transform, "pitFireTeam_RemoveCloseButton");
-            if (closeButton.transform is RectTransform closeRect)
-            {
-                closeRect.anchorMin = new Vector2(1f, 0.5f);
-                closeRect.anchorMax = new Vector2(1f, 0.5f);
-                closeRect.pivot = new Vector2(1f, 0.5f);
-                closeRect.anchoredPosition = new Vector2(-4f, 0f);
-            }
+            RectTransform closeRect = closeButton.GetComponent<RectTransform>();
+            closeRect.anchorMin = new Vector2(1f, 0.5f);
+            closeRect.anchorMax = new Vector2(1f, 0.5f);
+            closeRect.pivot = new Vector2(1f, 0.5f);
+            closeRect.anchoredPosition = new Vector2(-4f, 0f);
 
             closeButton.onClick.AddListener(CloseRemoveConfirmOverlay);
 
@@ -777,17 +795,22 @@ namespace pitTeam.Components
             removeButton.SetRawText(GetSocialUiText("RemoveTeammateConfirm"), 22);
             removeButton.OnClick.RemoveAllListeners();
             removeButton.OnClick.AddListener(() => RemoveTeammate(entry));
-
-            removeConfirmOverlay = overlayRoot;
         }
 
         private async void RemoveTeammate(SquadRosterEntry entry)
         {
             if (entry == null) return;
-            if (await TeammateDeletion.DeleteAsync(entry.AccountId))
+            if (!await TeammateDeletion.DeleteAsync(entry.AccountId)) return;
+            await new UnityThread();
+            try
             {
                 CloseRemoveConfirmOverlay();
                 RebuildRosterTiles();
+            }
+            catch (Exception ex)
+            {
+                RequestRosterRefreshOnNextInject();
+                pitFireTeam.Log.LogError($"[UI] Failed to refresh roster after removing '{entry.AccountId}': {ex}");
             }
         }
 
@@ -798,13 +821,14 @@ namespace pitTeam.Components
                 return;
             }
 
+            removeConfirmOverlay.SetActive(false);
             Destroy(removeConfirmOverlay);
             removeConfirmOverlay = null;
         }
 
         private RectTransform CreatePortraitHost(RectTransform tileRect, int level, out PlayerIconImage iconImage)
         {
-            RectTransform portraitRoot = new GameObject("PortraitRoot", typeof(RectTransform)).GetComponent<RectTransform>();
+            RectTransform portraitRoot = new GameObject("PortraitRoot", Il2CppType.Of<RectTransform>()).GetComponent<RectTransform>();
             portraitRoot.SetParent(tileRect, false);
             portraitRoot.anchorMin = new Vector2(0.5f, 1f);
             portraitRoot.anchorMax = new Vector2(0.5f, 1f);
@@ -819,7 +843,7 @@ namespace pitTeam.Components
                 return portraitRoot;
             }
 
-            RectTransform fallbackRoot = new GameObject("PortraitFallback", typeof(RectTransform), typeof(Image)).GetComponent<RectTransform>();
+            RectTransform fallbackRoot = new GameObject("PortraitFallback", Il2CppType.Of<RectTransform>(), Il2CppType.Of<Image>()).GetComponent<RectTransform>();
             fallbackRoot.SetParent(portraitRoot, false);
             Stretch(fallbackRoot);
 
@@ -828,7 +852,7 @@ namespace pitTeam.Components
             preview.preserveAspect = true;
             preview.sprite = LoadSquadIcon();
 
-            GameObject progress = new GameObject("Progress", typeof(RectTransform), typeof(Image));
+            GameObject progress = new GameObject("Progress", Il2CppType.Of<RectTransform>(), Il2CppType.Of<Image>());
             progress.transform.SetParent(fallbackRoot, false);
             RectTransform progressRect = progress.GetComponent<RectTransform>();
             progressRect.anchorMin = new Vector2(0.5f, 0.5f);
@@ -857,7 +881,7 @@ namespace pitTeam.Components
                 return;
             }
 
-            GameObject borderObject = new GameObject("pitFireTeam_PortraitBorder", typeof(RectTransform), typeof(Image), typeof(Outline));
+            GameObject borderObject = new GameObject("pitFireTeam_PortraitBorder", Il2CppType.Of<RectTransform>(), Il2CppType.Of<Image>(), Il2CppType.Of<Outline>());
             borderObject.transform.SetParent(portraitRoot, false);
             borderObject.transform.SetAsLastSibling();
 
@@ -1015,7 +1039,7 @@ namespace pitTeam.Components
 
         private static void CreatePortraitBackground(Transform clonedRoot)
         {
-            GameObject backgroundObject = new GameObject("pitFireTeam_PortraitBackground", typeof(RectTransform), typeof(Image));
+            GameObject backgroundObject = new GameObject("pitFireTeam_PortraitBackground", Il2CppType.Of<RectTransform>(), Il2CppType.Of<Image>());
             backgroundObject.transform.SetParent(clonedRoot, false);
             backgroundObject.transform.SetAsFirstSibling();
 
@@ -1029,7 +1053,7 @@ namespace pitTeam.Components
 
         private void CreatePortraitLevelBadge(Transform clonedRoot, int level)
         {
-            GameObject badgeObject = new GameObject("pitFireTeam_LevelBadge", typeof(RectTransform), typeof(Image));
+            GameObject badgeObject = new GameObject("pitFireTeam_LevelBadge", Il2CppType.Of<RectTransform>(), Il2CppType.Of<Image>());
             badgeObject.transform.SetParent(clonedRoot, false);
 
             RectTransform badgeRect = badgeObject.GetComponent<RectTransform>();
@@ -1043,7 +1067,7 @@ namespace pitTeam.Components
             badgeImage.color = new Color(0f, 0f, 0f, 0f);
             badgeImage.raycastTarget = false;
 
-            GameObject labelObject = new GameObject("LevelLabel", typeof(RectTransform), typeof(TextMeshProUGUI));
+            GameObject labelObject = new GameObject("LevelLabel", Il2CppType.Of<RectTransform>(), Il2CppType.Of<TextMeshProUGUI>());
             labelObject.transform.SetParent(badgeObject.transform, false);
 
             RectTransform labelRect = labelObject.GetComponent<RectTransform>();
@@ -1146,7 +1170,7 @@ namespace pitTeam.Components
 
         private TextMeshProUGUI CreateRosterNameLabel(RectTransform tileRect, string nickname)
         {
-            GameObject textObject = new GameObject("Name", typeof(RectTransform), typeof(TextMeshProUGUI));
+            GameObject textObject = new GameObject("Name", Il2CppType.Of<RectTransform>(), Il2CppType.Of<TextMeshProUGUI>());
             textObject.transform.SetParent(tileRect, false);
 
             RectTransform textRect = textObject.GetComponent<RectTransform>();
@@ -1180,7 +1204,7 @@ namespace pitTeam.Components
                 return;
             }
 
-            GameObject triggerObject = new GameObject("pitFireTeam_PortraitProfileTrigger", typeof(RectTransform), typeof(Image));
+            GameObject triggerObject = new GameObject("pitFireTeam_PortraitProfileTrigger", Il2CppType.Of<RectTransform>(), Il2CppType.Of<Image>());
             triggerObject.transform.SetParent(portraitHost, false);
 
             RectTransform triggerRect = triggerObject.GetComponent<RectTransform>();
@@ -1298,7 +1322,7 @@ namespace pitTeam.Components
                 yield break;
             }
 
-            var profileTask = ItemUiContext.Instance.Session.GetOtherPlayerProfile(accountId);
+            var profileTask = TeammateProfileRequest.FetchAsync(accountId);
             float deadline = Time.unscaledTime + 20f;
             while (!profileTask.IsCompleted)
             {
@@ -1323,14 +1347,15 @@ namespace pitTeam.Components
                 SetPortraitLoading(accountId, false);
                 yield break;
             }
-            if (profileTask.Result.Failed || profileTask.Result.Value == null)
+            var descriptor = TeammateProfileRequest.Read(profileTask.Result, accountId);
+            if (descriptor == null)
             {
                 pitFireTeam.Log.LogWarning($"[UI] Portrait profile unavailable account='{accountId}' build={buildVersion}.");
                 SetPortraitLoading(accountId, false);
                 yield break;
             }
 
-            EFT.OtherPlayerProfile profile = new EFT.OtherPlayerProfile(profileTask.Result.Value);
+            EFT.OtherPlayerProfile profile = new EFT.OtherPlayerProfile(descriptor);
             var request = new PlayerIconRequest(profile.Equipment, profile.Customization);
             var creator = Singleton<EFT.PlayerIcons.PlayerIconCreator>.Instance;
             ItemIcon portrait = creator.GetIcon(request);
@@ -1368,13 +1393,17 @@ namespace pitTeam.Components
 
             try
             {
+                pitFireTeam.Log.LogInfo("[UI] Opening teammate profile from My Squad.");
                 OtherPlayerProfileScreenPatch.PrepareReturnOverride(ReturnFromProfileToSquadControl);
                 OtherPlayerProfileScreen.OtherPlayerProfileScreenController screenController =
                     await ItemUiContext.Instance.ShowPlayerProfileScreen(accountId, EItemViewType.OtherPlayerProfile);
                 if (screenController == null)
                 {
                     HandleProfileOpenFailure(accountId, null);
+                    return;
                 }
+
+                pitFireTeam.Log.LogInfo("[UI] Teammate profile opened from My Squad.");
             }
             catch (Exception ex)
             {
@@ -1430,7 +1459,7 @@ namespace pitTeam.Components
         private void CreatePinnedRosterArea(RectTransform shellRect)
         {
             // A sibling of the scroll area, outside its viewport and clipping mask.
-            GameObject pinnedObject = new GameObject("pitFireTeam_PinnedRoster", typeof(RectTransform), typeof(GridLayoutGroup));
+            GameObject pinnedObject = new GameObject("pitFireTeam_PinnedRoster", Il2CppType.Of<RectTransform>(), Il2CppType.Of<GridLayoutGroup>());
             pinnedObject.transform.SetParent(shellRect, false);
             pinnedRosterRoot = pinnedObject.GetComponent<RectTransform>();
             pinnedRosterRoot.anchorMin = pinnedRosterRoot.anchorMax = new Vector2(0.5f, 1f);
@@ -1451,7 +1480,7 @@ namespace pitTeam.Components
                 return;
             }
 
-            GameObject scrollRootObject = new GameObject("pitFireTeam_SquadControlRosterScroll", typeof(RectTransform), typeof(ScrollRectNoDrag));
+            GameObject scrollRootObject = new GameObject("pitFireTeam_SquadControlRosterScroll", Il2CppType.Of<RectTransform>(), Il2CppType.Of<ScrollRectNoDrag>());
             scrollRootObject.transform.SetParent(shellRect, false);
             RectTransform scrollRoot = scrollRootObject.GetComponent<RectTransform>();
             rosterScrollRoot = scrollRoot;
@@ -1461,7 +1490,7 @@ namespace pitTeam.Components
 
             CreatePinnedRosterArea(shellRect);
 
-            GameObject viewportObject = new GameObject("Viewport", typeof(RectTransform), typeof(Image), typeof(RectMask2D));
+            GameObject viewportObject = new GameObject("Viewport", Il2CppType.Of<RectTransform>(), Il2CppType.Of<Image>(), Il2CppType.Of<RectMask2D>());
             viewportObject.transform.SetParent(scrollRoot, false);
             rosterViewport = viewportObject.GetComponent<RectTransform>();
             rosterViewport.anchorMin = Vector2.zero;
@@ -1475,7 +1504,7 @@ namespace pitTeam.Components
 
             rosterScrollbar = CreateRosterScrollbar(scrollRoot);
 
-            GameObject contentObject = new GameObject("pitFireTeam_SquadControlRosterContent", typeof(RectTransform));
+            GameObject contentObject = new GameObject("pitFireTeam_SquadControlRosterContent", Il2CppType.Of<RectTransform>());
             contentObject.transform.SetParent(rosterViewport, false);
             rosterContentRoot = contentObject.GetComponent<RectTransform>();
             rosterContentRoot.anchorMin = new Vector2(0f, 1f);
@@ -1484,7 +1513,7 @@ namespace pitTeam.Components
             rosterContentRoot.anchoredPosition = Vector2.zero;
             rosterContentRoot.sizeDelta = new Vector2(0f, 0f);
 
-            GameObject gridObject = new GameObject("pitFireTeam_SquadControlRosterGrid", typeof(RectTransform));
+            GameObject gridObject = new GameObject("pitFireTeam_SquadControlRosterGrid", Il2CppType.Of<RectTransform>());
             gridObject.transform.SetParent(rosterContentRoot, false);
             rosterGridRoot = gridObject.GetComponent<RectTransform>();
             ConfigureRosterContentContainer(rosterGridRoot);

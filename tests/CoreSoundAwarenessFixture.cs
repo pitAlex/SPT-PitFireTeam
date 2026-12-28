@@ -51,6 +51,8 @@ namespace pitTeam.Components {
 namespace pitTeam.Modules {
     public class BossPlayers {
         public static BossPlayers Instance=new BossPlayers();
+        public static pitAIBossPlayer ResolveBoss(object native)=>(native as NativeBoss)?.Owner;
+        public sealed class NativeBoss { public pitAIBossPlayer Owner; }
         public static bool IsFollower(BotOwner b)=>b.Registered;
         public static bool IsPlayerBoss(string id)=>id=="boss";
         public static bool IsFollowerProfileId(string id)=>id=="friendly";
@@ -68,7 +70,7 @@ public static class CoreSoundChecks {
     private static bool Look(BotOwner b){b.Steering.Point=new Vector3(0,0,100);FollowerSoundAwareness.ApplyLook(b);return b.Steering.Point.z!=100;}
     private static void Hear(BotOwner b,Player p,float x=20,bool shot=false,bool audible=true,float y=0){FollowerSoundAwareness.Observe(b,p,new Vector3(x,y,0),shot,audible);}
     public static void Main(){
-        var bot=new BotOwner();var enemy=new Player();var boss=new pitAIBossPlayer();bot.BotFollower.BossToFollow=boss;
+        var bot=new BotOwner();var enemy=new Player();var boss=new pitAIBossPlayer();bot.BotFollower.BossToFollow=new BossPlayers.NativeBoss{Owner=boss};
         Hear(bot,enemy,audible:false);Check(!Look(bot),"inaudible sound ignored");
         Hear(bot,enemy);Check(Look(bot)&&bot.Steering.Point.x==20,"heard local bearing survives peaceful scanning");
         enemy.Position=new Vector3(-80,0,0);Check(Look(bot)&&bot.Steering.Point.x==20,"hidden source movement cannot alter bearing");
@@ -84,6 +86,9 @@ public static class CoreSoundChecks {
         Time.time+=4;enemy.LookDirection=new Vector3(1,0,0);Hear(bot,enemy,100,true);Check(!Look(bot),"shot away from squad ignored");
         enemy.LookDirection=new Vector3(-1,0,0);Hear(bot,enemy,100,true,y:100);Check(!Look(bot),"directional shot test includes elevation");
         boss.realPlayer.Position=new Vector3(10.1f,0,0);Hear(bot,enemy);Check(Look(bot),"player sector movement restores local hearing");
+        FollowerSoundAwareness.ClearRaid();
+        boss.realPlayer.Position=new Vector3(0,100,0);
+        Hear(bot,enemy,100,true,y:100);Check(Look(bot),"directed gunfire toward the boss through its native wrapper");
         foreach(var kind in new[]{"medical","combat","loot","backpack","suppressed","dead","ordinary","addon","neutral"}){
             FollowerSoundAwareness.ClearRaid();bot.Medical=kind=="medical";bot.Accepted=kind=="combat";bot.Data.Command=kind=="loot"?FollowerCommandType.Loot:FollowerCommandType.None;
             bot.Data.IsBackpackInspectionActive=kind=="backpack";bot.Suppressed=kind=="suppressed";bot.IsDead=kind=="dead";bot.Registered=kind!="ordinary";bot.Addon=kind=="addon";bot.BotsGroup.Hostile=kind!="neutral";

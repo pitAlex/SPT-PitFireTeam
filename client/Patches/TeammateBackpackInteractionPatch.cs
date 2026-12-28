@@ -3,7 +3,7 @@ using EFT.InventoryLogic;
 using EFT.UI;
 using HarmonyLib;
 using pitTeam.Modules;
-using SPT.Reflection.Patching;
+using SPTushonka.Reflection.Patching;
 using System.Reflection;
 using TMPro;
 
@@ -166,9 +166,6 @@ namespace pitTeam.Patches
 
     internal class TeammateBackpackSimpleStashLabelPatch : ModulePatch
     {
-        private static readonly FieldInfo SimpleGridNameField = AccessTools.Field(typeof(SimpleStashPanel), "_simpleGridName");
-        private static readonly FieldInfo ContainerNameField = AccessTools.Field(typeof(SimpleStashPanel), "_containerName");
-        private static readonly FieldInfo ContainerNamePanelField = AccessTools.Field(typeof(SimpleStashPanel), "_containerNamePanel");
 
         protected override MethodBase GetTargetMethod()
         {
@@ -186,17 +183,17 @@ namespace pitTeam.Patches
             }
 
             string title = TeammateBackpackInspection.GetActiveBackpackTitle();
-            if (SimpleGridNameField.GetValue(__instance) is TMP_Text gridName)
+            if (__instance._simpleGridName is { } gridName)
             {
                 gridName.text = title;
             }
 
-            if (ContainerNameField.GetValue(__instance) is TMP_Text containerName)
+            if (__instance._containerName is { } containerName)
             {
                 containerName.text = title;
             }
 
-            if (ContainerNamePanelField.GetValue(__instance) is UnityEngine.GameObject containerNamePanel)
+            if (__instance._containerNamePanel is { } containerNamePanel)
             {
                 containerNamePanel.SetActive(true);
             }

@@ -152,13 +152,13 @@ namespace pitTeam.BigBrain
             AICoreActionResult<BotLogicDecision, CoreActionResultParams>? dogFight = CombatCommon.TryGetDogFightDecision();
             if (dogFight != null)
             {
-                return dogFight.Value;
+                return dogFight;
             }
 
             AICoreActionResult<BotLogicDecision, CoreActionResultParams>? healDecision = CombatCommon.TryGetNeedHealDecision();
             if (healDecision != null)
             {
-                return healDecision.Value;
+                return healDecision;
             }
 
 
@@ -247,7 +247,7 @@ namespace pitTeam.BigBrain
 
                 if (Time.time < arrivedSettleUntil)
                 {
-                    return default;
+                    return FollowerCombatCommon.Continue();
                 }
 
                 complete = true;
@@ -342,7 +342,7 @@ namespace pitTeam.BigBrain
                     return new AICoreActionEnd("regroupMarksmanSupportOpportunity", true);
                 }
 
-                return default;
+                return FollowerCombatCommon.Continue();
             }
 
             if (currentDecision.Reason != null && currentDecision.Reason.StartsWith("regroup.run", System.StringComparison.Ordinal))
@@ -365,7 +365,7 @@ namespace pitTeam.BigBrain
                     return new AICoreActionEnd("regroupMarksmanSupportOpportunity", true);
                 }
 
-                return default;
+                return FollowerCombatCommon.Continue();
             }
 
             return CombatCommon.ShallEndCurrentDecision(currentDecision);
@@ -688,7 +688,7 @@ namespace pitTeam.BigBrain
                 return false;
             }
 
-            decision = healDecision.Value;
+            decision = healDecision;
             return true;
         }
 

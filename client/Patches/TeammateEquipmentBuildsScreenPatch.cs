@@ -1,3 +1,5 @@
+using System.Text.Json;
+using Il2CppInterop.Runtime;
 using Comfort.Common;
 using EFT;
 using EFT.Communications;
@@ -11,10 +13,9 @@ using EFT.UI.Health;
 using EFT.UI.Ragfair;
 using EFT.UI.Screens;
 using HarmonyLib;
-using Newtonsoft.Json;
-using SPT.Common.Http;
-using SPT.Common.Utils;
-using SPT.Reflection.Patching;
+using SPTushonka.Common.Utils;
+using SPTushonka.Reflection.Patching;
+using pitTeam.Utils;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -22,6 +23,8 @@ using System.Linq;
 using System.Reflection;
 using System.Threading.Tasks;
 using TMPro;
+using Mask = UnityEngine.UI.Mask;
+using SPTushonka.Reflection.Il2Cpp;
 using UnityEngine;
 using UnityEngine.UI;
 using ResultProfile = EFT.OtherPlayerProfile;
@@ -30,11 +33,6 @@ namespace pitTeam.Patches
 {
     internal static class TeammateEquipmentBuildsScreenFlow
     {
-        private static readonly FieldInfo ButtonRawTextField = AccessTools.Field(typeof(DefaultUIButton), "_rawText");
-        private static readonly FieldInfo BuildListWeightField = AccessTools.Field(typeof(EquipmentBuildListView), "_weight");
-        private static readonly FieldInfo ScreenSelectedBuildField = AccessTools.Field(typeof(EquipmentBuildsScreen), "_currentBuild");
-        private static readonly FieldInfo ScreenWeightField = AccessTools.Field(typeof(EquipmentBuildsScreen), "_weight");
-        private static readonly FieldInfo EditBuildOnlyAvailableToggleField = AccessTools.Field(typeof(EditBuildScreen), "_onlyAvailableToggle");
         private const string BuyKitRoute = "/singleplayer/pitfireteam/teammate/profile/buy-kit";
         private const float MarketPricesRefreshIntervalSeconds = 300f;
         private const double PrimaryWeaponBaseDiscount = 0.10;
@@ -62,8 +60,10 @@ namespace pitTeam.Patches
         private static EFT.InventoryLogic.BackEndInventoryController _backendInventoryController;
         private static EquipmentBuildsScreen _activeScreen;
         private static Action _profileBackOverrideAction;
+        private static IBaseScreenController<EEftScreenType> _profilePreviousScreen;
         private static bool _openingFromProfile;
         private static bool _returningToProfile;
+        private static bool _purchaseInProgress;
         private static bool _customizingBuildsScreen;
         private static bool _marketPricesRequestInFlight;
         private static bool _excludeExistingItems;
@@ -76,7 +76,7 @@ namespace pitTeam.Patches
         private static GameObject _buyConfirmOverlay;
         private static int _buyConfirmOverlayGeneration;
         private static readonly List<Action> BuyConfirmIconBindings = new List<Action>();
-        private static readonly MarketPriceSource BuildMarketPriceSource = new MarketPriceSource();
+        private static SupplyData _marketPriceSource;
         private static readonly Dictionary<int, BuildRowState> BuildRowStates = new Dictionary<int, BuildRowState>();
         private static readonly Dictionary<string, TraderWeaponOfferPricingPlan> TraderWeaponOfferPricingPlanCache = new Dictionary<string, TraderWeaponOfferPricingPlan>(StringComparer.Ordinal);
         private static readonly Dictionary<string, RagfairWeaponOfferPricingPlan> RagfairWeaponOfferPricingPlanCache = new Dictionary<string, RagfairWeaponOfferPricingPlan>(StringComparer.Ordinal);
@@ -101,7 +101,7 @@ namespace pitTeam.Patches
             return pitFireTeam.GetSocialUiText(key);
         }
 
-        public static void CaptureAndSuppressMissingItems(ref IEnumerable<Item> notFoundItems)
+        public static void CaptureAndSuppressMissingItems(ref Il2CppSystem.Collections.Generic.IEnumerable<Item> notFoundItems)
         {
             if (!ShouldCustomizeBuildsScreen || notFoundItems == null)
             {
@@ -116,12 +116,18 @@ namespace pitTeam.Patches
             // into GClass3452. The teammate buy screen needs the same availability
             // data for later purchase math, but should not present the stock "you
             // cannot equip this now" warning state.
-            notFoundItems = Array.Empty<Item>();
+            notFoundItems = new Il2CppSystem.Collections.Generic.List<Item>();
         }
 
         public static void Open(ResultProfile profile, EFT.IEftSession session, InventoryController inventoryController)
         {
-            if (profile == null || session == null || inventoryController == null)
+            if (OtherPlayerProfileScreenPatch.LoadoutStashRefreshRequired)
+            {
+                NotificationManager.DisplayWarningNotification(GetSocialUiText("LiveStashRefreshFailed"), ENotificationDurationType.Default);
+                return;
+            }
+
+            if (profile == null || session?.Profile == null || inventoryController == null)
             {
                 EFT.Communications.NotificationManager.DisplayWarningNotification(GetSocialUiText("KitLoadoutsOpenFailed"), ENotificationDurationType.Default);
                 pitFireTeam.Log.LogWarning("[UI] Buy loadout screen aborted: missing teammate profile, session, or inventory controller.");
@@ -135,10 +141,23 @@ namespace pitTeam.Patches
                 return;
             }
 
+            IHealthController healthController;
+            try
+            {
+                healthController = OtherPlayerProfileScreenPatch.CreateProfileHealthController(session.Profile.Clone());
+            }
+            catch (Exception ex)
+            {
+                pitFireTeam.Log.LogError($"[UI] Failed to prepare the teammate equipment builds screen: {ex}");
+                EFT.Communications.NotificationManager.DisplayWarningNotification(GetSocialUiText("KitLoadoutsOpenFailed"), ENotificationDurationType.Default);
+                return;
+            }
+
             _accountId = profile.AccountId;
             _profile = profile;
             _session = session;
             _profileBackOverrideAction = OtherPlayerProfileScreenPatch.ActiveBackOverrideAction;
+            _profilePreviousScreen = OtherPlayerProfileScreenPatch.ActiveProfileScreen?.ScreenController?.PreviousScreen;
             _openingFromProfile = true;
             _returningToProfile = false;
             _customizingBuildsScreen = true;
@@ -155,7 +174,6 @@ namespace pitTeam.Patches
             OtherPlayerProfileScreenPatch.DisableMenuTaskBarForReturnOverride();
             RequestMarketPrices(session, forceRefresh: false);
 
-            IHealthController healthController = OtherPlayerProfileScreenPatch.CreateProfileHealthController(session.Profile?.Health);
             new EquipmentBuildsScreen.EquipmentBuildsScreenController(session, backendController, healthController, backendController.Inventory.Equipment)
                 .ShowScreen(EScreenState.Queued);
 
@@ -250,6 +268,13 @@ namespace pitTeam.Patches
                 return false;
             }
 
+            if (_purchaseInProgress || _returningToProfile) return true;
+            if (_buyConfirmOverlay != null)
+            {
+                CloseBuyConfirmOverlay();
+                return true;
+            }
+
             ReturnToProfile();
             return true;
         }
@@ -261,6 +286,7 @@ namespace pitTeam.Patches
                 return false;
             }
 
+            if (_purchaseInProgress || _returningToProfile || _buyConfirmOverlay != null) return true;
             if (!TryCreateBuyQuote(out EquipmentBuildBuyQuote quote))
             {
                 EFT.Communications.NotificationManager.DisplayWarningNotification(GetSocialUiText("KitLoadoutPriceFailed"), ENotificationDurationType.Default);
@@ -277,11 +303,20 @@ namespace pitTeam.Patches
             return true;
         }
 
-        public static void FinishReturnIfMatches(string accountId)
+        public static void FinishReturnIfMatches(OtherPlayerProfileScreen screen, string accountId)
         {
             if (!_returningToProfile || string.IsNullOrWhiteSpace(accountId) || !string.Equals(accountId, _accountId, StringComparison.Ordinal))
             {
                 return;
+            }
+
+            // Back and a completed purchase both open a fresh profile. Replace the
+            // closed kit/profile pair in history with the original profile's parent.
+            var controller = screen.ScreenController;
+            if (_profilePreviousScreen != null && controller?.PreviousScreen?.ScreenType == EEftScreenType.EquipmentBuilds)
+            {
+                controller.PreviousScreen = _profilePreviousScreen;
+                Modules.Logger.LogInfo("[UI] Restored teammate profile Back destination after Kit Loadouts.");
             }
 
             ClearReturnState();
@@ -289,7 +324,7 @@ namespace pitTeam.Patches
 
         private static bool TryResolveBackendController(EFT.IEftSession session, InventoryController inventoryController, out EFT.InventoryLogic.BackEndInventoryController backendController)
         {
-            backendController = inventoryController as EFT.InventoryLogic.BackEndInventoryController;
+            backendController = inventoryController?.TryCast<EFT.InventoryLogic.BackEndInventoryController>();
             if (backendController != null)
             {
                 _backendInventoryController = backendController;
@@ -298,7 +333,7 @@ namespace pitTeam.Patches
 
             if (_backendInventoryController?.Profile != null
                 && session?.Profile != null
-                && ReferenceEquals(_backendInventoryController.Profile, session.Profile))
+                && _backendInventoryController.Profile.Pointer == session.Profile.Pointer)
             {
                 backendController = _backendInventoryController;
                 return true;
@@ -322,23 +357,36 @@ namespace pitTeam.Patches
             }
 
             _returningToProfile = true;
-            OtherPlayerProfileScreenPatch.PrepareReturnOverride(_profileBackOverrideAction);
-            ItemUiContext.Instance.ShowPlayerProfileScreen(_accountId, EItemViewType.OtherPlayerProfile)
-                .ContinueWith(task =>
-                {
-                    if (task.IsFaulted || task.IsCanceled || task.Result == null)
-                    {
-                        pitFireTeam.Log.LogError("[UI] Failed to return from teammate equipment builds screen to teammate profile.");
-                        if (task.Exception != null)
-                        {
-                            pitFireTeam.Log.LogError(task.Exception);
-                        }
+            ReturnToProfileAsync(_accountId, _profileBackOverrideAction).HandleExceptions();
+        }
 
-                        Clear();
-                        OtherPlayerProfileScreenPatch.RestoreMenuTaskBarForReturnOverride();
-                    }
-                }, System.Threading.Tasks.TaskScheduler.FromCurrentSynchronizationContext())
-                .HandleExceptions();
+        private static async Task ReturnToProfileAsync(string accountId, Action backOverride)
+        {
+            OtherPlayerProfileScreenPatch.PrepareReturnOverride(backOverride);
+            try
+            {
+                var controller = await ItemUiContext.Instance.ShowPlayerProfileScreen(accountId, EItemViewType.OtherPlayerProfile);
+                if (controller != null) return;
+                pitFireTeam.Log.LogError("[UI] No profile was returned after Kit Loadouts.");
+            }
+            catch (Exception ex)
+            {
+                pitFireTeam.Log.LogError($"[UI] Failed to return from Kit Loadouts: {ex}");
+            }
+
+            if (!_returningToProfile || _accountId != accountId) return;
+            if (OtherPlayerProfileScreenPatch.PendingBackOverrideAction == backOverride)
+                OtherPlayerProfileScreenPatch.ClearPendingReturnOverride();
+            _returningToProfile = false;
+            // Keep the teammate purchase intercepts and taskbar lock while the shop
+            // remains visible. Otherwise the Buy button could equip the player.
+            if (!_customizingBuildsScreen || _activeScreen == null)
+            {
+                Clear();
+                OtherPlayerProfileScreenPatch.RestoreMenuTaskBarForReturnOverride();
+                backOverride?.Invoke();
+            }
+            NotificationManager.DisplayWarningNotification(GetSocialUiText("KitLoadoutsOpenFailed"), ENotificationDurationType.Default);
         }
 
         public static void HandleScreenClosed()
@@ -397,6 +445,7 @@ namespace pitTeam.Patches
             _profile = null;
             _session = null;
             _profileBackOverrideAction = null;
+            _profilePreviousScreen = null;
             _openingFromProfile = false;
             _returningToProfile = false;
             _excludeExistingItems = false;
@@ -428,7 +477,7 @@ namespace pitTeam.Patches
                 EquipButton = equipButton,
                 EquipButtonText = equipButton?.HeaderText,
                 EquipButtonFontSize = equipButton?.HeaderSize ?? 18,
-                EquipButtonRawText = equipButton != null && ButtonRawTextField?.GetValue(equipButton) is bool rawText && rawText,
+                EquipButtonRawText = equipButton != null && equipButton._rawText,
                 EquipButtonInteractable = equipButton?.Interactable ?? false,
                 EquipButtonLabel = equipButtonTransform?.GetComponentInChildren<TMP_Text>(true),
                 EquipButtonLabelText = equipButtonTransform?.GetComponentInChildren<TMP_Text>(true)?.text,
@@ -652,7 +701,7 @@ namespace pitTeam.Patches
         private static bool TryCreateBuyQuote(out EquipmentBuildBuyQuote quote)
         {
             quote = null;
-            EFT.UI.Builds.EquipmentBuild selectedBuild = ScreenSelectedBuildField?.GetValue(_activeScreen) as EFT.UI.Builds.EquipmentBuild;
+            EFT.UI.Builds.EquipmentBuild selectedBuild = _activeScreen?._currentBuild;
             if (selectedBuild?.Equipment == null)
             {
                 return false;
@@ -714,7 +763,7 @@ namespace pitTeam.Patches
                     continue;
                 }
 
-                if (EFT.InventoryLogic.CurrencyUtil.TryGetCurrencyType(new MongoID?(item.TemplateId), out ECurrencyType currencyType)
+                if (EFT.InventoryLogic.CurrencyUtil.TryGetCurrencyType(new Il2CppSystem.Nullable<MongoID>(item.TemplateId), out ECurrencyType currencyType)
                     && currencyType == ECurrencyType.RUB
                     && !IsLockedForStashUse(item))
                 {
@@ -772,7 +821,7 @@ namespace pitTeam.Patches
                 return;
             }
 
-            GameObject overlayRoot = new GameObject("pitFireTeam_BuyLoadoutConfirmOverlay", typeof(RectTransform), typeof(Image));
+            GameObject overlayRoot = new GameObject("pitFireTeam_BuyLoadoutConfirmOverlay", Il2CppType.Of<RectTransform>(), Il2CppType.Of<Image>());
             overlayRoot.transform.SetParent(overlayParent, false);
             RectTransform overlayRect = overlayRoot.GetComponent<RectTransform>();
             Stretch(overlayRect);
@@ -783,7 +832,7 @@ namespace pitTeam.Patches
             overlayImage.raycastTarget = true;
             _buyConfirmOverlay = overlayRoot;
 
-            GameObject panel = new GameObject("pitFireTeam_BuyLoadoutConfirmPanel", typeof(RectTransform), typeof(Image));
+            GameObject panel = new GameObject("pitFireTeam_BuyLoadoutConfirmPanel", Il2CppType.Of<RectTransform>(), Il2CppType.Of<Image>());
             panel.transform.SetParent(overlayRoot.transform, false);
             RectTransform panelRect = panel.GetComponent<RectTransform>();
             panelRect.anchorMin = new Vector2(0.5f, 0.5f);
@@ -798,7 +847,7 @@ namespace pitTeam.Patches
             panelImage.color = new Color(0.02f, 0.02f, 0.02f, 0.98f);
             panelImage.raycastTarget = true;
 
-            GameObject header = new GameObject("pitFireTeam_BuyLoadoutConfirmHeader", typeof(RectTransform), typeof(Image));
+            GameObject header = new GameObject("pitFireTeam_BuyLoadoutConfirmHeader", Il2CppType.Of<RectTransform>(), Il2CppType.Of<Image>());
             header.transform.SetParent(panel.transform, false);
             RectTransform headerRect = header.GetComponent<RectTransform>();
             headerRect.anchorMin = new Vector2(0f, 1f);
@@ -898,7 +947,7 @@ namespace pitTeam.Patches
             Button fallbackBuyButton,
             TextMeshProUGUI fallbackBuyButtonLabel)
         {
-            GameObject scrollObject = new GameObject("pitFireTeam_BuyLoadoutInteractiveBodyScroll", typeof(RectTransform), typeof(ScrollRect));
+            GameObject scrollObject = new GameObject("pitFireTeam_BuyLoadoutInteractiveBodyScroll", Il2CppType.Of<RectTransform>(), Il2CppType.Of<ScrollRect>());
             scrollObject.transform.SetParent(parent, false);
             RectTransform scrollRectTransform = scrollObject.GetComponent<RectTransform>();
             scrollRectTransform.anchorMin = new Vector2(0f, 0f);
@@ -906,7 +955,7 @@ namespace pitTeam.Patches
             scrollRectTransform.offsetMin = new Vector2(28f, 72f);
             scrollRectTransform.offsetMax = new Vector2(-28f, -42f);
 
-            GameObject viewportObject = new GameObject("pitFireTeam_BuyLoadoutInteractiveBodyViewport", typeof(RectTransform), typeof(Image), typeof(Mask));
+            GameObject viewportObject = new GameObject("pitFireTeam_BuyLoadoutInteractiveBodyViewport", Il2CppType.Of<RectTransform>(), Il2CppType.Of<Image>(), Il2CppType.Of<Mask>());
             viewportObject.transform.SetParent(scrollObject.transform, false);
             RectTransform viewportRect = viewportObject.GetComponent<RectTransform>();
             Stretch(viewportRect);
@@ -918,7 +967,7 @@ namespace pitTeam.Patches
             Mask mask = viewportObject.GetComponent<Mask>();
             mask.showMaskGraphic = false;
 
-            GameObject contentObject = new GameObject("pitFireTeam_BuyLoadoutInteractiveBodyContent", typeof(RectTransform));
+            GameObject contentObject = new GameObject("pitFireTeam_BuyLoadoutInteractiveBodyContent", Il2CppType.Of<RectTransform>());
             contentObject.transform.SetParent(viewportObject.transform, false);
             RectTransform contentRect = contentObject.GetComponent<RectTransform>();
             contentRect.anchorMin = new Vector2(0f, 1f);
@@ -1000,7 +1049,7 @@ namespace pitTeam.Patches
                 rowY -= 52f;
             }
 
-            GameObject purchasedObject = new GameObject("pitFireTeam_BuyLoadoutInteractivePurchasedItems", typeof(RectTransform));
+            GameObject purchasedObject = new GameObject("pitFireTeam_BuyLoadoutInteractivePurchasedItems", Il2CppType.Of<RectTransform>());
             purchasedObject.transform.SetParent(contentObject.transform, false);
             RectTransform purchasedRect = purchasedObject.GetComponent<RectTransform>();
             purchasedRect.anchorMin = new Vector2(0f, 1f);
@@ -1022,7 +1071,7 @@ namespace pitTeam.Patches
                 return null;
             }
 
-            GameObject rowObject = new GameObject("pitFireTeam_BuyLoadoutStashItemRow", typeof(RectTransform));
+            GameObject rowObject = new GameObject("pitFireTeam_BuyLoadoutStashItemRow", Il2CppType.Of<RectTransform>());
             rowObject.transform.SetParent(parent, false);
             RectTransform rowRect = rowObject.GetComponent<RectTransform>();
             rowRect.anchorMin = new Vector2(0f, 1f);
@@ -1126,7 +1175,7 @@ namespace pitTeam.Patches
 
         private static void CreateOverlayPurchaseItemRow(Transform parent, UsedStashItemSummary item, float rowY, List<OverlayItemIconRequest> pendingIconLoads, int iconGeneration)
         {
-            GameObject rowObject = new GameObject("pitFireTeam_BuyLoadoutPurchaseItemRow", typeof(RectTransform));
+            GameObject rowObject = new GameObject("pitFireTeam_BuyLoadoutPurchaseItemRow", Il2CppType.Of<RectTransform>());
             rowObject.transform.SetParent(parent, false);
             RectTransform rowRect = rowObject.GetComponent<RectTransform>();
             rowRect.anchorMin = new Vector2(0f, 1f);
@@ -1142,7 +1191,7 @@ namespace pitTeam.Patches
 
         private static void CreateOverlayItemIcon(Transform parent, string templateId, Vector2 anchoredPosition, List<OverlayItemIconRequest> pendingIconLoads, int iconGeneration)
         {
-            GameObject frameObject = new GameObject("pitFireTeam_BuyLoadoutItemIconFrame", typeof(RectTransform), typeof(Image));
+            GameObject frameObject = new GameObject("pitFireTeam_BuyLoadoutItemIconFrame", Il2CppType.Of<RectTransform>(), Il2CppType.Of<Image>());
             frameObject.transform.SetParent(parent, false);
             RectTransform frameRect = frameObject.GetComponent<RectTransform>();
             frameRect.anchorMin = new Vector2(0f, 0.5f);
@@ -1155,7 +1204,7 @@ namespace pitTeam.Patches
             frame.color = new Color(0.12f, 0.12f, 0.12f, 1f);
             frame.raycastTarget = false;
 
-            GameObject iconObject = new GameObject("pitFireTeam_BuyLoadoutItemIcon", typeof(RectTransform), typeof(Image));
+            GameObject iconObject = new GameObject("pitFireTeam_BuyLoadoutItemIcon", Il2CppType.Of<RectTransform>(), Il2CppType.Of<Image>());
             iconObject.transform.SetParent(frameObject.transform, false);
             RectTransform iconRect = iconObject.GetComponent<RectTransform>();
             iconRect.anchorMin = Vector2.zero;
@@ -1196,7 +1245,7 @@ namespace pitTeam.Patches
 
         private static void CreateOverlayDivider(Transform parent)
         {
-            GameObject dividerObject = new GameObject("pitFireTeam_BuyLoadoutItemDivider", typeof(RectTransform), typeof(Image));
+            GameObject dividerObject = new GameObject("pitFireTeam_BuyLoadoutItemDivider", Il2CppType.Of<RectTransform>(), Il2CppType.Of<Image>());
             dividerObject.transform.SetParent(parent, false);
             RectTransform dividerRect = dividerObject.GetComponent<RectTransform>();
             dividerRect.anchorMin = new Vector2(0f, 0f);
@@ -1245,17 +1294,18 @@ namespace pitTeam.Patches
 
                 if (icon?.Changed != null)
                 {
-                    BuyConfirmIconBindings.Add(icon.Changed.Bind(() =>
+                    var unbind = icon.Changed.Bind(() =>
                     {
                         if (IsOverlayIconRequestActive(image, iconGeneration) && icon.Sprite != null)
                         {
                             image.sprite = icon.Sprite;
                             image.enabled = true;
                         }
-                    }));
+                    });
+                    BuyConfirmIconBindings.Add(unbind.Invoke);
                 }
 
-                ItemViewFactory.GetItemSpriteAsync(item, 1)
+                ItemViewFactory.GetItemSpriteAsync(item, 1).AsManaged()
                     .ContinueWith(task =>
                     {
                         AssignLoadedItemIconWithRetry(image, item, templateId, task, retryAttempted: false, iconGeneration);
@@ -1300,7 +1350,7 @@ namespace pitTeam.Patches
                 return;
             }
 
-            ItemViewFactory.GetItemSpriteAsync(item, 1)
+            ItemViewFactory.GetItemSpriteAsync(item, 1).AsManaged()
                 .ContinueWith(retryTask =>
                 {
                     AssignLoadedItemIconWithRetry(image, item, templateId, retryTask, retryAttempted: true, iconGeneration);
@@ -1364,7 +1414,7 @@ namespace pitTeam.Patches
                 return;
             }
 
-            GameObject overlayRoot = new GameObject("pitFireTeam_BuyLoadoutNotEnoughResourcesOverlay", typeof(RectTransform), typeof(Image));
+            GameObject overlayRoot = new GameObject("pitFireTeam_BuyLoadoutNotEnoughResourcesOverlay", Il2CppType.Of<RectTransform>(), Il2CppType.Of<Image>());
             overlayRoot.transform.SetParent(overlayParent, false);
             RectTransform overlayRect = overlayRoot.GetComponent<RectTransform>();
             Stretch(overlayRect);
@@ -1374,7 +1424,7 @@ namespace pitTeam.Patches
             overlayImage.color = new Color(0f, 0f, 0f, 0.62f);
             overlayImage.raycastTarget = true;
 
-            GameObject panel = new GameObject("pitFireTeam_BuyLoadoutNotEnoughResourcesPanel", typeof(RectTransform), typeof(Image));
+            GameObject panel = new GameObject("pitFireTeam_BuyLoadoutNotEnoughResourcesPanel", Il2CppType.Of<RectTransform>(), Il2CppType.Of<Image>());
             panel.transform.SetParent(overlayRoot.transform, false);
             RectTransform panelRect = panel.GetComponent<RectTransform>();
             panelRect.anchorMin = new Vector2(0.5f, 0.5f);
@@ -1386,7 +1436,7 @@ namespace pitTeam.Patches
             panelImage.color = new Color(0.02f, 0.02f, 0.02f, 0.98f);
             panelImage.raycastTarget = true;
 
-            GameObject header = new GameObject("pitFireTeam_BuyLoadoutNotEnoughResourcesHeader", typeof(RectTransform), typeof(Image));
+            GameObject header = new GameObject("pitFireTeam_BuyLoadoutNotEnoughResourcesHeader", Il2CppType.Of<RectTransform>(), Il2CppType.Of<Image>());
             header.transform.SetParent(panel.transform, false);
             RectTransform headerRect = header.GetComponent<RectTransform>();
             headerRect.anchorMin = new Vector2(0f, 1f);
@@ -1479,6 +1529,8 @@ namespace pitTeam.Patches
                 return;
             }
 
+            if (_purchaseInProgress || _returningToProfile) return;
+            _purchaseInProgress = true;
             SetBuyScreenBusy(true);
             try
             {
@@ -1488,35 +1540,29 @@ namespace pitTeam.Patches
                     throw new InvalidOperationException("Selected teammate kit equipment was unavailable for purchase.");
                 }
 
-                string responseJson = await Task.Run(() => RequestHandler.PostJson(
-                    BuyKitRoute,
-                    SerializeBody(new FriendlyTeammateBuyKitRequest
-                    {
-                        aid = _accountId,
-                        items = serializedEquipment,
-                        price = quote.FinalPrice,
-                        useItemsInStash = quote.ExcludeExistingItems,
-                        usedItems = quote.UsedStashItems
-                            .SelectMany(item => item.ExactItems ?? new List<FriendlyTeammateBuyKitUsedItem>())
-                            .Select(CloneExactStashItem)
-                            .ToArray()
-                    })));
-
-                FriendlyTeammateBodyResponse<FriendlyTeammateBuyKitResponse> response =
-                    DeserializeBodySuccess<FriendlyTeammateBuyKitResponse>(responseJson);
-
-                OtherPlayerProfileScreenPatch.ApplyServerSavedPlayerStash(
-                    _session?.Profile,
-                    _backendInventoryController,
-                    _session?.RagFair,
-                    response?.data?.playerStashItems);
+                var session = _session;
+                var controller = _backendInventoryController;
+                var request = new FriendlyTeammateBuyKitRequest
+                {
+                    aid = _accountId,
+                    items = serializedEquipment,
+                    price = quote.FinalPrice,
+                    useItemsInStash = quote.ExcludeExistingItems,
+                    usedItems = quote.UsedStashItems
+                        .SelectMany(item => item.ExactItems ?? new List<FriendlyTeammateBuyKitUsedItem>())
+                        .Select(CloneExactStashItem)
+                        .ToArray()
+                };
+                await OtherPlayerProfileScreenPatch.PostLoadoutChangeAsync<FriendlyTeammateBuyKitResponse>(
+                    BuyKitRoute, request, response => OtherPlayerProfileScreenPatch.ApplyServerSavedPlayerStash(
+                        session?.Profile, controller, session?.RagFair, response.playerStashItems));
 
                 Modules.Logger.LogInfo($"[UI] Teammate equipment build {GetQuoteActionButtonText(quote)} completed: build='{quote.BuildName}', price={quote.FinalPrice}, useItemsInStash={quote.ExcludeExistingItems}.");
 
                 // The server has already saved the teammate's new Default gear here, so the
                 // roster portrait can be regenerated from the updated profile when My Squad
                 // is injected again.
-                Components.SquadControlMenuUi.RequestRosterTileRefreshOnNextInject(_accountId);
+                Components.SquadControlMenuUi.RequestRosterTileRefreshOnNextInject(request.aid);
 
                 CloseBuyConfirmOverlay();
                 ReturnToProfile();
@@ -1529,6 +1575,7 @@ namespace pitTeam.Patches
             }
             finally
             {
+                _purchaseInProgress = false;
                 SetBuyScreenBusy(false);
             }
         }
@@ -1583,36 +1630,6 @@ namespace pitTeam.Patches
             }
         }
 
-        private static string SerializeBody(object body)
-        {
-            return body.ToJson(GetDefaultJsonConverters());
-        }
-
-        private static FriendlyTeammateBodyResponse<T> DeserializeBodySuccess<T>(string responseJson)
-        {
-            if (string.IsNullOrWhiteSpace(responseJson))
-            {
-                return null;
-            }
-
-            FriendlyTeammateBodyResponse<T> body = JsonConvert.DeserializeObject<FriendlyTeammateBodyResponse<T>>(responseJson);
-            if (body != null && body.err != 0)
-            {
-                throw new InvalidOperationException(body.errmsg ?? "Unknown teammate backend error");
-            }
-
-            return body;
-        }
-
-        private static JsonConverter[] GetDefaultJsonConverters()
-        {
-            Type converterClass = typeof(AbstractGame).Assembly
-                .GetTypes()
-                .First(type => type.GetField("Converters", BindingFlags.Static | BindingFlags.Public) != null);
-
-            return Traverse.Create(converterClass).Field<JsonConverter[]>("Converters").Value;
-        }
-
         private static DefaultUIButton CreateOverlayActionButton(Transform parent, Vector2 anchoredPosition, Vector2 size)
         {
             DefaultUIButton template = FindEquipButtonTransform(_activeScreen?.transform)?.GetComponent<DefaultUIButton>();
@@ -1642,7 +1659,7 @@ namespace pitTeam.Patches
 
         private static Button CreateFallbackOverlayActionButton(Transform parent, Vector2 anchoredPosition, Vector2 size, string text)
         {
-            GameObject buttonObject = new GameObject("pitFireTeam_BuyLoadoutConfirmFallbackButton", typeof(RectTransform), typeof(Image), typeof(Button));
+            GameObject buttonObject = new GameObject("pitFireTeam_BuyLoadoutConfirmFallbackButton", Il2CppType.Of<RectTransform>(), Il2CppType.Of<Image>(), Il2CppType.Of<Button>());
             buttonObject.transform.SetParent(parent, false);
             RectTransform rect = buttonObject.GetComponent<RectTransform>();
             rect.anchorMin = new Vector2(0.5f, 0f);
@@ -1665,7 +1682,7 @@ namespace pitTeam.Patches
 
         private static Button CreateOverlayCloseButton(Transform parent, string name)
         {
-            GameObject buttonObject = new GameObject(name, typeof(RectTransform), typeof(Image), typeof(Button));
+            GameObject buttonObject = new GameObject(name, Il2CppType.Of<RectTransform>(), Il2CppType.Of<Image>(), Il2CppType.Of<Button>());
             buttonObject.transform.SetParent(parent, false);
 
             RectTransform rect = buttonObject.GetComponent<RectTransform>();
@@ -1686,7 +1703,7 @@ namespace pitTeam.Patches
 
         private static GameObject CreateOverlayText(string name, string text, float size, TextAlignmentOptions alignment)
         {
-            GameObject textObject = new GameObject(name, typeof(RectTransform), typeof(TextMeshProUGUI));
+            GameObject textObject = new GameObject(name, Il2CppType.Of<RectTransform>(), Il2CppType.Of<TextMeshProUGUI>());
             TextMeshProUGUI label = textObject.GetComponent<TextMeshProUGUI>();
             label.text = text;
             label.fontSize = size;
@@ -1698,7 +1715,7 @@ namespace pitTeam.Patches
 
         private static void CreateScrollableOverlayText(Transform parent, string name, string text, float size, Vector2 offsetMin, Vector2 offsetMax, int lineCount)
         {
-            GameObject scrollObject = new GameObject(name, typeof(RectTransform), typeof(ScrollRect));
+            GameObject scrollObject = new GameObject(name, Il2CppType.Of<RectTransform>(), Il2CppType.Of<ScrollRect>());
             scrollObject.transform.SetParent(parent, false);
             RectTransform scrollRectTransform = scrollObject.GetComponent<RectTransform>();
             scrollRectTransform.anchorMin = new Vector2(0f, 0f);
@@ -1706,7 +1723,7 @@ namespace pitTeam.Patches
             scrollRectTransform.offsetMin = offsetMin;
             scrollRectTransform.offsetMax = offsetMax;
 
-            GameObject viewportObject = new GameObject($"{name}_Viewport", typeof(RectTransform), typeof(Image), typeof(Mask));
+            GameObject viewportObject = new GameObject($"{name}_Viewport", Il2CppType.Of<RectTransform>(), Il2CppType.Of<Image>(), Il2CppType.Of<Mask>());
             viewportObject.transform.SetParent(scrollObject.transform, false);
             RectTransform viewportRect = viewportObject.GetComponent<RectTransform>();
             Stretch(viewportRect);
@@ -1915,7 +1932,7 @@ namespace pitTeam.Patches
 
         private static Toggle ResolveEditBuildOnlyAvailableToggleTemplate()
         {
-            return EditBuildOnlyAvailableToggleField?.GetValue(CommonUI.Instance?.EditBuildScreen) as Toggle
+            return CommonUI.Instance?.EditBuildScreen?._onlyAvailableToggle
                 ?? CommonUI.Instance?.EditBuildScreen?.transform.Find("Toggle Group/OnlyAvailable")?.GetComponent<Toggle>()
                 ?? FindChildRecursive(CommonUI.Instance?.EditBuildScreen?.transform, "OnlyAvailable")?.GetComponent<Toggle>();
         }
@@ -1954,8 +1971,8 @@ namespace pitTeam.Patches
                 return;
             }
 
-            EFT.UI.Builds.EquipmentBuild selectedBuild = ScreenSelectedBuildField?.GetValue(screen) as EFT.UI.Builds.EquipmentBuild;
-            HealthParameterPanel weightPanel = ScreenWeightField?.GetValue(screen) as HealthParameterPanel;
+            EFT.UI.Builds.EquipmentBuild selectedBuild = screen?._currentBuild;
+            HealthParameterPanel weightPanel = screen?._weight;
             if (selectedBuild == null || weightPanel == null)
             {
                 return;
@@ -1979,7 +1996,7 @@ namespace pitTeam.Patches
 
         private static void ApplyBuildListPrice(EquipmentBuildListView view, EFT.UI.Builds.EquipmentBuild build)
         {
-            HealthParameterPanel weightPanel = BuildListWeightField?.GetValue(view) as HealthParameterPanel;
+            HealthParameterPanel weightPanel = view?._weight;
             if (weightPanel == null || build == null)
             {
                 return;
@@ -2469,10 +2486,13 @@ namespace pitTeam.Patches
                 return 0.0;
             }
 
+            IBasePriceSource priceSource = GetBasePriceSource(item.TemplateId);
+            if (priceSource == null) return 0.0;
+
             double price = EFT.Trading.PriceCalculator.CalculateBuyoutBasePriceForSingleItem(
                 item,
                 0,
-                BuildMarketPriceSource,
+                priceSource,
                 true);
 
             return price > 0.0
@@ -3058,7 +3078,7 @@ namespace pitTeam.Patches
                 handbookId: handbookId,
                 linkedSearchId: string.Empty,
                 neededSearchId: string.Empty,
-                buildItems: new Dictionary<string, int>(),
+                buildItems: new Il2CppSystem.Collections.Generic.Dictionary<string, int>(),
                 buildCount: 0,
                 updateOfferCount: false);
 
@@ -3754,7 +3774,8 @@ namespace pitTeam.Patches
 
             try
             {
-                return BuildMarketPriceSource.GetBasePrice(new MongoID(templateId));
+                var id = new MongoID(templateId);
+                return GetBasePriceSource(id)?.GetBasePrice(id) ?? 0.0;
             }
             catch
             {
@@ -3779,7 +3800,9 @@ namespace pitTeam.Patches
             // contents, and armor can carry plate inserts. Keep price, requirement,
             // and stash-match math on the same explicit recursive traversal so the
             // confirmation quote cannot silently ignore nested gear.
-            item.GetAllItemsNonAlloc(items, false, true);
+            var nativeItems = new Il2CppSystem.Collections.Generic.List<Item>();
+            item.GetAllItemsNonAlloc(nativeItems, false, true);
+            items.AddRange(nativeItems);
             return items;
         }
 
@@ -3808,7 +3831,9 @@ namespace pitTeam.Patches
                 }
             }
 
-            equipment.GetAllItemsFromCollectionNonAlloc(allItems);
+            var nativeItems = new Il2CppSystem.Collections.Generic.List<Item>();
+            equipment.GetAllItemsFromCollectionNonAlloc(nativeItems);
+            allItems.AddRange(nativeItems);
 
             HashSet<string> seenItemIds = new HashSet<string>(StringComparer.Ordinal);
             List<Item> result = new List<Item>();
@@ -3865,10 +3890,10 @@ namespace pitTeam.Patches
             // This is the same market-facing price table Ragfair uses to update
             // handbook node prices. It is a better visible estimate than Prapor's
             // sell-to-trader value and is cheap enough to cache per screen session.
-            session.RagfairGetPrices(new Callback<Dictionary<string, float>>(HandleMarketPricesReceived));
+            session.RagfairGetPrices(new Action<Result<Il2CppSystem.Collections.Generic.Dictionary<string, float>>>(HandleMarketPricesReceived));
         }
 
-        private static void HandleMarketPricesReceived(Result<Dictionary<string, float>> result)
+        private static void HandleMarketPricesReceived(Result<Il2CppSystem.Collections.Generic.Dictionary<string, float>> result)
         {
             _marketPricesRequestInFlight = false;
             if (!result.Succeed || result.Value == null)
@@ -3877,7 +3902,14 @@ namespace pitTeam.Patches
                 return;
             }
 
-            _marketPrices = new Dictionary<string, float>(result.Value);
+            var marketPrices = result.Value.ToDictionary(pair => pair.Key, pair => pair.Value);
+            var nativePrices = new Il2CppSystem.Collections.Generic.Dictionary<string, double>();
+            foreach (var pair in marketPrices)
+            {
+                if (pair.Value > 0f && float.IsFinite(pair.Value)) nativePrices.Add(pair.Key, pair.Value);
+            }
+            _marketPriceSource = new SupplyData { MarketPrices = nativePrices };
+            _marketPrices = marketPrices;
             _marketPricesUpdatedAt = Time.realtimeSinceStartup;
             TraderWeaponOfferPricingPlanCache.Clear();
             RagfairWeaponOfferPricingPlanCache.Clear();
@@ -3974,7 +4006,7 @@ namespace pitTeam.Patches
                 // Buying for a teammate only needs a selected kit here; the confirmation owns resources.
                 EFT.UI.Builds.EquipmentBuild selectedBuild = _activeScreen == null
                     ? null
-                    : ScreenSelectedBuildField?.GetValue(_activeScreen) as EFT.UI.Builds.EquipmentBuild;
+                    : _activeScreen?._currentBuild;
                 button.Interactable = selectedBuild?.Equipment != null;
             }
 
@@ -4313,24 +4345,11 @@ namespace pitTeam.Patches
             public bool? WeightIconPreserveAspect;
         }
 
-        private sealed class MarketPriceSource : IBasePriceSource
+        private static IBasePriceSource GetBasePriceSource(MongoID templateId)
         {
-            public double GetBasePrice(MongoID itemId)
-            {
-                // Prefer the live /client/items/prices table; handbook remains a safe
-                // fallback for templates absent from the returned market map.
-                if (_marketPrices != null && _marketPrices.TryGetValue(itemId, out float marketPrice) && marketPrice > 0f)
-                {
-                    return marketPrice;
-                }
-
-                if (Singleton<EFT.HandBook.Handbook>.Instantiated)
-                {
-                    return Singleton<EFT.HandBook.Handbook>.Instance.GetBasePrice(itemId);
-                }
-
-                return 0.0;
-            }
+            if (_marketPrices?.TryGetValue(templateId, out float marketPrice) == true && marketPrice > 0f && float.IsFinite(marketPrice))
+                return _marketPriceSource;
+            return Singleton<EFT.HandBook.Handbook>.Instantiated ? Singleton<EFT.HandBook.Handbook>.Instance : null;
         }
     }
 
@@ -4387,7 +4406,7 @@ namespace pitTeam.Patches
         }
 
         [PatchPrefix]
-        private static void PatchPrefix(ref IEnumerable<Item> notFoundItems)
+        private static void PatchPrefix(ref Il2CppSystem.Collections.Generic.IEnumerable<Item> notFoundItems)
         {
             TeammateEquipmentBuildsScreenFlow.CaptureAndSuppressMissingItems(ref notFoundItems);
         }
@@ -4397,7 +4416,7 @@ namespace pitTeam.Patches
     {
         protected override MethodBase GetTargetMethod()
         {
-            return AccessTools.Method(typeof(EquipmentBuildsScreen), nameof(EquipmentBuildsScreen.CG_Awake));
+            return AccessTools.Method(typeof(EquipmentBuildsScreen), nameof(EquipmentBuildsScreen._Awake_b__55_0));
         }
 
         [PatchPrefix]
@@ -4411,7 +4430,7 @@ namespace pitTeam.Patches
     {
         protected override MethodBase GetTargetMethod()
         {
-            return AccessTools.Method(typeof(EquipmentBuildsScreen), nameof(EquipmentBuildsScreen.CG_Awake1));
+            return AccessTools.Method(typeof(EquipmentBuildsScreen), nameof(EquipmentBuildsScreen._Awake_b__55_1));
         }
 
         [PatchPrefix]
@@ -4505,15 +4524,15 @@ namespace pitTeam.Patches
         protected override MethodBase GetTargetMethod()
         {
             return AccessTools.Method(
-                typeof(EquipmentBuildListView),
-                "Show",
-                new[] { typeof(EFT.UI.BuildWrapper<EFT.UI.Builds.EquipmentBuild>), typeof(ValueTuple<float, float, float>?) });
+                typeof(EquipmentBuildsScreen),
+                nameof(EquipmentBuildsScreen._UpdateBuildList_b__60_3),
+                new[] { typeof(EquipmentBuildsScreen.EquipmentBuildWrapper), typeof(EquipmentBuildListView) });
         }
 
         [PatchPostfix]
-        private static void PatchPostfix(EquipmentBuildListView __instance, EFT.UI.BuildWrapper<EFT.UI.Builds.EquipmentBuild> buildWrapper)
+        private static void PatchPostfix(EquipmentBuildsScreen.EquipmentBuildWrapper equipmentBuildWrapper, EquipmentBuildListView view)
         {
-            TeammateEquipmentBuildsScreenFlow.ApplyBuildListRow(__instance, buildWrapper);
+            TeammateEquipmentBuildsScreenFlow.ApplyBuildListRow(view, equipmentBuildWrapper);
         }
     }
 }

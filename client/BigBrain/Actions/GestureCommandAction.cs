@@ -50,6 +50,7 @@ namespace pitTeam.BigBrain.Actions
         private float nextRegroupBossAnchorCheckAt;
         private bool lootPickupInProgress;
         private float lootPickupReadyAt;
+        private string? pendingWeaponRefusal;
         private float lootPickupAttemptStartedAt;
         private LootItem? activeLootItem;
         private LootableContainer? activeLootContainer;
@@ -164,6 +165,7 @@ namespace pitTeam.BigBrain.Actions
             nextRegroupBossAnchorCheckAt = 0f;
             lootPickupInProgress = false;
             lootPickupReadyAt = 0f;
+            pendingWeaponRefusal = null;
             lootPickupAttemptStartedAt = 0f;
             ClearAmmoSalvageRuntimeState();
             activeLootItem = null;
@@ -289,6 +291,7 @@ namespace pitTeam.BigBrain.Actions
                 nextHoldMainWeaponReturnAt = 0f;
                 lootPickupInProgress = false;
                 lootPickupReadyAt = 0f;
+                pendingWeaponRefusal = null;
                 lootPickupAttemptStartedAt = 0f;
                 activeLootItem = null;
                 activeLootContainer = null;

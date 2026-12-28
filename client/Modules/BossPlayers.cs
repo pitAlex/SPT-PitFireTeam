@@ -1,15 +1,15 @@
+using System.Text.Json;
 using EFT;
 using EFT.Counters;
 using EFT.InventoryLogic;
 
 using Comfort.Common;
 using HarmonyLib;
-using Newtonsoft.Json;
-using SPT.Common.Http;
+using Il2CppInterop.Runtime;
+using SPTushonka.Common.Http;
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Reflection;
 using System.Threading.Tasks;
 
 using pitTeam.Components;
@@ -85,6 +85,7 @@ namespace pitTeam.Modules
 
         public static void Dispose()
         {
+            Patches.FollowerHearing.Unbind();
             FollowerGroupHostility.Reset();
             FollowerHazardAvoidance.Reset();
             AllegiancePmcFriendship.Reset();
@@ -104,22 +105,13 @@ namespace pitTeam.Modules
 
 
             WildSpawnType roleType = player.Profile.Info.Settings.Role;
-            player.Profile.Info.Settings.Role = WildSpawnType.bossKnight; // temp switch to boss role
-            pitAIBossPlayer playerBoss = new pitAIBossPlayer(player, botsController);
-            player.Profile.Info.Settings.Role = roleType; // revert role back to original
-
-            // force bosses to not warn the player (these will be exUsec and the Goons)
-            if (player.Side != EPlayerSide.Savage && Utils.Utils.PlayerHasKnightQuest(player.Profile))
+            pitAIBossPlayer playerBoss;
+            try
             {
-                var field = typeof(FenceLoyaltyLevel).GetField("HostileBosses", BindingFlags.Public | BindingFlags.Instance);
-                if (field != null)
-                {
-                    FieldInfo attrField = typeof(FieldInfo).GetField("m_fieldAttributes", BindingFlags.NonPublic | BindingFlags.Instance);
-                    attrField?.SetValue(field, field.Attributes & ~FieldAttributes.InitOnly);
-
-                    field.SetValue(player.Profile.FenceInfo.FenceLoyalty, false);
-                }
+                player.Profile.Info.Settings.Role = WildSpawnType.bossKnight;
+                playerBoss = new pitAIBossPlayer(player, botsController);
             }
+            finally { player.Profile.Info.Settings.Role = roleType; }
 
             if (!playerBoss.IAmBoos)
             {
@@ -143,10 +135,34 @@ namespace pitTeam.Modules
                 _removedBosses.Remove(name);
             }
 
+            playerBoss.RestoreKnightLoyalty = ApplyKnightLoyalty(player, player.Profile);
             _bosses[name] = playerBoss;
+            Patches.FollowerHearing.Bind();
+            if (player.AIData is AIData aiData)
+                Patches.AIDataContructPatch.BindBoss(aiData, playerBoss);
 
             return playerBoss;
 
+        }
+
+        internal static Action ApplyKnightLoyalty(Player player, Profile member)
+        {
+            if (player.Side == EPlayerSide.Savage || !Utils.Utils.PlayerHasKnightQuest(player.Profile))
+                return null;
+
+            // Fence settings can be shared by every profile at the same standing.
+            var fence = member?.FenceInfo;
+            var original = fence?.FenceLoyalty;
+            if (original?.HostileBosses != true) return null;
+
+            var personal = original.MemberwiseClone().Cast<FenceLoyaltyLevel>();
+            personal.HostileBosses = false;
+            fence.FenceLoyalty = personal;
+            return () =>
+            {
+                if (fence.FenceLoyalty?.Pointer == personal.Pointer)
+                    fence.FenceLoyalty = original;
+            };
         }
 
         private bool RemoveBossPlayer(string name, bool died = false)
@@ -164,7 +180,7 @@ namespace pitTeam.Modules
                 List<BotOwner> ownersToRemove = new List<BotOwner>();
                 List<BotFollowerPlayer> followersToRemove = new List<BotFollowerPlayer>();
 
-                boss.Followers.ForEach(fl =>
+                foreach (var fl in boss.FollowerBots)
                 {
                     ownersToRemove.Add(fl);
                     _followers.ForEach(follower =>
@@ -174,7 +190,7 @@ namespace pitTeam.Modules
                             followersToRemove.Add(follower);
                         }
                     });
-                });
+                }
                 if (followersToRemove.Count > 0 || (died && FollowerDeathEscapeResolver.HasFallenSquadmateSnapshots()))
                 {
                     if (died)
@@ -396,11 +412,6 @@ namespace pitTeam.Modules
 
             List<RecruitPickupCandidateRequest> recruitCandidates = new List<RecruitPickupCandidateRequest>();
 
-            var converterClass = typeof(AbstractGame).Assembly.GetTypes()
-                   .First(t => t.GetField("Converters", BindingFlags.Static | BindingFlags.Public) != null);
-
-            var _defaultJsonConverters = Traverse.Create(converterClass).Field<JsonConverter[]>("Converters").Value;
-
             try
             {
                 List<BotFollowerPlayer> _followers = followers ?? Instance._followers;
@@ -448,7 +459,7 @@ namespace pitTeam.Modules
                                     Side = pr.Info?.Side.ToString() ?? string.Empty,
                                     Voice = voiceId,
                                     Head = headId,
-                                    ProfileJson = CreateRecruitProfileJson(pr, _defaultJsonConverters),
+                                    ProfileJson = CreateRecruitProfileJson(pr),
                                     Aggression = item.CombatAggression,
                                     GivenEquipmentSlots = item.GivenEquipmentSlots.Select(slot => slot.ToString()).ToArray(),
 #if DEBUG
@@ -480,7 +491,7 @@ namespace pitTeam.Modules
                     List<object> skills = new List<object>();
 
                     var liveSkills = item.GetBot().GetPlayer?.Skills ?? pr.Skills;
-                    liveSkills.DisplayList.ExecuteForEach(skill =>
+                    foreach (var skill in liveSkills.DisplayList)
                     {
                         float baseCurrent = UnityEngine.Mathf.Max(0f, skill.Current - skill.PointsEarned);
                         float progress = skill.ProgressValue;
@@ -511,7 +522,7 @@ namespace pitTeam.Modules
                             Progress = progress,
                             PointsEarnedDuringSession = pointsEarned,
                         });
-                    });
+                    }
 
                     if (skills.Find(skill => (ESkillId)skill.GetType().GetProperty("Id").GetValue(skill) == ESkillId.BotReload) == null)
                     {
@@ -531,8 +542,9 @@ namespace pitTeam.Modules
                     data.Add(new
                     {
                         Aid = pr.AccountId,
-                        BotExperienceSession = Math.Round(pr.EftStats.SessionCounters.GetAllInt(new object[] { CounterTag.ExpKill }) + (boss.realPlayer.Profile.EftStats.SessionCounters.GetAllInt(new object[] { CounterTag.Exp }) * GetLevelFactor(bossLevel, botLevel))),
-                        KillCount = pr.EftStats.SessionCounters.GetAllInt(new object[] { CounterTag.Kills }),
+                        BotExperienceSession = Math.Round(ReadCounter(pr, CounterTag.ExpKill) +
+                            ReadCounter(boss.realPlayer.Profile, CounterTag.Exp) * GetLevelFactor(bossLevel, botLevel)),
+                        KillCount = ReadCounter(pr, CounterTag.Kills),
                         RaidSeconds = GetFollowerRaidSeconds(item.GetBot()),
                         Skills = skills
                     });
@@ -543,12 +555,9 @@ namespace pitTeam.Modules
                     }
                 }
 
-                string progressJson = new
-                {
-                    Entries = data
-                }.ToJson(_defaultJsonConverters);
                 if (data.Count > 0)
                 {
+                    string progressJson = GameJson.Serialize(new { Entries = data });
                     PostRaidRequestAsync("/client/game/bot/followerprogress", progressJson, "followers progress");
                 }
             }
@@ -562,10 +571,10 @@ namespace pitTeam.Modules
             {
                 if (recruitCandidates.Count > 0)
                 {
-                    string recruitJson = new RecruitPickupRequest
+                    string recruitJson = GameJson.Serialize(new RecruitPickupRequest
                     {
                         Candidates = recruitCandidates
-                    }.ToJson(_defaultJsonConverters);
+                    });
                     PostRaidRequestAsync("/singleplayer/pitfireteam/recruitpickup", recruitJson, "recruit pickup candidates");
                 }
             }
@@ -907,7 +916,14 @@ namespace pitTeam.Modules
             return UnityEngine.Mathf.Max(0f, distances[index]);
         }
 
-        private static string CreateRecruitProfileJson(Profile profile, JsonConverter[] converters)
+        private static unsafe int ReadCounter(Profile profile, CounterTag tag)
+        {
+            var boxedTag = new Il2CppSystem.Object(IL2CPP.il2cpp_value_box(
+                Il2CppClassPointerStore<CounterTag>.NativeClassPtr, (IntPtr)(&tag)));
+            return profile.EftStats.SessionCounters.GetAllInt(new[] { boxedTag });
+        }
+
+        private static string CreateRecruitProfileJson(Profile profile)
         {
             if (profile == null)
             {
@@ -917,7 +933,7 @@ namespace pitTeam.Modules
             try
             {
                 EFT.ProfileDescriptor descriptor = new EFT.ProfileDescriptor(profile, EFT.FullySearchedSearchController.Instance);
-                return descriptor.ToJson(converters);
+                return descriptor.ToJson(EftJsonConverters.Converters);
             }
             catch (Exception ex)
             {
@@ -1174,31 +1190,16 @@ namespace pitTeam.Modules
         {
             player.bossGroup = group;
             player.bossGroup.Lock();
-            // prevent group from ever making the player an enemy
-            player.bossGroup.OnEnemyAdd += (IPlayer pl, EBotEnemyCause cause) =>
-            {
-                if (pl != null)
-                {
-                    if (player.Player().ProfileId == pl.ProfileId)
-                    {
-                        player.bossGroup.RemoveEnemy(player.Player());
-                        player.bossGroup.AddAlly(player.realPlayer);
-                    }
-                    else if (pl.IsAI && player.bossGroup.Contains(pl.AIData.BotOwner))
-                    {
-                        player.bossGroup.RemoveEnemy(pl);
-                        player.bossGroup.AddAlly(pl.AIData.Player);
-                    }
-                }
-                Enemy.ForceIgnoreUntilAggressionOff(player.bossGroup);
-            };
             if (!Instance._botsGroup.Contains(group.Id)) Instance._botsGroup.Add(group.Id);
 
             player.bossGroup.AddAlly(player.realPlayer);
+            foreach (var inherited in group.Enemies.Keys.ToArray())
+                if (Patches.BotGroupAddEnemyPatch.ShouldBlock(group, inherited, GroupEnemyReason.Initial))
+                    group.AddNeutral(inherited);
 
             foreach (var enemy in player.GetEnemies())
             {
-                player.bossGroup.AddEnemy(enemy, EBotEnemyCause.addPlayerToBoss);
+                player.bossGroup.AddEnemy(enemy, GroupEnemyReason.SquadShare);
             }
 
             Enemy.ForceIgnoreUntilAggressionOff(player.bossGroup);
@@ -1278,6 +1279,14 @@ namespace pitTeam.Modules
             Cleanup(() => Patches.BotOwnerManualUpdatePatch.BotOwnerUpdate.Remove(profileId), "watcher");
             Cleanup(() => InteractableObjects.ClearStoredItems(profileId), "equipment cache");
             Cleanup(() => NpcMessage.RemoveNpc(profileId, false), "social runtime");
+        }
+
+        internal static pitAIBossPlayer? ResolveBoss(IBossToFollow? nativeBoss)
+        {
+            if (nativeBoss is not Il2CppInterop.Runtime.InteropTypes.Il2CppObjectBase native ||
+                nativeBoss.Player()?.ProfileId is not string profileId) return null;
+            var boss = GetBoss(profileId);
+            return boss?.Pointer == native.Pointer ? boss : null;
         }
 
         public static bool IsPlayerFollowerGroup(BotOwner bot, pitAIBossPlayer boss) =>

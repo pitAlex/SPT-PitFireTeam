@@ -90,7 +90,7 @@ Team Combine removes the latch and split runtime layer, then issues one ordinary
 
 Input:
 
-- custom phrase `CustomPhrases.TeamStatus`
+- custom phrase `CustomPhrases.TeamStatus` (ID `10001`). Both the gesture menu row and the binding name use the localized `TeamStatus` entry.
 
 Behavior:
 
@@ -103,6 +103,7 @@ Behavior:
 - Enemy markers are grouped by enemy profile, so multiple followers reporting the same contact produce one marker. During the Status Report display, the active marker set follows each follower's current enemy selection: switching targets adds the newly selected enemy and removes an old contact once no follower targets it. `Auto Display Enemy Marker` keeps this marker set active independently for the full live contact without automatically playing the report sound or voice line. On the core combat path, contacts use the permitted [Enemy Tracking](Enemy-Tracking.md) position: the last accepted report in Realistic (default), or live accepted-enemy coordinates in Simple. A reliably visible enemy uses a steady `27x27` red reticle that follows the live position every frame; an enemy that is not reliably visible uses a vertically bobbing `30.6x30.6` yellow `!` whose position refreshes every five seconds; and a killed enemy uses a steady `27x27` grey skull at its remembered death position. `Auto Display Kill Marker` can open the independent skull display immediately, `Kill Display Time` requests its duration, and `Kill Remember Time` caps that duration and disables killed-enemy markers when set to `0`. The spatial location sound and spoken direction use the position captured when Status Report was triggered.
 - Ready SAIN addon contact/status behavior is documented in [addon status reporting](../addon/docs/Commands.md#status-report-and-enemy-markers).
 - Nearby active followers without enemies play `FriendlyGesture`.
+- The client ships `NVorbis.dll` and `NVorbis.LICENSE.txt` alongside the plugin. Radio and location pings decode the existing OGG files on workers. Unity creates and plays the clips on its main thread. Local audio sources use the master mixer and keep directional cues for radio replies and enemy locations. If a source stays stopped without advancing, Windows can play the decoded cue through its default output while the game is focused. This fallback applies the ping and overall volume settings and stereo direction. Other platforms use EFT's UI mixer fallback.
 - When no living teammate exists, Status Report plays `radiobeep.ogg` instead of the normal `radiochat.ogg` response.
 - Does not create `FollowerCommandType` state.
 
@@ -121,7 +122,7 @@ Input:
 Behavior:
 
 - Calls `ProcessContactCommand(...)`.
-- Builds candidate enemies from interactable seen-enemy cache, boss visible enemies, SAIN contact fallback, and directed visible candidates.
+- Builds candidate enemies from the seen-enemy cache, boss visible enemies, SAIN contact fallback and a directed scan of living players. The directed scan checks line of sight from the weapon or player view so a low weapon behind cover does not hide a visible target.
 - Registers valid enemies into follower memory and can promote a prioritized enemy as `GoalEnemy`.
 - Applies a short look override toward the boss's look direction for followers without their own visible goal.
 - The first Contact phrase keeps this existing look-only behavior. A second Contact phrase issued between `0.35s` and `5s` later consumes the pair and asks eligible out-of-combat followers to check from the boss's position snapshot while keeping the Contact bearing.
@@ -472,13 +473,14 @@ Execution:
 - `GestureCommandAction.HandleTakeLootItem()`
 - Moves to loot.
 - Checks inventory space and executes one pickup transaction.
+- The follower acknowledges a reserved pickup with Roger and an OK gesture. If a loose weapon cannot be taken, the follower pauses at the weapon and says Negative about 2.5 seconds after arrival. Successful pickups proceed without that extra wait. Interrupting the order cancels the pending reply.
 - For a commanded loose long gun, uses explicit destination order: ready first primary, otherwise empty second primary, otherwise backpack.
 - When both shoulder slots are empty, a commanded loose detachable-magazine long gun may adopt only its compatible magazines and loose ammunition already carried in the follower's backpack. Magazine top-off or insertion and reload-safe vest/pocket placement settle before the normal live-readiness destination check; unrelated backpack cargo remains strict.
 - If those fallback destinations are unavailable and first primary is empty, a non-dangerously-low inserted magazine permits last-resort first-primary placement; that visible right-shoulder weapon is always registered as the bot's usable primary.
 - Releases pickup hand state before registering/selecting a first-primary weapon.
 - Stores item through `InteractableObjects.StoreItem(...)` for squadmates.
 - After a successful pickup, walks to a reachable uncrowded same-level point within 3m of the loot position before resuming normal follow or the previous hold order.
-- Clears command immediately on failure or invalid state.
+- Clears the command after a refusal or immediately if the order becomes invalid.
 
 ### Body Loot Phrases
 

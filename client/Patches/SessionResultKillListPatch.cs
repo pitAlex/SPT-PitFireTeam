@@ -1,9 +1,11 @@
+using Il2CppInterop.Runtime;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using Diz.Binding;
 using EFT;
 using EFT.InventoryLogic;
 using EFT.UI.SessionEnd;
 using pitTeam.Modules;
-using SPT.Reflection.Patching;
+using SPTushonka.Reflection.Patching;
 using System;
 using System.Collections.Generic;
 using System.Reflection;
@@ -19,7 +21,7 @@ namespace pitTeam.Patches
         {
             return typeof(KillListVictim).GetMethod(
                 nameof(KillListVictim.Show),
-                new[] { typeof(VictimStats), typeof(bool), typeof(int) });
+                new[] { typeof(VictimStats), typeof(bool), typeof(int), typeof(IEftSession) });
         }
 
         [PatchPrefix]
@@ -32,6 +34,8 @@ namespace pitTeam.Patches
 
     internal sealed class SessionResultKillListInjectedContent : MonoBehaviour
     {
+        public SessionResultKillListInjectedContent(System.IntPtr pointer) : base(pointer) { }
+
         private readonly List<GameObject> _objects = new List<GameObject>();
 
         internal void Track(IEnumerable<GameObject> objects)
@@ -73,11 +77,11 @@ namespace pitTeam.Patches
         {
             return typeof(SessionResultKillList).GetMethod(
                 nameof(SessionResultKillList.Show),
-                new[] { typeof(UpdatableBindableList<VictimStats>), typeof(DogtagComponent[]) });
+                new[] { typeof(UpdatableBindableList<VictimStats>), typeof(Il2CppReferenceArray<DogtagComponent>), typeof(IEftSession) });
         }
 
         [PatchPostfix]
-        private static void PatchPostfix(SessionResultKillList __instance, DogtagComponent[] tags)
+        private static void PatchPostfix(SessionResultKillList __instance, Il2CppReferenceArray<DogtagComponent> tags, IEftSession session)
         {
             List<GameObject> injectedObjects = new List<GameObject>();
 
@@ -115,7 +119,7 @@ namespace pitTeam.Patches
                             __instance._victimTemplate,
                             __instance._container);
                         injectedObjects.Add(row.gameObject);
-                        row.Show(victim, knownVictimProfileIds.Contains(victim.ProfileId), killNumber++);
+                        row.Show(victim, knownVictimProfileIds.Contains(victim.ProfileId), killNumber++, session);
                     }
                 }
 
@@ -133,7 +137,7 @@ namespace pitTeam.Patches
             }
         }
 
-        private static HashSet<string> BuildKnownVictimProfileIds(DogtagComponent[] tags)
+        private static HashSet<string> BuildKnownVictimProfileIds(Il2CppReferenceArray<DogtagComponent> tags)
         {
             HashSet<string> result = new HashSet<string>(StringComparer.Ordinal);
             if (tags == null)
@@ -159,15 +163,15 @@ namespace pitTeam.Patches
         {
             GameObject headerObject = new GameObject(
                 "pitFireTeam_RaidKillListHeader",
-                typeof(RectTransform),
-                typeof(LayoutElement));
+                Il2CppType.Of<RectTransform>(),
+                Il2CppType.Of<LayoutElement>());
             headerObject.transform.SetParent(parent, false);
 
             LayoutElement layout = headerObject.GetComponent<LayoutElement>();
             layout.preferredHeight = 46f;
             layout.flexibleWidth = 1f;
 
-            GameObject labelObject = new GameObject("Label", typeof(RectTransform), typeof(TextMeshProUGUI));
+            GameObject labelObject = new GameObject("Label", Il2CppType.Of<RectTransform>(), Il2CppType.Of<TextMeshProUGUI>());
             labelObject.transform.SetParent(headerObject.transform, false);
             RectTransform labelRect = labelObject.GetComponent<RectTransform>();
             labelRect.anchorMin = Vector2.zero;
@@ -191,7 +195,7 @@ namespace pitTeam.Patches
                 label.fontSharedMaterial = styleSource.fontSharedMaterial;
             }
 
-            GameObject dividerObject = new GameObject("Divider", typeof(RectTransform), typeof(Image));
+            GameObject dividerObject = new GameObject("Divider", Il2CppType.Of<RectTransform>(), Il2CppType.Of<Image>());
             dividerObject.transform.SetParent(headerObject.transform, false);
             RectTransform dividerRect = dividerObject.GetComponent<RectTransform>();
             dividerRect.anchorMin = new Vector2(0f, 0f);

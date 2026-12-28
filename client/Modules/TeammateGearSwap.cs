@@ -1,13 +1,15 @@
+using System.Text.Json;
+using pitTeam.Utils;
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using SPTushonka.Reflection.Il2Cpp;
 using System.Threading;
 using EFT;
 using EFT.InventoryLogic;
 using EFT.UI;
 using EFT.UI.Screens;
-using Newtonsoft.Json;
 using pitTeam.Components;
 using UnityEngine;
 
@@ -281,7 +283,7 @@ namespace pitTeam.Modules
         // example malfunction/chamber metadata) serialized by the Apply validator.
         private static Item Clone(Item source)
         {
-            Item clone = SerializeInventoryItem(source).Deserialize(new Dictionary<MongoID, Item>());
+            Item clone = SerializeInventoryItem(source).Deserialize(new Il2CppSystem.Collections.Generic.Dictionary<MongoID, Item>());
             InventoryGridOrderScope.VerifyClone(source, clone);
             return clone;
         }
@@ -299,14 +301,15 @@ namespace pitTeam.Modules
         }
         private static Dictionary<string, Item> Index(InventoryEquipment player, InventoryEquipment bot) =>
             Tree(player).Concat(Tree(bot)).ToDictionary(i => (string)i.Id, i => i);
-        private static string Snapshot(Item equipment) =>
-            GearSwapSnapshot.Normalize(JsonConvert.SerializeObject(SerializeInventoryItem(equipment)));
+        private static string Snapshot(Item equipment) => equipment == null
+            ? "null"
+            : GearSwapSnapshot.Normalize(GameJson.Serialize(SerializeInventoryItem(equipment)));
 
         private static string SnapshotReplay(GearSwapReplayScope scope, Dictionary<string, Item> items) =>
             scope.Snapshot(id => Snapshot(items[id]), id =>
             {
                 var address = items[id].CurrentAddress;
-                return address == null ? null : JsonConvert.SerializeObject(new
+                return address == null ? null : GameJson.Serialize(new
                 {
                     ParentId = (string)address.Container.ParentItem.Id,
                     ContainerId = address.Container.ID,
@@ -369,6 +372,7 @@ namespace pitTeam.Modules
             IOperationResult applied = edit.Execute(_draftItems, controller, CanEditDraft, CanPlaceDraft);
             _edits.Add(edit);
             edit.UpdateProvenance(_playerOwnedIds);
+            Logger.LogInfo($"[SwapGear] Staged edit={_edits.Count} giving={Giving} operation={applied.GetType().Name} items={string.Join(",", edit.AffectedItemIds)}");
             // UI notifications affect only owners of the cloned items.
             applied.RaiseEvents(controller, CommandStatus.Begin);
             applied.RaiseEvents(controller, CommandStatus.Succeed);
@@ -395,7 +399,7 @@ namespace pitTeam.Modules
         {
             if (Applying || _closed) return;
             if (Giving && !Donation.Grids.Any(grid => grid.Items.Any())) { Close(); return; }
-            if (_edits.Count == 0) { Close(); return; }
+            if (!CommandLoot) Logger.LogInfo($"[SwapGear] Apply giving={Giving} edits={_edits.Count}");
             bool committed = false;
             bool handsStarted = false;
             bool keepDraft = false;
@@ -403,6 +407,13 @@ namespace pitTeam.Modules
             Item botHands = Bot.GetPlayer.HandsController?.Item;
             try
             {
+                if (_edits.Count == 0)
+                {
+                    // A nonempty offer or changed clone without edits cannot be replayed safely.
+                    if (Giving || Snapshot(PlayerEquipment) != _playerBefore || Snapshot(FollowerEquipment) != _botBefore)
+                        throw new InvalidOperationException("Draft changed without recording any gear edits.");
+                    return;
+                }
                 ValidateLive();
                 if (Giving) PrepareDonation();
                 ValidateFinalEquipment();
@@ -498,7 +509,7 @@ namespace pitTeam.Modules
                 {
                     DonationDiagnosticOutcome("phase=applyRejected error=" + ex);
                     UndoDonationPlan();
-                    keepDraft = !CommandLoot && !handsStarted && !_cancelled && !_closed &&
+                    keepDraft = _edits.Count > 0 && !CommandLoot && !handsStarted && !_cancelled && !_closed &&
                         !(ex is GearSwapValidationException stale && stale.Key == "SwapGearStale");
                 }
                 if (!keepDraft) Logger.LogError("[SwapGear] Apply " + (committed ? "committed; refresh failed" : "rejected/rolled back") + ": " + ex);
@@ -511,8 +522,8 @@ namespace pitTeam.Modules
                 {
                     if (Applying && CanContinue(Bot.GetPlayer))
                     {
-                        if (committed) RefreshWeapons();
-                        await RestoreHands(Bot.GetPlayer, committed ? null : botHands);
+                        // Restore the same weapon the selector chose, even when a shoulder is storage.
+                        await RestoreHands(Bot.GetPlayer, committed ? RefreshWeapons() : botHands);
                         if (CanContinue(Bot.GetPlayer) && Bot.GetPlayer.HandsController != null)
                         {
                             Bot.WeaponManager.UpdateHandsController(Bot.GetPlayer.HandsController, out bool allFine);
@@ -601,9 +612,9 @@ namespace pitTeam.Modules
             }
         }
 
-        private void RefreshWeapons()
+        private Weapon RefreshWeapons()
         {
-            FollowerLootedPrimaryWeaponBinding.ReconcileExchangedEquipment(Bot);
+            return FollowerLootedPrimaryWeaponBinding.ReconcileExchangedEquipment(Bot);
         }
 
         private Task EmptyHands(Player player, bool restoring = false)
@@ -628,7 +639,7 @@ namespace pitTeam.Modules
             if (!CanContinue(player)) return Task.CompletedTask;
             return GearSwapBodyRefresh.Run(
                 () => CanContinue(player),
-                () => player.PlayerBody.SlotViews.Where(view => view.LoadingJob != null).Select(view => view.LoadingJob).ToArray(),
+                () => player.PlayerBody.SlotViews.Where(view => view.LoadingJob != null).Select(view => view.LoadingJob.AsManaged()).ToArray(),
                 () => RestoreHandsCore(player, preferred),
                 () => VerifyHeldWeaponBody(player), timeoutMs: Math.Min(10000, _applyScope.RemainingMs),
                 cancellation: _applyScope.Lifetime);

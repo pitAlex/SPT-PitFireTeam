@@ -1,3 +1,5 @@
+using System.Text.Json.Nodes;
+using System.Text.Json;
 using ChatShared;
 using Comfort.Common;
 
@@ -7,12 +9,13 @@ using EFT.InventoryLogic;
 using EFT.Quests;
 using EFT.UI;
 using pitTeam.Components;
-using Newtonsoft.Json.Linq;
+using pitTeam.Utils;
 
 using HarmonyLib;
-using SPT.Common.Http;
-using SPT.Common.Utils;
-using SPT.Reflection.Patching;
+using SPTushonka.Common.Http;
+using SPTushonka.Common.Utils;
+using SPTushonka.Reflection.Il2Cpp;
+using SPTushonka.Reflection.Patching;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -27,20 +30,18 @@ namespace pitTeam.Patches
     {
         private static EFT.SocialNetwork? socialNetworkClass;
         private static EFT.ISocial? iChatInteractions;
-        private static readonly MethodInfo RefreshFriendsCallbackMethod = AccessTools.Method(typeof(EFT.SocialNetwork), "CG_method_13");
-        private static readonly MethodInfo RefreshInputRequestsCallbackMethod = AccessTools.Method(typeof(EFT.SocialNetwork), "CG_method_14");
-        private static readonly MethodInfo RefreshOutputRequestsCallbackMethod = AccessTools.Method(typeof(EFT.SocialNetwork), "CG_method_15");
         protected override MethodBase GetTargetMethod()
         {
-            return AccessTools.Method(typeof(EFT.SocialNetwork), "method_1");
+            return AccessTools.Method(typeof(EFT.SocialNetwork), nameof(EFT.SocialNetwork.Init),
+                new[] { typeof(ISocial), typeof(string), typeof(ChatContacts),
+                    typeof(Result<Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray<ChatRoomInformation>>) });
         }
 
         [PatchPostfix]
-        private static void PatchPostfix(EFT.SocialNetwork __instance, EFT.ISocial session, InventoryController inventoryController, string matchingVersion)
+        private static void PatchPostfix(EFT.SocialNetwork __instance, ISocial __0)
         {
             socialNetworkClass = __instance;
-            iChatInteractions = session;
-            Modules.TeammateDeletion.InventoryController = inventoryController;
+            iChatInteractions = __0;
         }
 
         private static float delay = 0;
@@ -50,21 +51,24 @@ namespace pitTeam.Patches
             if (socialNetworkClass != null && iChatInteractions != null && (force || delay < Time.time))
             {
                 delay = Time.time + (force ? 0.25f : 2f);
-                iChatInteractions.GetFriendsList(new Callback<ChatShared.ChatContacts>(result =>
-                {
-                    RefreshFriendsCallbackMethod?.Invoke(socialNetworkClass, new object[] { result });
-                }));
-
-                iChatInteractions.GetInputFriendsRequests(new Callback<ChatShared.FriendsInvitation[]>(result =>
-                {
-                    RefreshInputRequestsCallbackMethod?.Invoke(socialNetworkClass, new object[] { result });
-                }));
-
-                iChatInteractions.GetOutputFriendsRequests(new Callback<ChatShared.FriendsInvitation[]>(result =>
-                {
-                    RefreshOutputRequestsCallbackMethod?.Invoke(socialNetworkClass, new object[] { result });
-                }));
+                RefreshContactsAsync(socialNetworkClass, iChatInteractions).HandleExceptions();
             }
+        }
+
+        private static async Task RefreshContactsAsync(SocialNetwork network, ISocial session)
+        {
+            var result = await session.GetFriendsList().AsManaged();
+            if (result?.Succeed != true || result.Value == null || network != socialNetworkClass ||
+                !ReferenceEquals(iChatInteractions, session)) return;
+            var contacts = result.Value;
+            if (contacts.EftFriends != null) network.EftFriendsList.UpdateItems(contacts.EftFriends.ToNativeList());
+            if (contacts.IncomingRequestList != null)
+                network.InputFriendsInvitations.UpdateItems(contacts.IncomingRequestList
+                    .Select(invitation => new UpdatableFriendsInvitation(invitation, true)).ToNativeList());
+            if (contacts.SentRequestList != null)
+                network.OutputFriendsInvitations.UpdateItems(contacts.SentRequestList
+                    .Select(invitation => new UpdatableFriendsInvitation(invitation, false)).ToNativeList());
+            network.RebuildCombinedFriendsList();
         }
 
         public static void RefreshFriendsListAndSquadRoster()
@@ -120,14 +124,18 @@ namespace pitTeam.Patches
     {
         protected override MethodBase GetTargetMethod()
         {
-            Type acceptCallbackType = typeof(EFT.SocialNetwork).GetNestedType("CG_AcceptFriendRequest", BindingFlags.Public | BindingFlags.NonPublic);
-            return AccessTools.Method(acceptCallbackType, "method_1");
+            return AccessTools.Method(typeof(SocialNetwork), nameof(SocialNetwork.AcceptFriendRequest));
         }
 
-        [PatchPostfix]
-        private static void PatchPostfix()
+        [PatchPrefix]
+        private static void PatchPrefix(ref Il2CppSystem.Action<UpdatableFriendsInvitation> __1)
         {
-            SocialNetworkClassPatch.RefreshFriendsListAndSquadRoster();
+            var callback = __1;
+            __1 = new Action<UpdatableFriendsInvitation>(invitation =>
+            {
+                try { callback?.Invoke(invitation); }
+                finally { SocialNetworkClassPatch.RefreshFriendsListAndSquadRoster(); }
+            });
         }
     }
 
@@ -139,7 +147,7 @@ namespace pitTeam.Patches
         }
 
         [PatchPostfix]
-        private static async void PatchPostfix(Task __result)
+        private static async void PatchPostfix(Il2CppSystem.Threading.Tasks.Task __result)
         {
             try
             {
@@ -220,16 +228,16 @@ namespace pitTeam.Patches
                     return;
                 }
 
-                JToken root = JToken.Parse(response);
-                JToken? dataToken = root.Type == JTokenType.Array ? root : root["data"];
+                JsonNode root = JsonNode.Parse(response);
+                JsonNode? dataToken = root is JsonArray ? root : root["data"];
 
-                if (dataToken is not JArray teammates)
+                if (dataToken is not JsonArray teammates)
                 {
                     return;
                 }
 
                 TeammateAccountIds.Clear();
-                foreach (JToken teammate in teammates)
+                foreach (JsonNode teammate in teammates)
                 {
                     string? accountId = teammate?["Aid"]?.ToString() ?? teammate?["aid"]?.ToString();
                     if (!string.IsNullOrWhiteSpace(accountId))
@@ -252,12 +260,20 @@ namespace pitTeam.Patches
 
         protected override MethodBase GetTargetMethod()
         {
-            return AccessTools.Method(typeof(EFT.UI.Chat.ChatMemberContextInteractions), nameof(EFT.UI.Chat.ChatMemberContextInteractions.WatchPlayerProfile));
+            return AccessTools.Method(typeof(ChatMemberContextInteractions), nameof(ChatMemberContextInteractions.ExecuteInteractionInternal));
         }
 
         [PatchPrefix]
-        private static bool PatchPrefix(EFT.UI.Chat.ChatMemberContextInteractions __instance)
+        private static bool PatchPrefix(ChatMemberContextInteractions __instance, EFriendInteractionButton interaction)
         {
+            if (interaction == EFriendInteractionButton.DeleteFromFriendsList)
+                return TeammateChatDeletionPatch.Prefix(__instance);
+
+            if (interaction != EFriendInteractionButton.WatchProfile)
+            {
+                return true;
+            }
+
             UpdatableChatMember? profileMember = __instance?._invitation?.From;
             if (profileMember == null)
             {
@@ -286,7 +302,7 @@ namespace pitTeam.Patches
             }
 
             Task<OtherPlayerProfileScreen.OtherPlayerProfileScreenController> profileTask =
-                ItemUiContext.Instance.ShowPlayerProfileScreen(profileAccountId, EItemViewType.OtherPlayerProfile);
+                ItemUiContext.Instance.ShowPlayerProfileScreen(profileAccountId, EItemViewType.OtherPlayerProfile).AsManaged();
             profileTask.ContinueWith(task =>
             {
                 if (task.IsCanceled || task.IsFaulted || task.Result == null)
@@ -361,7 +377,8 @@ namespace pitTeam.Patches
                     continue;
                 }
 
-                UpdatableChatMember teammateMember = UpdatableChatMember.FindOrCreate(teammate.Id, static memberId => new UpdatableChatMember(memberId));
+                UpdatableChatMember teammateMember = UpdatableChatMember.FindOrCreate(teammate.Id,
+                    new Func<string, UpdatableChatMember>(static memberId => new UpdatableChatMember(memberId)));
                 teammateMember.AccountId = teammate.AccountId;
                 teammateMember.Info.Nickname = teammate.Nickname;
                 teammateMember.Info.Level = teammate.Level;
@@ -370,7 +387,7 @@ namespace pitTeam.Patches
                 filtered.Add(teammateMember);
             }
 
-            return new Diz.Binding.BindableList<UpdatableChatMember>(filtered);
+            return new Diz.Binding.BindableList<UpdatableChatMember>(filtered.ToNativeList());
         }
 
         private static Dictionary<string, TeammateInviteEntry> LoadTeammateInviteEntries()
@@ -385,19 +402,19 @@ namespace pitTeam.Patches
                     return teammatesByAccountId;
                 }
 
-                JToken root = JToken.Parse(response);
-                JToken dataToken = root.Type == JTokenType.Array ? root : root["data"];
-                if (dataToken is not JArray teammates)
+                JsonNode root = JsonNode.Parse(response);
+                JsonNode dataToken = root is JsonArray ? root : root["data"];
+                if (dataToken is not JsonArray teammates)
                 {
                     return teammatesByAccountId;
                 }
 
-                foreach (JToken teammate in teammates)
+                foreach (JsonNode teammate in teammates)
                 {
                     string accountId = teammate?["Aid"]?.ToString() ?? teammate?["aid"]?.ToString();
                     string id = teammate?["Id"]?.ToString() ?? teammate?["id"]?.ToString();
                     string nickname = teammate?["Info"]?["Nickname"]?.ToString() ?? teammate?["info"]?["nickname"]?.ToString();
-                    JToken info = teammate?["Info"] ?? teammate?["info"];
+                    JsonNode info = teammate?["Info"] ?? teammate?["info"];
                     EMemberCategory category = ParseMemberCategory(
                         (info?["MemberCategory"] ?? info?["memberCategory"])?.ToString(), EMemberCategory.Unheard);
 
@@ -530,7 +547,7 @@ namespace pitTeam.Patches
             return false;
         }
 
-        private static bool IsTeammateAccountId(string accountId)
+        internal static bool IsTeammateAccountId(string accountId)
         {
             RefreshTeammateCacheIfNeeded();
             return TeammateAccountIds.Contains(accountId);
@@ -553,16 +570,16 @@ namespace pitTeam.Patches
                     return;
                 }
 
-                JToken root = JToken.Parse(response);
-                JToken dataToken = root.Type == JTokenType.Array ? root : root["data"];
+                JsonNode root = JsonNode.Parse(response);
+                JsonNode dataToken = root is JsonArray ? root : root["data"];
 
-                if (dataToken is not JArray teammates)
+                if (dataToken is not JsonArray teammates)
                 {
                     return;
                 }
 
                 TeammateAccountIds.Clear();
-                foreach (JToken teammate in teammates)
+                foreach (JsonNode teammate in teammates)
                 {
                     string accountId = teammate?["Aid"]?.ToString() ?? teammate?["aid"]?.ToString();
                     if (!string.IsNullOrWhiteSpace(accountId))

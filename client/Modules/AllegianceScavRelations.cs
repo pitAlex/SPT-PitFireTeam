@@ -98,7 +98,7 @@ namespace pitTeam.Modules
         {
             if (group == null || player == null) return;
             FactionHostility.EnsureNeutral(group, player);
-            group.Neutrals.Remove(player);
+
             group.AddAlly(player);
         }
 
@@ -121,9 +121,9 @@ namespace pitTeam.Modules
 
         private static bool OrdinaryGroup(BotsGroup group)
         {
-            if (group == null || group is BotsGroupPlayer || !IsDiplomacyRole(group.InitialBotType) || group.MembersCount == 0) return false;
+            if (group == null || GroupRelations.Owner(group) != null || !IsDiplomacyRole(group.InitialBotType) || group.MembersCount == 0) return false;
             for (int i = 0; i < group.MembersCount; i++)
-                if (!IsDiplomacyScav(group.Member(i)) || BossPlayers.IsFollower(group.Member(i))) return false;
+                if (!IsDiplomacyScav(group.MemberBot(i)) || BossPlayers.IsFollower(group.MemberBot(i))) return false;
             return true;
         }
 
@@ -168,7 +168,7 @@ namespace pitTeam.Modules
                 foreach (var companion in Companions.Values.ToArray())
                     if (!companion.Bot.IsDead && companion.Bot.GetPlayer?.HealthController?.IsAlive == true &&
                         FollowerGroupHostility.IsHostileToPlayer(group, companion.Boss))
-                        for (int i = 0; i < group.MembersCount; i++) MirrorEnemy(companion, group.Member(i)?.GetPlayer);
+                        for (int i = 0; i < group.MembersCount; i++) MirrorEnemy(companion, group.MemberBot(i)?.GetPlayer);
                 return;
             }
             var encounter = Encounters[group];
@@ -206,16 +206,15 @@ namespace pitTeam.Modules
                     var group = relation.Group;
                     var player = relation.Player;
                     if (player.HealthController?.IsAlive != true || group.IsEnemy(player) || group.IsAlly(player) ||
-                        AllegiancePmcFriendship.ShouldBlockEnemyAddition(group, player, EBotEnemyCause.initial)) continue;
-                    group.Neutrals.Remove(player);
+                        AllegiancePmcFriendship.ShouldBlockEnemyAddition(group, player, GroupEnemyReason.Initial)) continue;
                     // Publish through native admission; do not select goals or fabricate visibility.
-                    if (relation.WasEnemy || group.IsPlayerEnemy(player)) group.AddEnemy(player, EBotEnemyCause.initial);
+                    if (relation.WasEnemy || group.IsPlayerEnemy(player)) group.AddEnemy(player, GroupEnemyReason.Initial);
                 }
             }
             Logger.LogInfo("[ScavRelations] last-companion-removed neutrality-released");
         }
 
-        internal static bool ShouldBlockEnemyAddition(BotsGroup group, IPlayer person, EBotEnemyCause cause)
+        internal static bool ShouldBlockEnemyAddition(BotsGroup group, IPlayer person, GroupEnemyReason cause)
         {
             if (!Enabled || group == null || person == null || sharing) return false;
             bool explicitCause = FollowerGroupHostility.IsExplicitHostility(cause);
@@ -224,13 +223,13 @@ namespace pitTeam.Modules
                 if (companion.Bot.IsDead || companion.Bot.GetPlayer?.HealthController?.IsAlive != true) continue;
                 bool pair = (group == companion.Group && (person.ProfileId == Human.ProfileId ||
                     FollowerGroupHostility.FindBoss(person)?.realPlayer?.ProfileId == Human.ProfileId)) ||
-                    (group is BotsGroupPlayer playerGroup && playerGroup.Boss == companion.Boss && person.ProfileId == companion.Bot.ProfileId);
+                    (GroupRelations.Owner(group) == companion.Boss && person.ProfileId == companion.Bot.ProfileId);
                 if (pair && !explicitCause) return true;
             }
             BotsGroup other = null;
             if (IsNeutral(group) && (person.ProfileId == Human.ProfileId || FollowerGroupHostility.FindBoss(person)?.realPlayer?.ProfileId == Human.ProfileId)) other = group;
             else if (person.AIData?.BotOwner?.BotsGroup is BotsGroup candidate && IsNeutral(candidate) &&
-                ((group is BotsGroupPlayer ownedGroup && ownedGroup.Boss?.realPlayer?.ProfileId == Human.ProfileId) ||
+                (GroupRelations.Owner(group)?.realPlayer?.ProfileId == Human.ProfileId ||
                  IsCompanionGroup(group))) other = candidate;
             if (other == null) return false;
             if (!explicitCause) return true;
@@ -239,12 +238,12 @@ namespace pitTeam.Modules
             return false;
         }
 
-        internal static void OnEnemyAdded(BotsGroup group, IPlayer person, EBotEnemyCause cause)
+        internal static void OnEnemyAdded(BotsGroup group, IPlayer person, GroupEnemyReason cause)
         {
             if (!Enabled || sharing || group == null || person == null) return;
             if (FollowerGroupHostility.IsExplicitHostility(cause))
             {
-                if (group is BotsGroupPlayer ownedGroup && ownedGroup.Boss?.realPlayer?.ProfileId == Human.ProfileId &&
+                if (GroupRelations.Owner(group)?.realPlayer?.ProfileId == Human.ProfileId &&
                     person.AIData?.BotOwner?.BotsGroup is BotsGroup targetGroup) MarkAggressive(targetGroup);
                 else if (!IsCompanionGroup(group) && (person.ProfileId == Human.ProfileId ||
                     FollowerGroupHostility.FindBoss(person)?.realPlayer?.ProfileId == Human.ProfileId)) MarkAggressive(group);
@@ -256,10 +255,10 @@ namespace pitTeam.Modules
                 else if (group == companion.Group)
                 {
                     if (person.AIData?.BotOwner is BotOwner enemy && IsDiplomacyScav(enemy))
-                        FollowerGroupHostility.ShareHostility(enemy.BotsGroup, companion.Boss, EBotEnemyCause.addPlayer);
+                        FollowerGroupHostility.ShareHostility(enemy.BotsGroup, companion.Boss, GroupEnemyReason.Contact);
                 }
                 else if (person.ProfileId == Human.ProfileId || FollowerGroupHostility.FindBoss(person)?.realPlayer?.ProfileId == Human.ProfileId)
-                    for (int i = 0; i < group.MembersCount; i++) MirrorEnemy(companion, group.Member(i)?.GetPlayer);
+                    for (int i = 0; i < group.MembersCount; i++) MirrorEnemy(companion, group.MemberBot(i)?.GetPlayer);
             }
         }
 
@@ -272,13 +271,13 @@ namespace pitTeam.Modules
             {
                 if (!companion.Group.IsEnemy(enemy))
                 {
-                    companion.Group.AddEnemy(enemy, EBotEnemyCause.addPlayerToBoss);
+                    companion.Group.AddEnemy(enemy, GroupEnemyReason.SquadShare);
                     if (companion.Group.IsEnemy(enemy)) companion.SharedEnemies[enemy.ProfileId] = enemy;
                 }
                 if (enemy.AIData?.BotOwner is BotOwner scav && IsDiplomacyScav(scav) &&
                     scav.BotsGroup != companion.Group && FollowerGroupHostility.IsHostileToPlayer(scav.BotsGroup, companion.Boss) &&
                     !scav.BotsGroup.IsEnemy(companion.Bot.GetPlayer))
-                    scav.BotsGroup.AddEnemy(companion.Bot.GetPlayer, EBotEnemyCause.addPlayerToBoss);
+                    scav.BotsGroup.AddEnemy(companion.Bot.GetPlayer, GroupEnemyReason.SquadShare);
             }
             finally { sharing = false; }
         }
@@ -320,7 +319,7 @@ namespace pitTeam.Modules
             var boss = BossPlayers.GetBoss(Human.ProfileId);
             bool companion = Companions.ContainsKey(bot.ProfileId);
             bool neutral = !bot.BotsGroup.IsEnemy(Human) && boss?.bossGroup?.IsEnemy(target) != true &&
-                boss?.Followers?.Any(f => f != null && (f.Side == EPlayerSide.Usec || f.Side == EPlayerSide.Bear) && bot.BotsGroup.IsEnemy(f.GetPlayer)) != true &&
+                boss?.FollowerBots.Any(f => (f.Side == EPlayerSide.Usec || f.Side == EPlayerSide.Bear) && bot.BotsGroup.IsEnemy(f.GetPlayer)) != true &&
                 (bot.BotsGroup.IsAlly(Human) || bot.BotsGroup.Neutrals.ContainsKey(Human));
             // Freeze the first interaction, including uncommanded PMC damage. A later
             // human shot must not convert an AI-started fight into player betrayal.
@@ -343,7 +342,7 @@ namespace pitTeam.Modules
                 {
                     pair.Value.Revoked = true;
                     var boss = BossPlayers.GetBoss(Human.ProfileId);
-                    if (boss != null) FollowerGroupHostility.ShareHostility(pair.Key, boss, EBotEnemyCause.addPlayer);
+                    if (boss != null) FollowerGroupHostility.ShareHostility(pair.Key, boss, GroupEnemyReason.Contact);
                 }
             if (!TrustBroken) return;
             foreach (var player in Singleton<GameWorld>.Instance.AllAlivePlayersList.ToArray()) Apply(player?.AIData?.BotOwner);
@@ -376,11 +375,11 @@ namespace pitTeam.Modules
         {
             MarkAggressive(group);
             var boss = BossPlayers.GetBoss(Human.ProfileId);
-            if (boss != null) FollowerGroupHostility.ShareHostility(group, boss, EBotEnemyCause.addPlayer);
+            if (boss != null) FollowerGroupHostility.ShareHostility(group, boss, GroupEnemyReason.Contact);
             else
             {
-                AllegiancePmcFriendship.RevokeGroup(group, EBotEnemyCause.addPlayer);
-                group.AddEnemy(Human, EBotEnemyCause.addPlayerToBoss);
+                AllegiancePmcFriendship.RevokeGroup(group, GroupEnemyReason.Contact);
+                group.AddEnemy(Human, GroupEnemyReason.SquadShare);
             }
         }
 
@@ -389,13 +388,13 @@ namespace pitTeam.Modules
 
         private static void MakeDepartureNeutral(Companion companion)
         {
-            companion.Group.Allies.Remove(companion.Boss.realPlayer);
+            companion.Group.RemoveAlly(companion.Boss.realPlayer);
             FactionHostility.EnsureNeutral(companion.Group, companion.Boss.realPlayer);
             FactionHostility.EnsureNeutral(companion.Boss.bossGroup, companion.Bot.GetPlayer);
             foreach (var member in companion.Boss.Followers)
                 if (member != companion.Bot && member?.GetPlayer != null)
                 {
-                    companion.Group.Allies.Remove(member.GetPlayer);
+                    companion.Group.RemoveAlly(member.GetPlayer);
                     FactionHostility.EnsureNeutral(companion.Group, member.GetPlayer);
                     FactionHostility.EnsureNeutral(member.BotsGroup, companion.Bot.GetPlayer);
                 }
@@ -410,7 +409,7 @@ namespace pitTeam.Modules
             Companions.Remove(bot.ProfileId);
             if (companion.Bot.GetPlayer?.HealthController != null)
                 companion.Bot.GetPlayer.HealthController.DiedEvent -= companion.Died;
-            companion.Boss.bossGroup?.Allies.Remove(bot.GetPlayer);
+            companion.Boss.bossGroup?.RemoveAlly(bot.GetPlayer);
             foreach (var enemy in companion.SharedEnemies.Values)
                 if (enemy.AIData?.BotOwner is BotOwner scav && IsDiplomacyScav(scav) &&
                     !companion.DirectAggressors.Contains(enemy.ProfileId))

@@ -9,8 +9,43 @@ using pitTeam.Components;
 using pitTeam.BigBrain;
 using pitTeam.GoingRogue;
 using Modules = pitTeam.Modules;
+// Unity writes only to the native buffer. An implicit array conversion copies its input.
+namespace Il2CppInterop.Runtime.InteropTypes.Arrays
+{
+    public class Il2CppStructArray<T>
+    {
+        private readonly T[] items;
+        public Il2CppStructArray(int length) { items = new T[length]; }
+        public T this[int index] { get => items[index]; set => items[index] = value; }
+        public static implicit operator Il2CppStructArray<T>(T[] input)
+        {
+            var copy = new Il2CppStructArray<T>(input.Length);
+            input.CopyTo(copy.items, 0);
+            return copy;
+        }
+    }
+}
 namespace UnityEngine
 {
+    public struct Ray { public BotOwner Target; }
+    public struct RaycastHit { public Collider collider; }
+    public class Collider
+    {
+        public BotOwner Bot;
+        public Collider gameObject => this;
+        public T GetComponentInParent<T>() where T : class => Bot as T;
+    }
+    public static class LayersMaskController { public const int PlayerMask=1; }
+    public static class Physics
+    {
+        public static int SphereCastNonAlloc(Ray ray, float radius,
+            Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray<RaycastHit> hits, float distance, int mask)
+        {
+            if (ray.Target == null) return 0;
+            hits[0] = new RaycastHit { collider = new Collider { Bot = ray.Target } };
+            return 1;
+        }
+    }
     public struct Vector3
     {
         public float x,y,z; public Vector3(float x,float y,float z){this.x=x;this.y=y;this.z=z;}
@@ -32,7 +67,7 @@ public enum EBotState { Active, NonActive }
 public enum WildSpawnType { assault, bossKnight, followerBigPipe, followerBirdEye, pmcUSEC, pmcBEAR, bossSanitar }
 public enum EPhraseTrigger { Going, Negative }
 public enum EInteraction { OkGesture, NoGesture }
-public enum FollowerCommandType { None, MoveToPoint, CombatMoveToPointTactical, PushEnemy }
+public enum FollowerCommandType { None, MoveToPoint, CombatMoveToPointTactical, PushEnemy, ComeCloser, CombatComeToBossCover }
 public class ProfileSettings {public WildSpawnType Role;}
 public class Info {public ProfileSettings Settings=new ProfileSettings();public int Level=79;}
 public class Profile {public Info Info=new Info();public string Nickname="test";}
@@ -41,6 +76,7 @@ public class AIData {public float PowerOfEquipment=100;public BotOwner BotOwner;
 public interface IPlayer {Vector3 Position{get;}Profile Profile{get;}AIData AIData{get;}}
 public class Player:IPlayer
 {
+    public Ray InteractionRay;
     public Vector3 Position{get;set;}public Profile Profile{get;}=new Profile();public AIData AIData{get;}=new AIData();
     public Health HealthController=new Health();public string ProfileId="enemy";
 }
@@ -77,9 +113,17 @@ namespace pitTeam.Components
         public void SetTemporaryCombatAggressionOverride(float value,string source){AggressionChanges++;}
         public void SetCombatMoveToPointTactical(Vector3 point,float seconds){Target=point;Points++;Command=FollowerCommandType.CombatMoveToPointTactical;}
         public void SetMoveToPoint(Vector3 point,float seconds){Target=point;Moves++;Command=FollowerCommandType.MoveToPoint;}
+        public void SetComeCloser(float seconds)=>Command=FollowerCommandType.ComeCloser;
+        public void SetCombatComeToBossCover(float seconds)=>Command=FollowerCommandType.CombatComeToBossCover;
     }
 }
-public class BossPlayers {public static BossPlayers Instance=new BossPlayers();public BotFollowerPlayer GetFollower(BotOwner bot)=>bot.Follower;}
+public class BossPlayers
+{
+    public static BossPlayers Instance=new BossPlayers();
+    public BotFollowerPlayer GetFollower(BotOwner bot)=>bot.Follower;
+    public static bool IsFollower(BotOwner bot,AdvanceOrders boss)=>boss.Followers.Contains(bot);
+}
+public static class CompanionTeamCommands {public static bool AllowsCurrentInput(BotOwner bot)=>true;}
 public class SainPushOrder {public SainPushOrder(string id,Vector3 point){}}
 public class SainPushTargetCandidate {public Player Enemy=new Player();public Vector3 LastKnownPosition;}
 public static class SainAddonBridge {public static bool IsSainManSelected(BotOwner bot)=>false;public static bool IsFollowerCombatEnabled(BotOwner bot)=>false;}
@@ -103,16 +147,20 @@ namespace pitTeam.BigBrain
 }
 public class AdvanceOrders
 {
-    public List<BotOwner> Followers=new List<BotOwner>();public BotOwner Focused;
+    public List<BotOwner> Followers=new List<BotOwner>();
+    private IEnumerable<BotOwner> CommandFollowers=>Followers;
+    private const float ComeWithMeMaxDistance=30f;
+    public void ComeHere(Player player)=>ApplyComeWithMeGesture(player);
     public Vector3 WorldPoint=new Vector3(10,0,0);public bool PointValid=true;public int LookOverrides;
     private float _nextThereGestureAt;private int _advanceOrderSequence;private const float PhraseCommandDistance=30,GestureCommandDistance=20,CombatThereMaxDistance=30;
     public void There(Player player)=>ApplyThereGesture(player);public void Forward(Player player)=>ApplyGoForwardPhrase(player);
     public static bool Accept(BotOwner bot,Player player,bool point)=>TryAcceptCombatAdvanceOrder(bot,bot.Follower,player,bot.Memory.GoalEnemy,point);
-    private BotOwner FindLookedAtFollower(Player player,float distance)=>Focused;
+    private static bool IsLookAlignedWithFollower(Player player,BotOwner bot,float angle)=>true;
+    private static bool CanBossSeeFollowerGestureTarget(BotOwner bot,Player player)=>true;
     private SainPushTargetCandidate SelectSainPushTarget(IPlayer player,BotOwner focused)=>null;
     private EnemyInfo GetSainPushTargetInfo(BotOwner bot,Player enemy)=>null;
     private static bool IsFollowerLockedByLootCommand(BotOwner bot)=>bot.Locked;
-    private static bool CanReactToBossGesture(BotOwner bot,IPlayer player)=>bot.React;
+    private static bool CanReactToBossGesture(BotOwner bot,IPlayer player,float distance=20f)=>bot.React;
     private bool TryGetGoToCommandTarget(IPlayer player,out Vector3 point){point=WorldPoint;return PointValid;}
     private bool TryGetGoToCommandTarget(IPlayer player,float distance,out Vector3 point)=>TryGetGoToCommandTarget(player,out point);
     private static bool CanAcceptThereCommand(BotOwner bot)=>!bot.Memory.HaveEnemy;
@@ -127,6 +175,34 @@ public static class CombatAdvanceOrdersChecks
     {
         int checks=0;Action<bool,string> check=(ok,why)=>{checks++;if(!ok)throw new Exception(why);};
         BotOwner Bot(WildSpawnType role){var bot=new BotOwner();bot.Profile.Info.Settings.Role=role;return bot;}
+        foreach (bool squadmate in new[] {true,false})
+        {
+            var squad=new AdvanceOrders();
+            var target=Bot(WildSpawnType.pmcUSEC);
+            target.Follower.IsSquadMate=squadmate;
+            var other=Bot(WildSpawnType.pmcUSEC);
+            squad.Followers.AddRange(new[]{other,target});
+            var player=new Player();
+            squad.ComeHere(player);
+            player.InteractionRay.Target=Bot(WildSpawnType.pmcBEAR);
+            squad.ComeHere(player);
+            player.InteractionRay.Target=target;
+            target.Locked=true;
+            squad.ComeHere(player);
+            target.Locked=false;target.React=false;
+            squad.ComeHere(player);
+            target.React=true;target.Position=new Vector3(31,0,0);
+            squad.ComeHere(player);
+            check(target.Gesture.Requests.Count==0,"Come Here preserves focus, loot, sight and distance gates");
+            target.Position=new Vector3(8,0,0);target.Memory.GoalEnemy=null;
+            squad.ComeHere(player);
+            check(target.Follower.Command==FollowerCommandType.ComeCloser,"Come Here reads the hit Unity wrote");
+            target.Memory.GoalEnemy=new EnemyInfo();
+            squad.ComeHere(player);
+            check(target.Follower.Command==FollowerCommandType.CombatComeToBossCover,"Come Here combat handoff");
+            check(target.Gesture.Requests.SequenceEqual(new[]{EInteraction.OkGesture,EInteraction.OkGesture}),"One OK per accepted command");
+            check(other.Follower.Command==FollowerCommandType.None && other.Gesture.Requests.Count==0,"Come Here never broadcasts");
+        }
         foreach(var role in new[]{WildSpawnType.bossKnight,WildSpawnType.followerBigPipe,WildSpawnType.followerBirdEye})
         {
             foreach(float roll in new[]{0f,0.5f,1f})

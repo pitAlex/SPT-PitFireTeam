@@ -1,54 +1,63 @@
 using System;
-using System.Collections.Generic;
-using System.Linq;
 using System.Reflection;
-using System.Reflection.Emit;
 using System.Runtime.CompilerServices;
 using EFT;
 using HarmonyLib;
 using pitTeam.Modules;
-using SPT.Reflection.Patching;
+using SPTushonka.Reflection.Patching;
 
 namespace pitTeam.Patches
 {
     internal sealed class FollowerFirstAidTimeoutPatch : ModulePatch
     {
+        [ThreadStatic]
+        private static BotFirstAid? current;
+
+        internal static BotFirstAid? Current => current;
+
+        protected override MethodBase GetTargetMethod() =>
+            AccessTools.Method(typeof(BotFirstAid), nameof(BotFirstAid.ApplyToSelf),
+                new[] { typeof(Il2CppSystem.Nullable<int>), typeof(Il2CppSystem.Action) });
+
+        [PatchPrefix]
+        private static void Begin(BotFirstAid __instance, out BotFirstAid? __state)
+        {
+            __state = current;
+            current = __instance;
+        }
+
+        [PatchFinalizer]
+        private static void End(BotFirstAid? __state) => current = __state;
+    }
+
+    internal sealed class FollowerFirstAidTimeoutSchedulingPatch : ModulePatch
+    {
         private static readonly ConditionalWeakTable<BotFirstAid, object> LatestAttempt = new();
 
         protected override MethodBase GetTargetMethod() =>
-            AccessTools.Method(typeof(BotFirstAid), nameof(BotFirstAid.ApplyToSelf));
+            AccessTools.Method(typeof(AITaskManager), nameof(AITaskManager.RegisterDelayedTask),
+                new[] { typeof(BotOwner), typeof(float), typeof(Il2CppSystem.Action) });
 
-        [PatchTranspiler]
-        private static IEnumerable<CodeInstruction> Transpile(IEnumerable<CodeInstruction> instructions)
+        [PatchPrefix]
+        private static void WrapScheduledStop(BotOwner __0, ref Il2CppSystem.Action __2)
         {
-            var code = instructions.ToList();
-            var register = AccessTools.Method(typeof(AITaskManager), nameof(AITaskManager.RegisterDelayedTask),
-                new[] { typeof(BotOwner), typeof(float), typeof(Action) });
-            var stop = AccessTools.Method(typeof(BotFirstAid), nameof(BotFirstAid.StopUse));
-            var timeoutCalls = code.Where(instruction => instruction.Calls(register)).ToList();
-            if (timeoutCalls.Count != 1 || !code.Any(instruction => instruction.opcode == OpCodes.Ldftn &&
-                Equals(instruction.operand, stop)))
-            {
-                Logger.LogWarning("[Medical] First-aid timeout protection unavailable: native scheduling changed.");
-                return code;
-            }
+            // Build 48982 calls this overload synchronously from ApplyToSelf with the
+            // first-aid instance's StopUse delegate. Leave other scheduled work alone.
+            BotFirstAid? firstAid = FollowerFirstAidTimeoutPatch.Current;
+            if (firstAid == null || __2 == null || !BossPlayers.IsFollower(__0) ||
+                __2.Target?.Pointer != firstAid.Pointer || __2.Method?.Name != nameof(BotFirstAid.StopUse))
+                return;
 
-            timeoutCalls[0].opcode = OpCodes.Call;
-            timeoutCalls[0].operand = AccessTools.Method(typeof(FollowerFirstAidTimeoutPatch), nameof(RegisterTimeout));
-            return code;
+            var stop = __2;
+            __2 = WrapTimeout(firstAid, stop.Invoke);
         }
 
-        private static int RegisterTimeout(AITaskManager tasks, BotOwner owner, float delay, Action stop)
+        private static Action WrapTimeout(BotFirstAid firstAid, Action stop)
         {
-            if (!BossPlayers.IsFollower(owner) || stop?.Target is not BotFirstAid firstAid)
-                return tasks.RegisterDelayedTask(owner, delay, stop);
-
-            // EFT leaves a StopUse callback scheduled even when the dose completes.
-            // A stale callback must never take the weapon back during another treatment.
             var attempt = new object();
             LatestAttempt.Remove(firstAid);
             LatestAttempt.Add(firstAid, attempt);
-            return tasks.RegisterDelayedTask(owner, delay, () =>
+            return () =>
             {
                 if (!LatestAttempt.TryGetValue(firstAid, out object latest) || !ReferenceEquals(latest, attempt))
                     return;
@@ -56,7 +65,7 @@ namespace pitTeam.Patches
                 LatestAttempt.Remove(firstAid);
                 if (firstAid.Using)
                     stop();
-            });
+            };
         }
     }
 }

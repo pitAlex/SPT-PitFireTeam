@@ -298,7 +298,7 @@ namespace pitTeam.BigBrain.Actions
             // Required order: check own group members first.
             for (int i = 0; i < group.MembersCount; i++)
             {
-                TryUpdateClosestAlly(group.Member(i), ref found, ref bestDistanceSqr, ref lookPoint);
+                TryUpdateClosestAlly(group.MemberBot(i), ref found, ref bestDistanceSqr, ref lookPoint);
             }
 
             // Then check allied groups/entries.
@@ -333,7 +333,7 @@ namespace pitTeam.BigBrain.Actions
                 {
                     for (int i = 0; i < allyGroup.MembersCount; i++)
                     {
-                        TryUpdateClosestAlly(allyGroup.Member(i), ref found, ref bestDistanceSqr, ref lookPoint);
+                        TryUpdateClosestAlly(allyGroup.MemberBot(i), ref found, ref bestDistanceSqr, ref lookPoint);
                     }
                 }
             }

@@ -162,6 +162,7 @@ namespace pitTeam.Components
     internal sealed class pitAIBossPlayer
     {
         public List<BotOwner> Followers = new List<BotOwner>();
+        public IEnumerable<BotOwner> FollowerBots => Followers;
     }
 
     internal sealed class BotFollowerPlayer

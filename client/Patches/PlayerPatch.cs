@@ -1,3 +1,5 @@
+using System.Text.Json;
+using pitTeam.Utils;
 using Comfort.Common;
 using EFT;
 using EFT.Counters;
@@ -7,9 +9,8 @@ using EFT.Quests;
 using pitTeam.Components;
 using pitTeam.Modules;
 using HarmonyLib;
-using Newtonsoft.Json;
-using SPT.Common.Http;
-using SPT.Reflection.Patching;
+using SPTushonka.Common.Http;
+using SPTushonka.Reflection.Patching;
 using System;
 using System.Collections.Generic;
 using System.Reflection;
@@ -97,51 +98,27 @@ namespace pitTeam.Patches
         }
     }
 
-    internal class AIDataContructPatch : ModulePatch
+    internal sealed class AIDataContructPatch : ModulePatch
     {
+        protected override MethodBase GetTargetMethod() =>
+            AccessTools.Constructor(typeof(AIData), new[] { typeof(BotOwner), typeof(Player) });
 
-        public static Dictionary<string, AIData> playerAIData = new Dictionary<string, AIData>();
-        protected override MethodBase GetTargetMethod()
-        {
-            return AccessTools.Constructor(typeof(AIData), new Type[] { typeof(BotOwner), typeof(Player) });
-        }
-        // overwrite AIData to make it use our pitAIBossPlayer
         [PatchPostfix]
-        private static void PatchPostfix(AIData __instance, BotOwner owner, Player player)
+        private static void PatchPostfix(AIData __instance, BotOwner __0, Player __1)
         {
-            if (owner == null && player != null)
-            {
-                // remove old AIBossPlayer
-                try
-                {
-                    if (__instance.AIBossPlayer != null && __instance.AIBossPlayer.GetType() != typeof(pitAIBossPlayer))
-                    {
-                        __instance.AIBossPlayer.Dispose();
-                        pitAIBossPlayer? boss = BossPlayers.GetBoss(player.ProfileId);
-                        // replace AIBossPlayer with ours
-                        if (boss != null)
-                        {
-                            var field = AccessTools.Field(typeof(AIData), "_aIBossPlayer");
-                            field.SetValue(__instance, boss);
-                            Logger.LogInfo("Replaced AIBossPlayer in AIData with ours");
-                        }
-                    }
+            if (__0 == null && __1 != null && BossPlayers.GetBoss(__1.ProfileId) is { } boss)
+                BindBoss(__instance, boss);
+        }
 
-                }
-                catch (Exception ex)
-                {
-                    Logger.LogError("Failed to dispose old AIBossPlayer");
-                    Logger.LogError(ex);
-                }
-
-
-
-                if (!playerAIData.ContainsKey(player.ProfileId))
-                    playerAIData.Add(player.ProfileId, __instance);
-            }
-
+        internal static void BindBoss(AIData aiData, pitAIBossPlayer boss)
+        {
+            var previous = aiData.AIBossPlayer;
+            if (previous?.Pointer == boss.Pointer) return;
+            aiData._AIBossPlayer_k__BackingField = boss;
+            previous?.Dispose();
         }
     }
+
     /** Handle firing TeamStatus and boss gesture commands inside PlayPhraseOrGesture so enemies do not hear command-only traffic. **/
     internal class PlayPhraseOrGesturePatch : ModulePatch
     {
@@ -238,7 +215,6 @@ namespace pitTeam.Patches
 
     internal class QuickMumbleStartViewBackpackPatch : ModulePatch
     {
-        private static readonly FieldInfo BattleUiControllerField = AccessTools.Field(typeof(GamePlayerOwner), "BattleUIScreenController");
 
         protected override MethodBase GetTargetMethod()
         {
@@ -248,7 +224,7 @@ namespace pitTeam.Patches
         [PatchPrefix]
         private static bool PatchPrefix(GamePlayerOwner __instance)
         {
-            EFT.UI.IBattleUIScreenController battleUi = BattleUiControllerField.GetValue(__instance) as EFT.UI.IBattleUIScreenController;
+            EFT.UI.IBattleUIScreenController battleUi = __instance.BattleUIScreenController;
             var panel = battleUi?.GesturesQuickPanel;
             if (panel == null || !FollowerQuickInteractionRouter.IsHandledPhrase(panel.PrioritizedCommand))
             {
@@ -268,20 +244,20 @@ namespace pitTeam.Patches
         protected override MethodBase GetTargetMethod()
         {
             return AccessTools.Method(typeof(EFT.UI.Gestures.GesturesQuickPanel), "CloseDropdown",
-                new[] { typeof(Action<EPhraseTrigger>) });
+                new[] { typeof(Il2CppSystem.Action<EPhraseTrigger>) });
         }
 
         [PatchPrefix]
-        private static void PatchPrefix(ref Action<EPhraseTrigger> onPhraseSelected)
+        private static void PatchPrefix(ref Il2CppSystem.Action<EPhraseTrigger> onPhraseSelected)
         {
             // The native GamePlayerOwner callback calls Player.Say directly. Custom interactions
             // have no voice bank, so route them before that callback while preserving stock phrases.
-            if (onPhraseSelected?.Target is not GamePlayerOwner owner) return;
-            Action<EPhraseTrigger> original = onPhraseSelected;
-            onPhraseSelected = phrase =>
+            if (onPhraseSelected?.Target?.TryCast<GamePlayerOwner>() is not GamePlayerOwner owner) return;
+            var original = onPhraseSelected;
+            onPhraseSelected = new Action<EPhraseTrigger>(phrase =>
             {
-                if (!FollowerQuickInteractionRouter.TryHandle(owner, phrase)) original(phrase);
-            };
+                if (!FollowerQuickInteractionRouter.TryHandle(owner, phrase)) original.Invoke(phrase);
+            });
         }
     }
 
@@ -297,8 +273,6 @@ namespace pitTeam.Patches
         private static readonly HashSet<string> RecordedDeadSquadmates = new HashSet<string>(StringComparer.Ordinal);
         private static readonly object RecordedKillMessageLock = new object();
         private static readonly object RecordedDeadSquadmatesLock = new object();
-        private static FieldInfo _questControllerProfileField;
-        private static bool _questControllerProfileFieldPrepared;
 
         protected override MethodBase GetTargetMethod()
         {
@@ -582,7 +556,7 @@ namespace pitTeam.Patches
 
                 long killedAtUnixMs = encounterPenalty ? FriendlyEncounterPenaltyRuntime.NowUnixMs : 0;
                 string raidId = FriendlyEncounterPenaltyRuntime.RaidId;
-                string json = JsonConvert.SerializeObject(new
+                string json = GameJson.Serialize(new
                 {
                     victimProfileId,
                     victimAccountId = victim.AccountId,
@@ -705,20 +679,17 @@ namespace pitTeam.Patches
             try
             {
                 forwardingRosterKill = true;
-                FieldInfo profileField = GetQuestControllerProfileField();
-                if (profileField != null)
-                {
-                    originalProfile = profileField.GetValue(questController) as Profile;
-                    profileField.SetValue(questController, followerPlayer.Profile);
-                }
+                originalProfile = questController.Profile;
+                if (originalProfile == null) return;
+                questController.Profile = followerPlayer.Profile;
 
                 string location = followerPlayer.Location;
                 float distance = Vector3.Distance(followerPlayer.Position, victim.Position);
                 HealthEffects victimEffects = victim.HealthController?.BodyPartEffects;
                 HealthEffects followerEffects = followerPlayer.HealthController?.BodyPartEffects;
                 string[] followerBuffs = followerPlayer.HealthController?.ActiveBuffsNames() ?? Array.Empty<string>();
-                List<string> victimZones = victim.TriggerZones ?? new List<string>();
-                List<string> victimEquipment = victim.Inventory?.EquippedInSlotsTemplateIds ?? new List<string>();
+                var victimZones = victim.TriggerZones ?? new Il2CppSystem.Collections.Generic.List<string>();
+                var victimEquipment = victim.Inventory?.EquippedInSlotsTemplateIds ?? new Il2CppSystem.Collections.Generic.List<string>();
                 string victimRole = victim.Profile?.Info?.Settings?.Role.ToStringNoBox<WildSpawnType>() ?? string.Empty;
 
                 foreach (string target in targets)
@@ -736,7 +707,8 @@ namespace pitTeam.Patches
                         victimEffects,
                         followerEffects,
                         victimZones,
-                        followerBuffs);
+                        followerBuffs,
+                        victim.HealthController?.ActiveBuffsNames() ?? Array.Empty<string>());
                 }
             }
             catch (Exception ex)
@@ -748,11 +720,8 @@ namespace pitTeam.Patches
                 forwardingRosterKill = previousForwarding;
                 try
                 {
-                    FieldInfo profileField = GetQuestControllerProfileField();
-                    if (profileField != null && originalProfile != null)
-                    {
-                        profileField.SetValue(questController, originalProfile);
-                    }
+                    if (originalProfile != null)
+                        questController.Profile = originalProfile;
                 }
                 catch (Exception ex)
                 {
@@ -781,25 +750,6 @@ namespace pitTeam.Patches
             }
 
             return targets;
-        }
-
-        private static FieldInfo GetQuestControllerProfileField()
-        {
-            if (_questControllerProfileFieldPrepared)
-            {
-                return _questControllerProfileField;
-            }
-
-            _questControllerProfileFieldPrepared = true;
-            _questControllerProfileField = typeof(EFT.Quests.QuestController).GetField("Profile", BindingFlags.Public | BindingFlags.Instance);
-            if (_questControllerProfileField == null)
-            {
-                return null;
-            }
-
-            FieldInfo attributesField = typeof(FieldInfo).GetField("m_fieldAttributes", BindingFlags.NonPublic | BindingFlags.Instance);
-            attributesField?.SetValue(_questControllerProfileField, _questControllerProfileField.Attributes & ~FieldAttributes.InitOnly);
-            return _questControllerProfileField;
         }
     }
 

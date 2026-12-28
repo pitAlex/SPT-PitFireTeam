@@ -16,8 +16,6 @@ namespace pitTeam.BigBrain
             new ConditionalWeakTable<EnemyInfo, VerifiedShootPartsCache>();
         [System.ThreadStatic]
         private static int lookCheckDepth;
-        [System.ThreadStatic]
-        private static RaycastHit[]? raycastBuffer;
 
         public static bool IsInsideLookCheck => lookCheckDepth > 0;
 
@@ -407,12 +405,10 @@ namespace pitTeam.BigBrain
             }
 
             float distance = Mathf.Sqrt(distanceSqr);
-            RaycastHit[] buffer = raycastBuffer ??= new RaycastHit[1];
-            return Physics.RaycastNonAlloc(
+            return !Physics.Raycast(
                 new Ray(origin, direction / distance),
-                buffer,
                 distance * distanceCoefficient,
-                mask) == 0;
+                mask);
         }
 
         private static bool TryGetMainPartPosition(

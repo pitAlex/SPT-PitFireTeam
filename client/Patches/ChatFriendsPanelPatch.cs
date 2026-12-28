@@ -1,9 +1,10 @@
+using Il2CppInterop.Runtime;
 using EFT.Communications;
 using EFT.UI;
 using EFT.UI.Chat;
 using pitTeam.Modules;
 using HarmonyLib;
-using SPT.Reflection.Patching;
+using SPTushonka.Reflection.Patching;
 using System;
 using System.Reflection;
 using TMPro;
@@ -16,11 +17,11 @@ namespace pitTeam.Patches
     internal class ChatFriendsPanelAddTeammateButtonPatch : ModulePatch
     {
         private const string AddTeammateButtonName = "pitFireTeam_AddTeammateButton";
-        private static readonly FieldInfo FriendsButtonField = AccessTools.Field(typeof(ChatFriendsPanel), "_friendsButton");
-        private static readonly FieldInfo ButtonLabelField = AccessTools.Field(typeof(FriendsListContentButton), "_buttonLabel");
-        private static readonly FieldInfo FriendsInputField = AccessTools.Field(typeof(ChatFriendsPanel), "_friendsInputField");
-        private static readonly FieldInfo FriendsListPanelField = AccessTools.Field(typeof(ChatFriendsPanel), "_chatFriendsListPanel");
-        private static readonly FieldInfo FriendsLabelField = AccessTools.Field(typeof(ChatFriendsListPanel), "_friendsLabel");
+        private static readonly PropertyInfo FriendsButtonField = AccessTools.Property(typeof(ChatFriendsPanel), "_friendsButton");
+        private static readonly PropertyInfo ButtonLabelField = AccessTools.Property(typeof(FriendsListContentButton), "_buttonLabel");
+        private static readonly PropertyInfo FriendsInputField = AccessTools.Property(typeof(ChatFriendsPanel), "_friendsInputField");
+        private static readonly PropertyInfo FriendsListPanelField = AccessTools.Property(typeof(ChatFriendsPanel), "_chatFriendsListPanel");
+        private static readonly PropertyInfo FriendsLabelField = AccessTools.Property(typeof(ChatFriendsListPanel), "_friendsLabel");
 
         protected override MethodBase GetTargetMethod()
         {
@@ -102,10 +103,10 @@ namespace pitTeam.Patches
         {
             GameObject buttonObject = new GameObject(
                 AddTeammateButtonName,
-                typeof(RectTransform),
-                typeof(LayoutElement),
-                typeof(Image),
-                typeof(Button));
+                Il2CppType.Of<RectTransform>(),
+                Il2CppType.Of<LayoutElement>(),
+                Il2CppType.Of<Image>(),
+                Il2CppType.Of<Button>());
             buttonObject.transform.SetParent(parent, false);
 
             RectTransform rectTransform = buttonObject.GetComponent<RectTransform>();
@@ -141,7 +142,7 @@ namespace pitTeam.Patches
                 colors.pressedColor = new Color32(180, 180, 180, 255);
                 colors.selectedColor = Color.white;
                 button.colors = colors;
-                button.onClick.AddListener(new UnityAction(OnAddTeammateClicked));
+                button.onClick.AddListener(new Action(OnAddTeammateClicked));
             }
 
             CreateButtonLabel(buttonObject.transform, templateLabel);
@@ -153,8 +154,8 @@ namespace pitTeam.Patches
         {
             GameObject labelObject = new GameObject(
                 "Label",
-                typeof(RectTransform),
-                typeof(TextMeshProUGUI));
+                Il2CppType.Of<RectTransform>(),
+                Il2CppType.Of<TextMeshProUGUI>());
             labelObject.transform.SetParent(parent, false);
 
             RectTransform labelRect = labelObject.GetComponent<RectTransform>();

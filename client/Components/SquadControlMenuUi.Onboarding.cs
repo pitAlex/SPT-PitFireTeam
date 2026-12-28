@@ -1,13 +1,15 @@
+using System.Text.Json.Nodes;
+using System.Text.Json;
+using pitTeam.Utils;
+using Il2CppInterop.Runtime;
 using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
 using pitTeam.Modules;
 using pitTeam.Patches;
-using SPT.Common.Http;
+using SPTushonka.Common.Http;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -38,11 +40,11 @@ namespace pitTeam.Components
             ShowOnboardingMessage("SquadOnboardingLoading", false);
             try
             {
-                JObject state = await SendOnboardingAsync(string.Empty);
+                JsonObject state = await SendOnboardingAsync(string.Empty);
                 if (!IsSquadVisitCurrent(version)) return true;
-                bool firstChoice = state["firstTimeVisit"]?.Value<bool>() != true;
+                bool firstChoice = state["firstTimeVisit"]?.GetValue<bool>() != true;
                 onboardingChoices.Clear();
-                var offered = (state["modeChoices"] as JArray)?.Select(value => value.ToString())
+                var offered = (state["modeChoices"] as JsonArray)?.Select(value => value.ToString())
                     ?? (firstChoice ? Enum.GetNames(typeof(GameplayMode)) : Array.Empty<string>());
                 foreach (string id in offered)
                     if (Enum.TryParse(id, out GameplayMode mode) && Enum.IsDefined(typeof(GameplayMode), mode) &&
@@ -81,7 +83,7 @@ namespace pitTeam.Components
         private void CreateOnboardingPanel(Transform host)
         {
             DestroyOnboardingPanel();
-            onboardingPanel = new GameObject("pitFireTeam_SquadOnboarding", typeof(RectTransform));
+            onboardingPanel = new GameObject("pitFireTeam_SquadOnboarding", Il2CppType.Of<RectTransform>());
             RectTransform rect = onboardingPanel.GetComponent<RectTransform>();
             rect.SetParent(host, false);
             rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(0.5f, 0.5f);
@@ -121,7 +123,7 @@ namespace pitTeam.Components
             label.transform.SetParent(onboardingPanel.transform, false);
             Stretch(label.GetComponent<RectTransform>());
             if (!retry) return;
-            RectTransform buttonRect = new GameObject("Retry", typeof(RectTransform), typeof(Image), typeof(Button)).GetComponent<RectTransform>();
+            RectTransform buttonRect = new GameObject("Retry", Il2CppType.Of<RectTransform>(), Il2CppType.Of<Image>(), Il2CppType.Of<Button>()).GetComponent<RectTransform>();
             buttonRect.SetParent(onboardingPanel.transform, false);
             buttonRect.anchorMin = buttonRect.anchorMax = new Vector2(0.5f, 0.5f);
             buttonRect.sizeDelta = new Vector2(180f, 40f);
@@ -148,7 +150,7 @@ namespace pitTeam.Components
 
         private void CreateModeCard(GameplayMode mode, float x, string nameKey, string descriptionKey)
         {
-            GameObject card = new GameObject("pitFireTeam_ModeCard_" + mode, typeof(RectTransform), typeof(Image), typeof(Button));
+            GameObject card = new GameObject("pitFireTeam_ModeCard_" + mode, Il2CppType.Of<RectTransform>(), Il2CppType.Of<Image>(), Il2CppType.Of<Button>());
             RectTransform rect = card.GetComponent<RectTransform>();
             rect.SetParent(onboardingPanel.transform, false);
             rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(0.5f, 0.5f);
@@ -158,7 +160,7 @@ namespace pitTeam.Components
             Color normal = new Color(0.045f, 0.045f, 0.045f, 0.97f);
             background.color = normal;
 
-            GameObject corner = new GameObject("BackgroundOverlay", typeof(RectTransform), typeof(Image));
+            GameObject corner = new GameObject("BackgroundOverlay", Il2CppType.Of<RectTransform>(), Il2CppType.Of<Image>());
             RectTransform cornerRect = corner.GetComponent<RectTransform>();
             cornerRect.SetParent(rect, false);
             cornerRect.anchorMin = cornerRect.anchorMax = cornerRect.pivot = new Vector2(0f, 1f);
@@ -168,7 +170,7 @@ namespace pitTeam.Components
             cornerImage.color = cornerImage.sprite != null ? Color.white : new Color(1f, 1f, 1f, 0.06f);
             cornerImage.raycastTarget = false;
 
-            RectTransform portrait = new GameObject("PortraitRoot", typeof(RectTransform)).GetComponent<RectTransform>();
+            RectTransform portrait = new GameObject("PortraitRoot", Il2CppType.Of<RectTransform>()).GetComponent<RectTransform>();
             portrait.SetParent(rect, false);
             portrait.anchorMin = portrait.anchorMax = portrait.pivot = new Vector2(0.5f, 1f);
             portrait.sizeDelta = new Vector2(284f, 355f);
@@ -176,7 +178,7 @@ namespace pitTeam.Components
 
             // Match roster portraits: the outline must sit behind the image it frames.
             CreatePortraitBorder(portrait);
-            GameObject artwork = new GameObject("PortraitArtwork", typeof(RectTransform), typeof(Image));
+            GameObject artwork = new GameObject("PortraitArtwork", Il2CppType.Of<RectTransform>(), Il2CppType.Of<Image>());
             artwork.transform.SetParent(portrait, false);
             Stretch(artwork.GetComponent<RectTransform>());
             Image image = artwork.GetComponent<Image>();
@@ -232,8 +234,8 @@ namespace pitTeam.Components
             try
             {
                 await ApplyGameplayModeAsync(mode);
-                JObject state = await SendOnboardingAsync("/complete", new { gameplayMode = mode.ToString(), modeChoices = onboardingChoices.Select(choice => choice.ToString()).ToArray() });
-                if (state["firstTimeVisit"]?.Value<bool>() != true)
+                JsonObject state = await SendOnboardingAsync("/complete", new { gameplayMode = mode.ToString(), modeChoices = onboardingChoices.Select(choice => choice.ToString()).ToArray() });
+                if (state["firstTimeVisit"]?.GetValue<bool>() != true)
                     throw new InvalidOperationException("Onboarding did not complete.");
                 if (!IsSquadVisitCurrent(version)) return;
                 RequestRosterRefreshNowOrNextInject();
@@ -250,13 +252,13 @@ namespace pitTeam.Components
             finally { onboardingBusy = false; }
         }
 
-        private static async Task<JObject> SendOnboardingAsync(string suffix, object body = null)
+        private static async Task<JsonObject> SendOnboardingAsync(string suffix, object body = null)
         {
             string response = await Task.Run(() => suffix.Length == 0 ? RequestHandler.GetJson(OnboardingRoute)
-                : RequestHandler.PostJson(OnboardingRoute + suffix, JsonConvert.SerializeObject(body ?? new { })));
-            JObject root = JObject.Parse(response);
-            if (root["err"]?.Value<int>() != 0) throw new InvalidOperationException(root["errmsg"]?.ToString());
-            return root["data"] as JObject ?? throw new InvalidDataException("Invalid onboarding response.");
+                : RequestHandler.PostJson(OnboardingRoute + suffix, GameJson.Serialize(body ?? new { })));
+            var root = JsonNode.Parse(response)?.AsObject();
+            if (root["err"]?.GetValue<int>() != 0) throw new InvalidOperationException(root["errmsg"]?.ToString());
+            return root["data"] as JsonObject ?? throw new InvalidDataException("Invalid onboarding response.");
         }
 
         private bool IsSquadVisitCurrent(int version) => this != null && version == squadVisitVersion
@@ -272,14 +274,14 @@ namespace pitTeam.Components
                 // Allow layout and the restored normal panel to render before starting the timer.
                 await Task.Yield();
                 if (!IsSquadVisitCurrent(version)) return;
-                JObject state = await SendOnboardingAsync("/refreshed");
-                while (state["welcomePending"]?.Value<bool>() == true)
+                JsonObject state = await SendOnboardingAsync("/refreshed");
+                while (state["welcomePending"]?.GetValue<bool>() == true)
                 {
-                    await Task.Delay(Math.Max(50, state["delayMilliseconds"]?.Value<int>() ?? 2000));
+                    await Task.Delay(Math.Max(50, state["delayMilliseconds"]?.GetValue<int>() ?? 2000));
                     if (!IsSquadVisitCurrent(version)) return;
                     state = await SendOnboardingAsync("/deliver");
                 }
-                if (IsSquadVisitCurrent(version) && state["invitationDelivered"]?.Value<bool>() == true)
+                if (IsSquadVisitCurrent(version) && state["invitationDelivered"]?.GetValue<bool>() == true)
                     SocialNetworkClassPatch.RefreshFriendsList(true);
             }
             catch (Exception ex)

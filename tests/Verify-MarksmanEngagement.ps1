@@ -21,7 +21,7 @@ $sniperMethods = @(
 ) | ForEach-Object { Get-CombatMethod $sniperSource $_ }
 $harness = @'
 #nullable enable
-#pragma warning disable CS0649, CS0414
+#pragma warning disable CS0649, CS0414, CS8625
 using System;
 using pitTeam.Modules;
 using pitTeam.BigBrain;
@@ -39,8 +39,8 @@ namespace UnityEngine {
 }
 public enum BotLogicDecision { holdPosition, goToPointTactical, shootFromPlace, dogFight, runToCover }
 public class CoreActionResultParams {}
-public struct AICoreActionResult<T,P> { public T Action; public string Reason; public AICoreActionResult(T a,string r){Action=a;Reason=r;} }
-public struct AICoreActionEnd { public string Reason; public bool Value; public AICoreActionEnd(string r,bool v){Reason=r;Value=v;} }
+public class AICoreActionResult<T,P> { public T Action; public string Reason; public AICoreActionResult(T a,string r){Action=a;Reason=r;} }
+public class AICoreActionEnd { public string Reason; public bool Value; public AICoreActionEnd(string r,bool v){Reason=r;Value=v;} }
 public class Cover { public int Id; }
 public class PointData { public Vector3 Point; public bool Target=true; public bool HaveTarget()=>Target; public void SetPoint(Vector3 p){Point=p;} }
 public class BotMemory { public Cover? CurCustomCoverPoint; public EnemyInfo? GoalEnemy; }
@@ -50,7 +50,7 @@ namespace pitTeam.Modules { public static class FollowerEnemyTracking { public s
 public class CombatDistanceConfiguration { public static CombatDistanceConfiguration Instance=new CombatDistanceConfiguration(); public float GetCloseQuarterDistance()=>25f; }
 namespace Utils { public static class Enemy { public static int Count=1,Calls;public static int GetNearbyLivingGroupMemberCount(EnemyInfo e,Vector3 a,float radius){Calls++;return Count;} } public static class Utils { public static bool Complete=true; public static float NavDistance=10f; public static bool TryGetCompletePathDistance(Vector3 a,Vector3 b,out float distance){distance=NavDistance;return Complete;} } }
 public static class BattleRecorder { public static void RecordObjectiveDiagnostic(BotOwner b,string o,string a,string r){} }
-public static class FollowerCombatCommon { public const float SupportWeaponPrepareTimeoutSeconds=3f; public static Vector3 GetEnemyAnchor(EnemyInfo e)=>e.Anchor; public static AICoreActionEnd Continue()=>default; }
+public static class FollowerCombatCommon { public const float SupportWeaponPrepareTimeoutSeconds=3f; public static Vector3 GetEnemyAnchor(EnemyInfo e)=>e.Anchor; public static AICoreActionEnd Continue()=>new AICoreActionEnd("",false); }
 public static class FollowerCombatSuppressionObjective { public static bool IsAutomaticSupportIntentReason(string? reason)=>reason=="ordered.automaticSupport"; }
 public class CommonFake {
     public float ThreatMultiplier=1f;public int ThreatReads;

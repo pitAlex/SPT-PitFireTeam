@@ -4,7 +4,7 @@ using EFT.InventoryLogic;
 using EFT.UI.Gestures;
 using pitTeam.Modules;
 using HarmonyLib;
-using SPT.Reflection.Patching;
+using SPTushonka.Reflection.Patching;
 using System;
 using System.Collections.Generic;
 using System.Reflection;
@@ -47,8 +47,6 @@ namespace pitTeam.Patches
         private static readonly EPhraseTrigger ViewBackpackPhrase = (EPhraseTrigger)CustomPhrases.ViewBackpack;
         private static readonly EPhraseTrigger SwapGearPhrase = (EPhraseTrigger)CustomPhrases.SwapGear;
         private static readonly EPhraseTrigger GiveGearPhrase = (EPhraseTrigger)CustomPhrases.GiveGear;
-        private static readonly FieldInfo QuickPanelAvailablePhrasesField = AccessTools.Field(typeof(GesturesQuickPanel), "_availablePhrases");
-        private static readonly FieldInfo QuickPanelPlayerField = AccessTools.Field(typeof(GesturesQuickPanel), "_player");
 
         internal static EPhraseTrigger GetLootItemPhrase(LootItem lootItem)
         {
@@ -67,7 +65,7 @@ namespace pitTeam.Patches
         [PatchPrefix]
         private static bool PatchPrefix(GesturesQuickPanel __instance)
         {
-            Player player = QuickPanelPlayerField.GetValue(__instance) as Player;
+            Player player = __instance._player;
             if (player != null)
             {
                 QuickPanelHurtPhraseFilter.RemoveBlockedCommands(__instance);
@@ -87,7 +85,7 @@ namespace pitTeam.Patches
                                             lootContainer.isActiveAndEnabled &&
                                             lootContainer.DoorState != EDoorState.Locked;
                     bool canCommandBodyContainer = !FollowerLootCommandPolicy.HasRestrictedOnlyFollowers(
-                        BossPlayers.GetBoss(player.ProfileId)?.Followers);
+                        BossPlayers.GetBoss(player.ProfileId)?.FollowerBots);
 
                     // Commanded follower looting uses the same world target for key, money, weapon,
                     // and generic loot phrases. Keep it pinned for any loot phrase the panel exposes.
@@ -204,7 +202,7 @@ namespace pitTeam.Patches
                 GesturesQuickPanel.PhrasePriorities.Add(SwapGearPhrase, 83);
             }
 
-            HashSet<EPhraseTrigger> availablePhrases = QuickPanelAvailablePhrasesField.GetValue(panel) as HashSet<EPhraseTrigger>;
+            var availablePhrases = panel._availablePhrases;
             if (!GesturesQuickPanel.PhrasePriorities.ContainsKey(GiveGearPhrase))
                 GesturesQuickPanel.PhrasePriorities.Add(GiveGearPhrase, 83);
             availablePhrases?.Add(ViewBackpackPhrase);
@@ -239,7 +237,6 @@ namespace pitTeam.Patches
 
     internal class QuickPanelUpdateBackpackInteractionPatch : ModulePatch
     {
-        private static readonly FieldInfo QuickPanelPlayerField = AccessTools.Field(typeof(GesturesQuickPanel), "_player");
 
         protected override MethodBase GetTargetMethod()
         {
@@ -252,7 +249,7 @@ namespace pitTeam.Patches
             // The stock quick panel refreshes situational phrases mostly from interaction-change events. Our
             // "looked at follower" condition can change every frame without a stock event, so refresh it here
             // to avoid stale VIEW BACKPACK prompts.
-            Player player = QuickPanelPlayerField.GetValue(__instance) as Player;
+            Player player = __instance._player;
             if (player == null)
             {
                 return;

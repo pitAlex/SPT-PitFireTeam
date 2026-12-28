@@ -28,10 +28,31 @@ namespace pitTeam.Modules
             WildSpawnType.crazyAssaultEvent,
         };
 
+        private static bool Enabled => pitFireTeam.factionHostilities?.Value == true &&
+            !pitFireTeam.IsSeparateHostilityInstalled;
+
+        // Activation seeds existing pairs. EFT subsequently re-evaluates hostility
+        // and can replace those initial entries with the map's default relationship.
+        // Only ordinary AI groups reach this path. Squad admission remains separate.
+        internal static bool IsHostileBotPair(BotsGroup group, IPlayer target)
+        {
+            if (!Enabled || !target.IsAI || group.MembersCount == 0) return false;
+            var other = target.AIData?.BotOwner;
+            var otherGroup = other?.BotsGroup;
+            if (otherGroup == null || otherGroup.Pointer == group.Pointer || other.IsDead ||
+                GroupRelations.Owner(otherGroup) != null) return false;
+
+            var member = group.MemberBot(0);
+            if (member == null || BossPlayers.IsFollower(member) ||
+                AllegianceScavRelations.IsCompanionGroup(group) ||
+                AllegianceScavRelations.IsCompanionGroup(otherGroup)) return false;
+
+            return ShouldBeHostile(GetFaction(member.GetPlayer), GetFaction(target));
+        }
+
         internal static void Apply(BotOwner bot)
         {
-            if (pitFireTeam.factionHostilities?.Value != true ||
-                pitFireTeam.IsSeparateHostilityInstalled ||
+            if (!Enabled ||
                 bot == null ||
                 bot.IsDead ||
                 bot.GetPlayer == null ||
@@ -241,13 +262,13 @@ namespace pitTeam.Modules
 
             for (int i = 0; i < group.MembersCount; i++)
             {
-                BotOwner member = group.Member(i);
+                BotOwner member = group.MemberBot(i);
                 if (member?.Settings?.FileSettings?.Mind == null || member.Settings.FileSettings.Boss == null)
                 {
                     continue;
                 }
 
-                List<WildSpawnType> warnTypes = member.Settings.GetWarnBotTypes();
+                var warnTypes = member.Settings.GetWarnBotTypes();
                 if (!warnTypes.Contains(targetRole))
                 {
                     warnTypes.Add(targetRole);
@@ -311,7 +332,7 @@ namespace pitTeam.Modules
                 return true;
             }
 
-            bool added = group.AddEnemy(enemy, EBotEnemyCause.initial);
+            bool added = group.AddEnemy(enemy, GroupEnemyReason.Initial);
             return added || group.Enemies?.ContainsKey(enemy) == true;
         }
     }

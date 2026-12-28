@@ -1,3 +1,6 @@
+using System.Text.Json.Nodes;
+using System.Text.Json;
+using pitTeam.Utils;
 using Comfort.Common;
 using EFT;
 using EFT.HealthSystem;
@@ -5,9 +8,7 @@ using EFT.Interactive;
 using EFT.InventoryLogic;
 using pitTeam.Components;
 using HarmonyLib;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
-using SPT.Common.Http;
+using SPTushonka.Common.Http;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -153,7 +154,7 @@ namespace pitTeam.Modules
 
             foreach (var player in bossPlayers)
             {
-                foreach (var bot in player.Value.Followers)
+                foreach (BotOwner bot in player.Value.FollowerBots)
                 {
                     if (!ShouldGatherRaidEndFollowerInventory(bot))
                     {
@@ -457,7 +458,7 @@ namespace pitTeam.Modules
                 return;
             }
 
-            string json = JsonConvert.SerializeObject(new
+            string json = GameJson.Serialize(new
             {
                 itemIds = ids,
                 context
@@ -507,7 +508,7 @@ namespace pitTeam.Modules
                 return;
             }
 
-            string json = JsonConvert.SerializeObject(new
+            string json = GameJson.Serialize(new
             {
                 removeItemIds = ids,
                 context
@@ -561,15 +562,12 @@ namespace pitTeam.Modules
                     DetachReturnRoot(root);
                 }
 
-                JsonType.FlatItem[] flatItems = Singleton<EFT.ItemFactory>.Instance.TreeToFlatItems(rootItems);
+                JsonType.FlatItem[] flatItems = Singleton<EFT.ItemFactory>.Instance.TreeToFlatItems(rootItems.ToNativeList());
                 if (flatItems == null || !flatItems.Any())
                 {
                     return false;
                 }
 
-                var converterClass = typeof(AbstractGame).Assembly.GetTypes()
-                    .First(t => t.GetField("Converters", BindingFlags.Static | BindingFlags.Public) != null);
-                var defaultJsonConverters = Traverse.Create(converterClass).Field<JsonConverter[]>("Converters").Value;
 
                 // Insurance lineage is optional. A bad mapping must never prevent the ordinary
                 // return package from reaching the server. MongoID is a value type; do not compare
@@ -598,7 +596,7 @@ namespace pitTeam.Modules
                     }
                 }
 
-                string returnItemsJson = new
+                string returnItemsJson = GameJson.Serialize(new
                 {
                     items = flatItems,
                     member,
@@ -607,7 +605,7 @@ namespace pitTeam.Modules
                         .Where(root => sourceItemIdsByRoot?.ContainsKey(root.Id) == true)
                         .ToDictionary(root => root.Id, root => sourceItemIdsByRoot[root.Id]),
                     insuranceSourceItemIdByReturnId = insuranceLineage,
-                }.ToJson(defaultJsonConverters);
+                });
 
                 var insuranceReport = FollowerInsuranceRaidReports.Prepare(returnItemsJson);
                 bool Send()
@@ -667,7 +665,8 @@ namespace pitTeam.Modules
         {
             if (IsDisposed) return;
 
-            if (_companionDropWorld != null) _companionDropWorld.OnThrowItem -= OnCompanionGearDropped;
+            if (_companionDropWorld != null) _companionDropWorld.OnThrowItem -= _companionDropHandler;
+            _companionDropHandler = null;
             _companionDropWorld = null;
 
 
@@ -779,7 +778,7 @@ namespace pitTeam.Modules
 
                 foreach (var boss in BossPlayers.Instance.GetBossPlayers())
                 {
-                    foreach (var bot in boss.Value.Followers)
+                    foreach (BotOwner bot in boss.Value.FollowerBots)
                     {
                         if (!ShouldGatherRaidEndFollowerInventory(bot) ||
                             string.IsNullOrWhiteSpace(bot.Profile?.AccountId) ||
@@ -798,7 +797,7 @@ namespace pitTeam.Modules
                         entries.Add(new
                         {
                             Aid = bot.Profile.AccountId,
-                            ProfileId = bot.ProfileId ?? string.Empty,
+                            ProfileId = bot.Profile?.ProfileId ?? string.Empty,
                             Nickname = bot.Profile?.Nickname ?? "Squadmate",
                             Escaped = true,
                             Chance = 1d,
@@ -821,15 +820,12 @@ namespace pitTeam.Modules
                     return;
                 }
 
-                var converterClass = typeof(AbstractGame).Assembly.GetTypes()
-                    .First(t => t.GetField("Converters", BindingFlags.Static | BindingFlags.Public) != null);
-                var defaultJsonConverters = Traverse.Create(converterClass).Field<JsonConverter[]>("Converters").Value;
 
-                string json = new
+                string json = GameJson.Serialize(new
                 {
                     Notify = false,
                     Entries = entries
-                }.ToJson(defaultJsonConverters);
+                });
 
                 var insuranceReport = FollowerInsuranceRaidReports.Prepare(json);
                 Task.Run(() =>
@@ -1860,18 +1856,7 @@ namespace pitTeam.Modules
             if (!Instance._lootedItems.ContainsKey(bot.ProfileId))
             {
                 Instance._lootedItems.Add(bot.ProfileId, new List<string>());
-                Instance._followersWithLoot.Add(bot.ProfileId, new Dictionary<string, object> {
-                    { "_id" , bot.ProfileId  },
-                    { "aid" , bot.Profile.AccountId },
-                    {
-                        "Info" , new Dictionary<string, object>{
-                            { "Level", bot.Profile.Info.Level },
-                            { "MemberCategory", bot.Profile.Info.MemberCategory },
-                            { "Nickname",  bot.Profile.Info.Nickname },
-                            { "Side",  bot.Profile.Info.Side },
-                        }
-                    },
-                });
+                Instance._followersWithLoot.Add(bot.ProfileId, NpcMessage.PostRaidMember(bot.ProfileId, bot.Profile));
             }
 
             var list = Instance._lootedItems[bot.ProfileId];
@@ -2468,7 +2453,9 @@ namespace pitTeam.Modules
             float sphereRadius = scanDistance / 2;
             float sphereDistance = scanDistance / 2;
 
-            RaycastHit[] hits = new RaycastHit[20];
+            // The interop conversion of RaycastHit[] creates a separate native array.
+            // Read the same buffer that Unity writes into.
+            var hits = new Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray<RaycastHit>(20);
             Ray visionRay = new Ray(playerPosition, playerLookDirection);
             int numHits = Physics.SphereCastNonAlloc(
                     visionRay,
@@ -2484,10 +2471,10 @@ namespace pitTeam.Modules
                 RaycastHit hit = hits[i];
                 if (hit.collider != null && hit.collider.gameObject != null)
                 {
-                    var enemy = hit.collider.gameObject.GetComponent<Player>();
+                    var enemy = hit.collider.gameObject.GetComponentInParent<Player>();
                     if (enemy != null)
                     {
-                        if (boss.Followers.Find(fl => fl.ProfileId == enemy.ProfileId) != null) continue;
+                        if (boss.Followers.Find(fl => fl.Profile?.ProfileId == enemy.ProfileId) != null) continue;
 
                         if (player.ProfileId == enemy.ProfileId) continue;
 
@@ -2557,7 +2544,7 @@ namespace pitTeam.Modules
                                 Utils.Utils.CanShootToTarget(new ShootToPoint(rightLegPart.Position, 1), firePos, LayersMaskController.HighPolyWithTerrainMask, false)
                             )
                             {
-                                Instance._enemiesSeen.Add(enemy);
+                                if (!Instance._enemiesSeen.Contains(enemy)) Instance._enemiesSeen.Add(enemy);
                             }
                         }
                     }
@@ -2670,13 +2657,15 @@ namespace pitTeam.Modules
             }
         }
 
+        private GlobalEventDispatcher.ThrowItemDelegate _companionDropHandler;
+
         private void ObserveCompanionDrops()
         {
             if (_companionDropWorld != null || !Singleton<GameWorld>.Instantiated) return;
             _companionDropWorld = Singleton<GameWorld>.Instance;
             // Native throws and committed Give Gear world drops publish this event with LastOwner set.
-            _companionDropWorld.OnThrowItem = (GlobalEventDispatcher.GDelegate15)OnCompanionGearDropped +
-                _companionDropWorld.OnThrowItem;
+            _companionDropHandler = new Action<LootItem>(OnCompanionGearDropped);
+            _companionDropWorld.OnThrowItem += _companionDropHandler;
         }
 
         private void OnCompanionGearDropped(LootItem loot)
@@ -2695,12 +2684,12 @@ namespace pitTeam.Modules
                 if (droppedIds.Count == 0) return;
 
                 // Confirm before pickup or transit can lead to an extraction submission.
-                var request = JsonConvert.SerializeObject(new { droppingCompanionProfileId = profileId, droppedCompanionItemIds = droppedIds });
-                var response = JObject.Parse(RequestHandler.PostJson(ProtectedRaidItemsRoute, request));
-                if (response["err"]?.Value<int>() != 0 || response["data"] is not JArray accepted)
+                var request = GameJson.Serialize(new { droppingCompanionProfileId = profileId, droppedCompanionItemIds = droppedIds });
+                var response = JsonNode.Parse(RequestHandler.PostJson(ProtectedRaidItemsRoute, request));
+                if (response["err"]?.GetValue<int>() != 0 || response["data"] is not JsonArray accepted)
                     throw new InvalidOperationException("Missing dropped-gear protection acknowledgement.");
 
-                var released = new HashSet<string>(accepted.Values<string>(), StringComparer.Ordinal);
+                var released = new HashSet<string>(accepted.Select(node => (string)node), StringComparer.Ordinal);
                 protectedIds.RemoveAll(id => released.Contains(id) && droppedIds.Contains(id));
                 if (!droppedIds.All(released.Contains))
                     Logger.LogError($"[CompanionGear] Server did not release every dropped protected item from {profileId}.");
@@ -2747,18 +2736,7 @@ namespace pitTeam.Modules
 
             if (!Instance._followersWithLoot.ContainsKey(profile.ProfileId))
             {
-                Instance._followersWithLoot.Add(profile.ProfileId, new Dictionary<string, object> {
-                    { "_id" , profile.ProfileId  },
-                    { "aid" , profile.AccountId },
-                    {
-                        "Info" , new Dictionary<string, object>{
-                            { "Level", profile.Info.Level },
-                            { "MemberCategory", profile.Info.MemberCategory },
-                            { "Nickname",  profile.Info.Nickname },
-                            { "Side",  profile.Info.Side },
-                        }
-                    },
-                });
+                Instance._followersWithLoot.Add(profile.ProfileId, NpcMessage.PostRaidMember(profile.ProfileId, profile));
             }
 
             Logger.LogInfo(

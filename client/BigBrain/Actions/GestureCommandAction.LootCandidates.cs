@@ -44,7 +44,7 @@ namespace pitTeam.BigBrain.Actions
                     continue;
                 }
 
-                List<Item> contents = new List<Item>();
+                var contents = new Il2CppSystem.Collections.Generic.List<Item>();
                 compound.GetAllAssembledItems(contents);
 
                 foreach (Item item in contents
@@ -127,7 +127,7 @@ namespace pitTeam.BigBrain.Actions
 
             Slot dogtagSlot = corpseEquipment.GetSlot(EquipmentSlot.Dogtag);
             Item item = dogtagSlot?.ContainedItem;
-            DogtagComponent dogtagComponent = item?.GetItemComponent<DogtagComponent>();
+            DogtagComponent dogtagComponent = item?.TryCast<Dogtag>()?.DogtagComponent;
             if (item == null ||
                 dogtagComponent == null ||
                 (dogtagComponent.Side != EPlayerSide.Bear && dogtagComponent.Side != EPlayerSide.Usec))

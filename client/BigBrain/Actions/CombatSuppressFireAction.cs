@@ -68,7 +68,7 @@ namespace pitTeam.BigBrain.Actions
             if (!TryGetSuppressTargetForAction(reason, out Vector3 suppressTarget))
             {
                 ResetMovingSuppressLane();
-                RecordWeaponSuppressState(reason, "contactExpiredOrTargetMissing", BotOwner.SuppressShoot?.GetPoint());
+                RecordWeaponSuppressState(reason, "contactExpiredOrTargetMissing", BotOwner.SuppressShoot?.GetPoint().AsNullable());
                 StopCombatShooting();
                 return;
             }
@@ -205,7 +205,7 @@ namespace pitTeam.BigBrain.Actions
                 return FollowerSuppressTargetPolicy.TryGetTargetForOwner(BotOwner, BotOwner.Memory?.GoalEnemy, out target);
             }
 
-            Vector3? plannedPoint = BotOwner.SuppressShoot?.GetPoint();
+            Vector3? plannedPoint = BotOwner.SuppressShoot?.GetPoint().AsNullable();
             target = plannedPoint ?? Vector3.zero;
             return plannedPoint.HasValue;
         }
@@ -635,7 +635,7 @@ namespace pitTeam.BigBrain.Actions
                 return true;
             }
 
-            aiming.SetTarget(suppressTarget);
+            aiming.SetTarget(new BotAimTarget(suppressTarget, false, ELookObstacleType.None));
             BotOwner.AimingManager.NodeUpdate();
 
             Vector3 aimDirection;

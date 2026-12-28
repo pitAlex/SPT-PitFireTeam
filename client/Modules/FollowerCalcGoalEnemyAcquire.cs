@@ -5,6 +5,7 @@ using pitTeam.Components;
 using pitTeam.Utils;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 
 namespace pitTeam.Modules
@@ -97,7 +98,7 @@ namespace pitTeam.Modules
             EnemyInfo? info = Enemy.MakeEnemy(
                 owner,
                 firstVisible,
-                EBotEnemyCause.checkAddTODO,
+                GroupEnemyReason.Ambient,
                 countSharedSeenAsPersonal: false);
             if (info == null)
             {
@@ -113,7 +114,7 @@ namespace pitTeam.Modules
 
             PromoteGoalEnemy(owner, info, hasDirectVisibility: true);
 
-            owner.BotFollower.BossToFollow?.Followers?.ForEach(follower =>
+            (BossPlayers.ResolveBoss(owner.BotFollower.BossToFollow))?.FollowerBots.ToList().ForEach(follower =>
             {
                 if (follower == null || follower.IsDead || follower.GetPlayer == null || follower == owner)
                 {
@@ -124,7 +125,7 @@ namespace pitTeam.Modules
                     return;
                 }
 
-                if (follower.ProfileId == owner.ProfileId)
+                if (follower.Profile?.ProfileId == owner.ProfileId)
                 {
                     return;
                 }
@@ -132,7 +133,7 @@ namespace pitTeam.Modules
                 EnemyInfo? followerInfo = Enemy.MakeEnemy(
                     follower,
                     firstVisible,
-                    EBotEnemyCause.checkAddTODO,
+                    GroupEnemyReason.Ambient,
                     countSharedSeenAsPersonal: false);
                 bool siblingHasDirectContact = FollowerEnemyInfoCorrection.RefreshDirectContactForAcquisition(follower, followerInfo);
                 Enemy.RepairPersonalMemory(followerInfo, firstVisible.Position, siblingHasDirectContact);
@@ -195,7 +196,7 @@ namespace pitTeam.Modules
                 return true;
             }
 
-            List<BotOwner> followers = boss.Followers;
+            var followers = boss.Followers;
             if (followers == null || followers.Count == 0)
             {
                 return false;
@@ -203,7 +204,7 @@ namespace pitTeam.Modules
 
             for (int i = 0; i < followers.Count; i++)
             {
-                BotOwner follower = followers[i];
+                var follower = followers[i] as BotOwner;
                 if (follower == null || follower.IsDead || follower.GetPlayer == null)
                 {
                     continue;
@@ -248,7 +249,7 @@ namespace pitTeam.Modules
                 return true;
             }
 
-            List<BotOwner> followers = boss.Followers;
+            var followers = boss.Followers;
             if (followers == null || followers.Count == 0)
             {
                 return false;
@@ -256,7 +257,7 @@ namespace pitTeam.Modules
 
             for (int i = 0; i < followers.Count; i++)
             {
-                BotOwner follower = followers[i];
+                var follower = followers[i] as BotOwner;
                 if (follower == null || string.IsNullOrEmpty(follower.ProfileId))
                 {
                     continue;
@@ -325,7 +326,7 @@ namespace pitTeam.Modules
                 return results;
             }
 
-            List<Player> alivePlayers = gameWorld.AllAlivePlayersList;
+            var alivePlayers = gameWorld.AllAlivePlayersList;
             if (alivePlayers == null || alivePlayers.Count == 0)
             {
                 return results;
@@ -445,7 +446,7 @@ namespace pitTeam.Modules
 
         private static int GetBossFollowerCount(BotOwner owner)
         {
-            List<BotOwner> followers = owner.BotFollower?.BossToFollow?.Followers;
+            var followers = owner.BotFollower?.BossToFollow?.Followers;
             if (followers == null || followers.Count == 0)
             {
                 return 0;
@@ -454,7 +455,7 @@ namespace pitTeam.Modules
             int count = 0;
             for (int i = 0; i < followers.Count; i++)
             {
-                BotOwner follower = followers[i];
+                var follower = followers[i] as BotOwner;
                 if (follower == null || follower.IsDead)
                 {
                     continue;
@@ -477,7 +478,7 @@ namespace pitTeam.Modules
             }
 
             bool sameSide = owner.Side == candidate.Side;
-            if (FollowerGroupHostility.ShouldBlockCandidate(owner.BotFollower?.BossToFollow as pitAIBossPlayer, candidate))
+            if (FollowerGroupHostility.ShouldBlockCandidate(BossPlayers.ResolveBoss(owner.BotFollower?.BossToFollow), candidate))
                 return true;
             bool scavCandidate = FactionHostility.IsScavFaction(candidate);
             if (!sameSide && !scavCandidate)

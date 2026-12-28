@@ -115,7 +115,7 @@ namespace EFT.InventoryLogic
         public static void TransferMaxStackCount(Item source, Item target, int count, ItemController itemController, bool simulate) { }
     }
 }
-namespace SPT.Reflection.Patching
+namespace SPTushonka.Reflection.Patching
 {
     public class PatchPrefix : Attribute { }
     public abstract class ModulePatch { protected abstract MethodBase GetTargetMethod(); }
@@ -127,7 +127,11 @@ namespace HarmonyLib
 namespace pitTeam { static class pitFireTeam { internal static string GetSocialUiText(string key) => key; } }
 namespace pitTeam.Modules
 {
-    class GearSwapInventoryController : InventoryController { internal TeammateGearSwap Session; }
+    class GearSwapInventoryController : InventoryController
+    {
+        internal TeammateGearSwap Session;
+        internal static GearSwapInventoryController ResolveDraft(ItemController controller) => controller as GearSwapInventoryController;
+    }
     class TeammateGearSwap
     {
         internal bool _closed, _cancelled, Applying;

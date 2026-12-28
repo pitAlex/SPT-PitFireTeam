@@ -14,6 +14,7 @@ namespace pitTeam.BigBrain.Actions
     /// </summary>
     internal sealed class FollowerCombatActionData : CustomLayer.ActionData
     {
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<CustomLayer.ActionData, CoreActionResultParams> EmptyNativeData = new();
         public BotLogicDecision Decision { get; }
         public string Reason { get; }
         public CoreActionResultParams? Data { get; }
@@ -25,6 +26,15 @@ namespace pitTeam.BigBrain.Actions
             Reason = reason;
             Data = data;
             MovementAllowed = movementAllowed;
+        }
+
+        internal static CoreActionResultParams? GetNativeParameters(CustomLayer.ActionData? action)
+        {
+            if (action == null)
+                return null;
+
+            return (action as FollowerCombatActionData)?.Data
+                ?? EmptyNativeData.GetValue(action, static _ => new CoreActionResultParams());
         }
     }
 

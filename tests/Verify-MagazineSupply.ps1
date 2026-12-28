@@ -19,6 +19,9 @@ foreach ($retired in @('peacefulObservation', 'NextObservation', 'BuildPeacefulM
     if ($recorder.Contains($retired) -or $patrol.Contains($retired)) { throw "Retired periodic refill diagnostic remains: $retired" }
 }
 if (!$recorder.Contains('WriteEventInternal("ammoRefill"')) { throw 'Event-based refill recorder must remain available' }
+if ($patrol -match '\b(?:template|ammoTemplate)\s*=\s*\w+\.TemplateId\s*[,}]') {
+    throw 'Ammo recorder details must serialize template IDs as strings to keep native handles out of JSON'
+}
 foreach ($contract in @('budget.Fill(magazine, bestAmmo)', 'if (!budget.Owns(weapon, magazine)) return false',
     'TeammateGearSwap.Current?.Bot == botOwner', 'TrackMagazineRefill(botOwner, magazine, beforeRefill, givenSource)',
     'FindBetterMagazine(BotOwner, currentWeapon)', 'NotifySupplyChanged', 'HasRefillWork(BotOwner)')) {

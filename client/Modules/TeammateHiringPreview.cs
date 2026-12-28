@@ -1,3 +1,5 @@
+using System.Text.Json;
+using Il2CppInterop.Runtime;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -9,10 +11,10 @@ using EFT.InventoryLogic;
 using EFT.UI;
 using EFT.UI.Screens;
 using HarmonyLib;
-using Newtonsoft.Json;
 using pitTeam.Patches;
-using SPT.Common.Http;
-using SPT.Reflection.Patching;
+using pitTeam.Utils;
+using SPTushonka.Common.Http;
+using SPTushonka.Reflection.Patching;
 using System.Reflection;
 using EFT.InputSystem;
 using TMPro;
@@ -54,8 +56,7 @@ namespace pitTeam.Modules
             selection = chosen;
             returnAction = onReturn;
             leaveToSquad = purchased = busy = false;
-            appearanceController = EftScreenManager.Instance.CurrentScreenController
-                as EftAccountSideSelectionScreen.EftAccountSideSelectionScreenController;
+            appearanceController = AddTeammateCreationFlow.ActiveController;
             SetTransitionLoader(true);
             try
             {
@@ -97,8 +98,7 @@ namespace pitTeam.Modules
             var rotator = Field<Component>(modelWindow, "_rotator");
             var spinner = Field<ProgressSpinner>(model, "_progressSpinner");
             if (model == null || back == null || template == null) throw new InvalidOperationException("Missing stock preview controls");
-            RemoveAppearanceFromHistory(EftScreenManager.Instance.CurrentScreenController
-                as OtherPlayerProfileScreen.OtherPlayerProfileScreenController);
+            RemoveAppearanceFromHistory(target.ScreenController);
 
             var windowRect = modelWindow.transform as RectTransform;
             movedWindow = windowRect;
@@ -137,7 +137,7 @@ namespace pitTeam.Modules
             }
             Logger.LogInfo($"[UI][Hiring] Preview aid={quote.aid} rotation={drag != null} spinner={spinner != null} loadingComplete={model.LoadingComplete}");
 
-            controls = new GameObject("pitFireTeam_HiringPreview", typeof(RectTransform));
+            controls = new GameObject("pitFireTeam_HiringPreview", Il2CppType.Of<RectTransform>());
             controls.transform.SetParent(target.transform, false);
             var controlsRect = (RectTransform)controls.transform;
             controlsRect.anchorMin = Vector2.zero;
@@ -256,8 +256,8 @@ namespace pitTeam.Modules
             try
             {
                 string json = await Task.Run(() => RequestHandler.PostJson("/singleplayer/pitfireteam/teammate/prepare",
-                    JsonConvert.SerializeObject(selection)));
-                var response = JsonConvert.DeserializeObject<FriendlyTeammateBodyResponse<Quote>>(json);
+                    GameJson.Serialize(selection)));
+                var response = GameJson.Deserialize<FriendlyTeammateBodyResponse<Quote>>(json);
                 if (response == null || response.err != 0)
                 {
                     AddTeammateCreationFlow.ShowToast(Text(response?.errmsg ?? "TeammateHireRegenerateFailed"));
@@ -275,9 +275,10 @@ namespace pitTeam.Modules
                 var window = Field<InventoryPlayerModelWithStatsWindow>(screen, "_playerModelWithStatsWindow");
                 // Close the window's old model and drag subscriptions before loading its replacement.
                 window.Close();
-                window.Show(profile, profile.Info.Experience, profile.Info.SelectedMemberCategory,
-                    profile.PmcStats.Eft, profile.PlayerVisualRepresentation, null, false);
-                AccessTools.Field(typeof(OtherPlayerProfileScreen), "_profile").SetValue(screen, profile);
+                window.Show(profile, session, profile.Info.Experience, profile.Info.SelectedMemberCategory,
+                    profile.PmcStats.Eft, profile.PlayerVisualRepresentation, null, false,
+                    session.Profile?.Info?.GameVersion, false, false);
+                screen._profile = profile;
                 // Native Show reactivates some decorations and clothing controls.
                 foreach (var entry in visibility) if (entry.Key != null) entry.Key.SetActive(false);
                 HideProfileBadges(window);
@@ -302,9 +303,8 @@ namespace pitTeam.Modules
             try
             {
                 string json = await Task.Run(() => RequestHandler.PostJson("/singleplayer/pitfireteam/teammate/create",
-                    JsonConvert.SerializeObject(new { quoteToken = quote.quoteToken, withoutKit })));
-                var response = JsonConvert.DeserializeObject<FriendlyTeammateBodyResponse<PurchaseResponse>>(json,
-                    OtherPlayerProfileScreenPatch.GetDefaultJsonConverters());
+                    GameJson.Serialize(new { quoteToken = quote.quoteToken, withoutKit })));
+                var response = GameJson.Deserialize<FriendlyTeammateBodyResponse<PurchaseResponse>>(json);
                 if (response == null || response.err != 0)
                 {
                     if (response?.errmsg == "TeammateHireInsufficientFunds")
@@ -387,23 +387,30 @@ namespace pitTeam.Modules
             try
             {
                 if (!purchased) await CancelQuoteAsync();
+                await new UnityThread();
                 quote = null;
-                bool returned = await EftScreenManager.Instance.TryReturnToRootScreen();
-                Logger.LogInfo($"[UI][Hiring] Return destination={(exit ? "squad" : "appearance")} rootReturned={returned}");
-                if (!returned) throw new InvalidOperationException("Hiring preview could not return to the menu root");
                 if (exit)
                 {
-                    SquadSideSelectionFlow.Deactivate("return-from-hiring-preview");
-                    callback?.Invoke();
+                    AddTeammateCreationFlow.ReturnToMenu(callback);
+                    return;
                 }
-                else AddTeammateCreationFlow.Resume(previousSelection, callback);
+                bool returned = await EftScreenManager.Instance.TryReturnToRootScreen();
+                await new UnityThread();
+                Logger.LogInfo($"[UI][Hiring] Return destination=appearance rootReturned={returned}");
+                if (!returned) throw new InvalidOperationException("Hiring preview could not return to the menu root");
+                AddTeammateCreationFlow.Resume(previousSelection, callback);
             }
-            finally { appearanceController = null; SetTransitionLoader(false); }
+            finally
+            {
+                await new UnityThread();
+                appearanceController = null;
+                if (!exit || pitFireTeam.Instance == null) SetTransitionLoader(false);
+            }
         }
 
         private static void RemoveAppearanceFromHistory(OtherPlayerProfileScreen.OtherPlayerProfileScreenController controller)
         {
-            if (controller == null || appearanceController == null || !ReferenceEquals(controller.PreviousScreen, appearanceController)) return;
+            if (controller == null || appearanceController == null || controller.PreviousScreen?.Pointer != appearanceController.Pointer) return;
             // The account-creation controller was closed when opening this preview. Do not let
             // stock Back reopen it before our callback restores a fresh appearance session.
             controller.PreviousScreen = appearanceController.PreviousScreen;
@@ -419,11 +426,11 @@ namespace pitTeam.Modules
         {
             string token = quote?.quoteToken;
             if (token == null) return;
-            try { await Task.Run(() => RequestHandler.PostJson("/singleplayer/pitfireteam/teammate/cancel", JsonConvert.SerializeObject(new { quoteToken = token }))); }
+            try { await Task.Run(() => RequestHandler.PostJson("/singleplayer/pitfireteam/teammate/cancel", GameJson.Serialize(new { quoteToken = token }))); }
             catch (Exception ex) { pitFireTeam.Log.LogWarning($"[UI] Could not cancel pending hire; quote will expire: {ex.Message}"); }
         }
         private static string Text(string key) => pitFireTeam.GetSocialUiText(key);
-        private static T Field<T>(object target, string name) where T : class => target == null ? null : AccessTools.Field(target.GetType(), name)?.GetValue(target) as T;
+        private static T Field<T>(object target, string name) where T : class => target == null ? null : AccessTools.Property(target.GetType(), name)?.GetValue(target) as T;
 
         private sealed class RectState
         {
@@ -435,13 +442,14 @@ namespace pitTeam.Modules
         }
     }
 
-    internal class TeammateHiringPreviewInputPatch : ModulePatch
+    internal class TeammateProfileInputPatch : ModulePatch
     {
         protected override MethodBase GetTargetMethod() => AccessTools.Method(typeof(OtherPlayerProfileScreen), "TranslateCommand");
         [PatchPrefix]
-        private static bool Prefix(OtherPlayerProfileScreen __instance, ref InputNode.ETranslateResult __result)
+        private static bool Prefix(OtherPlayerProfileScreen __instance, ECommand command, ref InputNode.ETranslateResult __result)
         {
-            if (!TeammateHiringPreview.BlockClose(__instance)) return true;
+            if (!TeammateHiringPreview.BlockClose(__instance)
+                && (!command.IsCommand(ECommand.Escape) || !OtherPlayerProfileScreenPatch.HandleProfileEscape(__instance))) return true;
             __result = InputNode.ETranslateResult.Block;
             return false;
         }

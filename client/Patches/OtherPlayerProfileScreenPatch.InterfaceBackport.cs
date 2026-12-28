@@ -1,4 +1,4 @@
-using BepInEx.Bootstrap;
+using BepInEx.Unity.IL2CPP;
 using EFT.UI;
 using HarmonyLib;
 using System;
@@ -12,7 +12,7 @@ namespace pitTeam.Patches
 
         internal static void PatchInterfaceBackport(Harmony harmony)
         {
-            if (!pitFireTeam.LegacyOptionalModHooksEnabled || !Chainloader.PluginInfos.ContainsKey(InterfaceBackportPluginId))
+            if (!pitFireTeam.LegacyOptionalModHooksEnabled || !IL2CPPChainloader.Instance.Plugins.ContainsKey(InterfaceBackportPluginId))
                 return;
 
             try

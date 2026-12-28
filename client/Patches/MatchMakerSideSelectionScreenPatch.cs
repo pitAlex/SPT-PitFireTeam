@@ -1,3 +1,4 @@
+using Il2CppInterop.Runtime;
 using EFT.UI.Matchmaker;
 using EFT.UI;
 using EFT.InputSystem;
@@ -5,8 +6,8 @@ using EFT.UI.Ragfair;
 using Comfort.Common;
 using pitTeam.Modules;
 using HarmonyLib;
-using SPT.Reflection.Patching;
-using SPT.Reflection.Utils;
+using SPTushonka.Reflection.Patching;
+using SPTushonka.Reflection.Utils;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
@@ -33,34 +34,22 @@ namespace pitTeam.Patches
         private static UIAnimatedToggleSpawner tabsSettingsInstance;
         private static ToggleGroup overlayToggleGroup;
 
-        private static readonly FieldInfo RagfairAllOffersToggleField = AccessTools.Field(typeof(RagfairScreen), "_allOffersToggle");
-        private static readonly FieldInfo RagfairWishListToggleField = AccessTools.Field(typeof(RagfairScreen), "_wishListToggle");
-        private static readonly FieldInfo AnimatedToggleCanvasGroupField = AccessTools.Field(typeof(UIAnimatedToggleSpawner), "_canvasGroup");
-        private static readonly FieldInfo SpawnableToggleHeaderLabelField = AccessTools.Field(typeof(UISpawnableToggle), "_headerLabel");
-        private static readonly FieldInfo SpawnableToggleSizeLabelField = AccessTools.Field(typeof(UISpawnableToggle), "_sizeLabel");
-        private static readonly FieldInfo BackButtonField = AccessTools.Field(typeof(MatchMakerSideSelectionScreen), "_backButton");
-        internal static readonly UnityAction BackExitAction = () =>
+        private static readonly PropertyInfo RagfairAllOffersToggleField = AccessTools.Property(typeof(RagfairScreen), "_allOffersToggle");
+        private static readonly PropertyInfo RagfairWishListToggleField = AccessTools.Property(typeof(RagfairScreen), "_wishListToggle");
+        private static readonly PropertyInfo AnimatedToggleCanvasGroupField = AccessTools.Property(typeof(UIAnimatedToggleSpawner), "_canvasGroup");
+        private static readonly PropertyInfo SpawnableToggleHeaderLabelField = AccessTools.Property(typeof(UISpawnableToggle), "_headerLabel");
+        private static readonly PropertyInfo SpawnableToggleSizeLabelField = AccessTools.Property(typeof(UISpawnableToggle), "_sizeLabel");
+        private static MatchMakerSideSelectionScreen squadHost;
+        private static readonly List<GameObject> hiddenControls = new();
+        private static TMP_Text squadCaption;
+        private static string originalCaption;
+        private static UnityEvent originalBackClick;
+        private static UnityEvent squadBackClick;
+        internal static readonly UnityAction BackExitAction = new Action(() =>
         {
             SquadSideSelectionFlow.Deactivate("side-selection-back");
             EFT.UI.Screens.EftScreenManager.Instance.TryReturnToRootScreen().HandleExceptions();
-        };
-
-        // Serialized fields to hide via reflection (elements not covered by named containers below)
-        private static readonly string[] NativeHideFields =
-        {
-            "_nextButton",
-            "_savageBlockMessage",
-            "_sideDescriptionText",
-            "_savageBlocker",
-            "_lowHealthWarning",
-            "_notFullHealthWarning",
-            "_randomButton",
-            "_healthPanel",
-            "_randomIcon",
-            "_subCaption",
-            "_pmcModelView",
-            "_savageModelView",
-        };
+        });
 
         // Direct named children of the screen root to hide entirely
         private static readonly string[] NativeHideByName =
@@ -68,11 +57,6 @@ namespace pitTeam.Patches
             "PMCs",
             "Savage",
             "Description",
-        };
-
-        // Hierarchical child paths (relative to screen root) to hide
-        private static readonly string[] NativeHideByPath =
-        {
         };
 
         protected override MethodBase GetTargetMethod()
@@ -100,47 +84,28 @@ namespace pitTeam.Patches
                 return;
             }
 
-            // Hide via reflected serialized fields
-            foreach (string fieldName in NativeHideFields)
-            {
-                FieldInfo field = AccessTools.Field(typeof(MatchMakerSideSelectionScreen), fieldName);
-                Component comp = field?.GetValue(__instance) as Component;
-                if (comp != null)
-                {
-                    comp.gameObject.SetActive(false);
-                }
-            }
-
-            // Hide whole named containers
+            squadHost = __instance;
+            HideControl(__instance._nextButton);
+            HideControl(__instance._savageBlockMessage);
+            HideControl(__instance._sideDescriptionText);
+            HideControl(__instance._savageBlocker);
+            HideControl(__instance._lowHealthWarning);
+            HideControl(__instance._notFullHealthWarning);
+            HideControl(__instance._randomButton);
+            HideControl(__instance._healthPanel);
+            HideControl(__instance._randomIcon);
+            HideControl(__instance._subCaption);
+            HideControl(__instance._pmcModelView);
+            HideControl(__instance._savageModelView);
             foreach (string childName in NativeHideByName)
-            {
-                Transform child = __instance.transform.Find(childName);
-                if (child != null)
-                {
-                    child.gameObject.SetActive(false);
-                }
-            }
+                HideControl(__instance.transform.Find(childName));
 
-            // Hide by hierarchical path
-            foreach (string path in NativeHideByPath)
+            if (squadCaption == null)
             {
-                Transform child = __instance.transform.Find(path);
-                if (child != null)
-                {
-                    child.gameObject.SetActive(false);
-                }
+                squadCaption = __instance.transform.Find("CaptionsHolder/MainCaption")?.GetComponentInChildren<TMP_Text>();
+                originalCaption = squadCaption?.text;
             }
-
-            // CaptionsHolder/MainCaption: relabel to squad title
-            Transform mainCaption = __instance.transform.Find("CaptionsHolder/MainCaption");
-            if (mainCaption != null)
-            {
-                TMP_Text label = mainCaption.GetComponentInChildren<TMP_Text>();
-                if (label != null)
-                {
-                    label.text = pitFireTeam.GetSocialUiText("SquadControlButton");
-                }
-            }
+            if (squadCaption != null) squadCaption.text = pitFireTeam.GetSocialUiText("SquadControlButton");
 
             ScheduleTabsOverlay(__instance);
             WireBackButtonExit(__instance);
@@ -205,7 +170,7 @@ namespace pitTeam.Patches
             }
 
             // Invisible root — holds the ToggleGroup so Unity can enforce mutual exclusion.
-            tabsOverlayRoot = new GameObject("pitFireTeam_SideSelectionTabsOnly", typeof(RectTransform));
+            tabsOverlayRoot = new GameObject("pitFireTeam_SideSelectionTabsOnly", Il2CppType.Of<RectTransform>());
             tabsOverlayRoot.GetComponent<RectTransform>().SetParent(screen.transform, false);
 
             overlayToggleGroup = tabsOverlayRoot.AddComponent<ToggleGroup>();
@@ -318,17 +283,40 @@ namespace pitTeam.Patches
             return pitFireTeam.GetSocialUiText(key);
         }
 
+        private static void HideControl(Component control)
+        {
+            if (control == null || !control.gameObject.activeSelf) return;
+            hiddenControls.Add(control.gameObject);
+            control.gameObject.SetActive(false);
+        }
+
         private static void WireBackButtonExit(MatchMakerSideSelectionScreen screen)
         {
-            DefaultUIButton backButton = BackButtonField?.GetValue(screen) as DefaultUIButton;
-            if (backButton == null)
-            {
-                return;
-            }
+            // The same screen handles regular Play. Keep its original event intact.
+            var button = screen._backButton;
+            if (button == null || squadBackClick != null) return;
+            originalBackClick = button.OnClick;
+            squadBackClick = new UnityEvent();
+            squadBackClick.AddListener(BackExitAction);
+            button.OnClick = squadBackClick;
+        }
 
-            // Override stock back history behavior so squad-mode back always returns to main menu.
-            backButton.OnClick.RemoveAllListeners();
-            backButton.OnClick.AddListener(BackExitAction);
+        internal static void RestoreSquadHost(MatchMakerSideSelectionScreen screen)
+        {
+            if (screen != squadHost) return;
+            var button = screen._backButton;
+            if (button != null && squadBackClick != null && button.OnClick?.Pointer == squadBackClick.Pointer)
+                button.OnClick = originalBackClick;
+            originalBackClick = squadBackClick = null;
+            if (squadCaption != null) squadCaption.text = originalCaption;
+            squadCaption = null;
+            originalCaption = null;
+            foreach (var control in hiddenControls)
+                if (control != null) control.SetActive(true);
+            hiddenControls.Clear();
+            squadHost = null;
+            CleanupTabsOverlay();
+            SquadSideSelectionFlow.OnScreenClosed();
         }
 
         internal static void CleanupTabsOverlay(bool cancelPending = true)
@@ -387,6 +375,11 @@ namespace pitTeam.Patches
                 return true;
             }
 
+            if (Components.SquadControlMenuUi.FindInstance()?.TryCancelShortcutCapture() == true)
+            {
+                __result = InputNode.ETranslateResult.BlockAll;
+                return false;
+            }
             Singleton<GUISounds>.Instance.PlayUISound(EUISoundType.MenuEscape);
             MatchMakerSideSelectionScreenShowPatch.BackExitAction.Invoke();
             __result = InputNode.ETranslateResult.BlockAll;
@@ -399,36 +392,6 @@ namespace pitTeam.Patches
     /// </summary>
     internal class MatchMakerSideSelectionScreenClosePatch : ModulePatch
     {
-        // Fields that were hidden
-        private static readonly string[] NativeHideFields =
-        {
-            "_nextButton",
-            "_savageBlockMessage",
-            "_sideDescriptionText",
-            "_savageBlocker",
-            "_lowHealthWarning",
-            "_notFullHealthWarning",
-            "_randomButton",
-            "_healthPanel",
-            "_randomIcon",
-            "_subCaption",
-            "_pmcModelView",
-            "_savageModelView",
-        };
-
-        // Named children that were hidden
-        private static readonly string[] NativeHideByName =
-        {
-            "PMCs",
-            "Savage",
-            "Description",
-        };
-
-        // Hierarchical paths that were hidden
-        private static readonly string[] NativeHideByPath =
-        {
-        };
-
         protected override MethodBase GetTargetMethod()
         {
             return AccessTools.Method(typeof(MatchMakerSideSelectionScreen), "Close");
@@ -437,40 +400,7 @@ namespace pitTeam.Patches
         [PatchPostfix]
         private static void PatchPostfix(MatchMakerSideSelectionScreen __instance)
         {
-            // Restore hidden fields
-            foreach (string fieldName in NativeHideFields)
-            {
-                FieldInfo field = AccessTools.Field(typeof(MatchMakerSideSelectionScreen), fieldName);
-                Component comp = field?.GetValue(__instance) as Component;
-                if (comp != null)
-                {
-                    comp.gameObject.SetActive(true);
-                }
-            }
-
-            // Restore hidden named children
-            foreach (string childName in NativeHideByName)
-            {
-                Transform child = __instance.transform.Find(childName);
-                if (child != null)
-                {
-                    child.gameObject.SetActive(true);
-                }
-            }
-
-            // Restore hidden hierarchical children
-            foreach (string path in NativeHideByPath)
-            {
-                Transform child = __instance.transform.Find(path);
-                if (child != null)
-                {
-                    child.gameObject.SetActive(true);
-                }
-            }
-
-            MatchMakerSideSelectionScreenShowPatch.CleanupTabsOverlay();
-            SquadSideSelectionFlow.EndPlayerModelViewSuppression();
-            SquadSideSelectionFlow.OnScreenClosed();
+            MatchMakerSideSelectionScreenShowPatch.RestoreSquadHost(__instance);
         }
     }
 
@@ -478,12 +408,15 @@ namespace pitTeam.Patches
     {
         protected override MethodBase GetTargetMethod()
         {
-            return AccessTools.Method(typeof(EFT.MainMenuShowOperation), "method_44");
+            // Native Play callers inline MenuScreen.Click on SPT 5.
+            return AccessTools.Method(typeof(EFT.MainMenuShowOperation), nameof(EFT.MainMenuShowOperation.ShowScreen),
+                new[] { typeof(EMenuType), typeof(bool) });
         }
 
         [PatchPrefix]
-        private static void PatchPrefix()
+        private static void PatchPrefix(EMenuType __0)
         {
+            if (__0 != EMenuType.Play) return;
             // If stock flow opens side-selection while squad mode is still set,
             // clear squad mode so Play opens the normal screen, not My Squad UI.
             if (SquadSideSelectionFlow.SquadModeActive && !SquadSideSelectionFlow.IsOpeningSquadModeScreen)
@@ -495,90 +428,20 @@ namespace pitTeam.Patches
 
     internal class PlayerModelViewShowProfilePatch : ModulePatch
     {
-        protected override MethodBase GetTargetMethod()
-        {
-            foreach (MethodInfo method in AccessTools.GetDeclaredMethods(typeof(PlayerModelView)))
-            {
-                if (!string.Equals(method.Name, "Show"))
-                {
-                    continue;
-                }
-
-                ParameterInfo[] parameters = method.GetParameters();
-                if (parameters.Length == 6
-                    && parameters[0].ParameterType.Name == "Profile"
-                    && parameters[1].ParameterType.Name == "InventoryController")
-                {
-                    return method;
-                }
-            }
-
-            return null;
-        }
+        protected override MethodBase GetTargetMethod() =>
+            AccessTools.Method(typeof(PlayerModelView), nameof(PlayerModelView.Show),
+                new[] { typeof(EFT.Profile), typeof(EFT.InventoryLogic.InventoryController), typeof(Il2CppSystem.Action),
+                    typeof(float), typeof(Il2CppSystem.Nullable<Vector3>), typeof(bool) });
 
         [PatchPrefix]
-        private static bool PatchPrefix(ref Task __result)
+        private static bool PatchPrefix(ref Il2CppSystem.Threading.Tasks.Task __result)
         {
-            if (!SquadSideSelectionFlow.SuppressPlayerModelViewShow
-                && !AddTeammateCreationFlow.SuppressSkippedSideSelectionModelView)
+            if (!SquadSideSelectionFlow.SuppressPlayerModelViewShow)
             {
                 return true;
             }
 
-            __result = Task.CompletedTask;
-            return false;
-        }
-    }
-
-    internal class MatchMakerGroupPreviewClosePlayerPatch : ModulePatch
-    {
-        private static readonly FieldInfo PreviewListField = AccessTools.Field(typeof(MatchMakerGroupPreview), "list_0");
-        private static readonly FieldInfo ComradesPositionsField = AccessTools.Field(typeof(MatchMakerGroupPreview), "_comradesPositions");
-
-        protected override MethodBase GetTargetMethod()
-        {
-            return AccessTools.Method(typeof(MatchMakerGroupPreview), "method_2");
-        }
-
-        [PatchPrefix]
-        private static bool PatchPrefix(MatchMakerGroupPreview __instance, int index, ref MatchMakerPlayerPreview __result)
-        {
-            List<MatchMakerPlayerPreview> previews = PreviewListField?.GetValue(__instance) as List<MatchMakerPlayerPreview>;
-            List<ComradeView> positions = ComradesPositionsField?.GetValue(__instance) as List<ComradeView>;
-            if (previews == null || index < 0 || index >= previews.Count)
-            {
-                __result = null;
-                return false;
-            }
-
-            MatchMakerPlayerPreview preview = previews[index];
-            try
-            {
-                if (preview != null)
-                {
-                    preview.Close();
-                }
-            }
-            catch (Exception ex)
-            {
-                pitFireTeam.Log.LogWarning("[UI] Suppressed stale matchmaker preview close failure.");
-                pitFireTeam.Log.LogError(ex);
-            }
-
-            try
-            {
-                if (positions != null && index < positions.Count && positions[index] != null)
-                {
-                    positions[index].TogglePlaceholder(true);
-                }
-            }
-            catch (Exception ex)
-            {
-                pitFireTeam.Log.LogWarning("[UI] Failed to restore matchmaker preview placeholder.");
-                pitFireTeam.Log.LogError(ex);
-            }
-
-            __result = preview;
+            __result = Il2CppSystem.Threading.Tasks.Task.CompletedTask;
             return false;
         }
     }
@@ -594,23 +457,22 @@ namespace pitTeam.Patches
                 {
                     typeof(EFT.PlayerVisualRepresentation),
                     typeof(EFT.InventoryLogic.InventoryController),
-                    typeof(Action),
+                    typeof(Il2CppSystem.Action),
                     typeof(float),
-                    typeof(Vector3?),
+                    typeof(Il2CppSystem.Nullable<Vector3>),
                     typeof(bool)
                 });
         }
 
         [PatchPrefix]
-        private static bool PatchPrefix(ref Task __result)
+        private static bool PatchPrefix(ref Il2CppSystem.Threading.Tasks.Task __result)
         {
-            if (!SquadSideSelectionFlow.SuppressPlayerModelViewShow
-                && !AddTeammateCreationFlow.SuppressSkippedSideSelectionModelView)
+            if (!SquadSideSelectionFlow.SuppressPlayerModelViewShow)
             {
                 return true;
             }
 
-            __result = Task.CompletedTask;
+            __result = Il2CppSystem.Threading.Tasks.Task.CompletedTask;
             return false;
         }
     }

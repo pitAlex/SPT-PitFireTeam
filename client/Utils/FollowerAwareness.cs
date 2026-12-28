@@ -477,7 +477,7 @@ namespace pitTeam.Utils
                 return;
             }
 
-            Player shooter = Singleton<GameWorld>.Instance.GetAlivePlayerByProfileID(bullet.PlayerProfileID);
+            Player shooter = bullet.Player?.iPlayer as Player;
             if (shooter == null)
             {
                 return;
@@ -669,7 +669,7 @@ namespace pitTeam.Utils
             EnemyInfo? enemyInfo = existingInfo ?? Enemy.MakeEnemy(
                 bot,
                 enemy,
-                EBotEnemyCause.checkAddTODO,
+                GroupEnemyReason.Ambient,
                 countSharedSeenAsPersonal: countAsVisible);
             if (enemyInfo == null)
             {

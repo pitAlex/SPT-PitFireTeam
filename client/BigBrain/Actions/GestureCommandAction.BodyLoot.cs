@@ -947,7 +947,7 @@ namespace pitTeam.BigBrain.Actions
             RunBodyGearMoveTransaction(
                 inventory,
                 move,
-                new Callback(result => CompleteBodyGearMove(result, move, moveGeneration)));
+                new Action<Comfort.Common.IResult>(result => CompleteBodyGearMove(result, move, moveGeneration)));
         }
 
         private void EnqueueBodyGearSwapFollowUps(BodyGearMove move)

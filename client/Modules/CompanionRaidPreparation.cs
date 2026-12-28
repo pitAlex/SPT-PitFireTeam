@@ -1,10 +1,11 @@
+using System.Text.Json.Nodes;
+using System.Text.Json;
+using pitTeam.Utils;
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using EFT;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
-using SPT.Common.Http;
+using SPTushonka.Common.Http;
 
 namespace pitTeam.Modules
 {
@@ -17,9 +18,9 @@ namespace pitTeam.Modules
         private static string _configuration, _sentMembership;
         private static string _questRole;
         private static readonly HashSet<string> QuestRoles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        private static readonly Dictionary<string, JToken> QuestProfiles = new Dictionary<string, JToken>(StringComparer.OrdinalIgnoreCase);
-        internal static JToken QuestProfileFor(string role) => role != null && QuestProfiles.TryGetValue(role, out var profile) ? profile : null;
-        internal static JToken QuestProfile { get; private set; }
+        private static readonly Dictionary<string, JsonNode> QuestProfiles = new Dictionary<string, JsonNode>(StringComparer.OrdinalIgnoreCase);
+        internal static JsonNode QuestProfileFor(string role) => role != null && QuestProfiles.TryGetValue(role, out var profile) ? profile : null;
+        internal static JsonNode QuestProfile { get; private set; }
 
         internal static void Reset() { _token = _configuration = _sentMembership = _questRole = null; QuestProfile = null; QuestProfiles.Clear(); QuestRoles.Clear(); _settings = null; Members.Clear(); }
         internal static string TokenFor(string account) => _mode == GameplayModeAddons.Current &&
@@ -61,11 +62,11 @@ namespace pitTeam.Modules
         {
             if (settings?.IsPmc != true || settings.isInTransition || Utils.Utils.FlagGet("RaidTransit") ||
                 GameplayModeAddons.Current != GameplayMode.Allegiance || !GameplayModeAddons.HasExtension(GameplayMode.Allegiance)) return;
-            var raidConfiguration = JObject.FromObject(settings);
+            var raidConfiguration = JsonNode.Parse(GameJson.SerializeNative(settings))!.AsObject();
             // Matchmaking bookkeeping does not change equipment generation.
             raidConfiguration.Remove("keyId");
             raidConfiguration.Remove("onlinePveRaidStates");
-            string configuration = raidConfiguration.ToString(Formatting.None);
+            string configuration = raidConfiguration.ToJsonString();
             if (_token != null && (_mode != GameplayModeAddons.Current || _configuration != configuration)) Reset();
             var selected = new HashSet<string>(accounts.Where(account => !string.IsNullOrWhiteSpace(account)), StringComparer.Ordinal);
             var roles = (questRoles ?? (questRole == null ? Array.Empty<string>() : new[] { questRole }))
@@ -94,15 +95,14 @@ namespace pitTeam.Modules
             {
                 try
                 {
-                    string response = RequestHandler.PostJson("/client/game/bot/followerprepare", JsonConvert.SerializeObject(new
+                    string response = RequestHandler.PostJson("/client/game/bot/followerprepare", GameJson.Serialize(new
                     { token = _token, members = Members.Keys.ToArray(), memberRevisions = Members, raidConfiguration, questCompanionRole = questRole, questCompanionRoles = roles }));
-                    var body = JObject.Parse(response);
+                    var body = JsonNode.Parse(response);
                     if ((int?)body["err"] != 0 || !string.Equals((string)(body["data"]?["Token"] ?? body["data"]?["token"]), _token, StringComparison.Ordinal))
                         throw new InvalidOperationException("Companion preparation was not acknowledged: " + (string)body["errmsg"]);
                     QuestProfile = body["data"]?["QuestCompanion"] ?? body["data"]?["questCompanion"];
-                    if (QuestProfile?.Type == JTokenType.Null) QuestProfile = null;
                     var companions = body["data"]?["QuestCompanions"] ?? body["data"]?["questCompanions"];
-                    foreach (var companion in companions as JArray ?? new JArray())
+                    foreach (var companion in companions as JsonArray ?? new JsonArray())
                     {
                         string role = (string)(companion["Info"]?["Settings"]?["Role"] ?? companion["info"]?["settings"]?["role"]);
                         if (role != null && roles.Contains(role, StringComparer.OrdinalIgnoreCase)) QuestProfiles[role] = companion;

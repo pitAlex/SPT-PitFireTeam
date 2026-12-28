@@ -10,6 +10,11 @@ using pitTeam.Modules;
 using pitTeam.Patches;
 using UnityEngine;
 
+internal static class FixtureNativeCast
+{
+    internal static T TryCast<T>(this object value) where T : class => value as T;
+}
+
 namespace pitTeam { /* CUSTOM_PHRASES */ internal static class pitFireTeam { public static string GetGestureText(string key) => key; } }
 namespace pitTeam.Patches { /* ROUTER */ /* INPUT_PATCHES */ internal static class CustomGestureText { /* INTERACTION_TEXT */ } }
 namespace SPT.Reflection.Patching

@@ -10,6 +10,7 @@ using pitTeam.BigBrain.Actions;
 using pitTeam.Components;
 using pitTeam.Modules;
 namespace UnityEngine {
+    public static class InteropVector { public static Vector3? AsNullable(this Vector3? point) => point; }
     public struct Vector3 {
         public float x,y,z;
         public Vector3(float x,float y,float z) { this.x=x; this.y=y; this.z=z; }
@@ -58,11 +59,11 @@ namespace EFT {
 public enum BotLogicDecision { suppressFire,holdPosition }
 public class CoreActionResultParams {}
 public class AimingResultParams : CoreActionResultParams { public AimingResultParams(Vector3? p) { PointToShoot=p; } public Vector3? PointToShoot; }
-public struct AICoreActionResult<T,P> {
+public class AICoreActionResult<T,P> {
     public T Action; public string Reason;
     public AICoreActionResult(T a,string r) { Action=a; Reason=r; }
 }
-public struct AICoreActionEnd { public string Reason; public bool Value; public AICoreActionEnd(string r,bool v) {Reason=r;Value=v;} }
+public class AICoreActionEnd { public string Reason; public bool Value; public AICoreActionEnd(string r,bool v) {Reason=r;Value=v;} }
 public class CustomLayer { public class ActionData { public string? Reason; } }
 public class ShootSuppressNode { public int Updates; public Vector3? Target; public void UpdateNodeByBrain(AimingResultParams p) { Updates++; Target=p.PointToShoot; } }
 namespace pitTeam.Components {
@@ -98,7 +99,7 @@ namespace pitTeam.BigBrain {
         private bool TryPrepareDecisionTransition(AICoreActionResult<BotLogicDecision,CoreActionResultParams> source,string reason,AICoreActionResult<BotLogicDecision,CoreActionResultParams> next)
         {Prepared=TransitionAllowed;return Prepared;}
         public bool ReloadEnd(EnemyInfo enemy,out AICoreActionEnd end)=>TryPrepareSuppressReloadRetreat("recovery.noCoverSuppress.move",enemy,out end);
-        public AICoreActionEnd SuppressEnd;
+        public AICoreActionEnd SuppressEnd=Continue();
         public Vector3 SelectedPoint;
         private const string GrenadeLauncherSuppressReasonToken = ".grenadeLauncher";
         public static bool IsFinite(Vector3 p) => !float.IsNaN(p.x) && !float.IsNaN(p.y) && !float.IsNaN(p.z) && !float.IsInfinity(p.x) && !float.IsInfinity(p.y) && !float.IsInfinity(p.z);

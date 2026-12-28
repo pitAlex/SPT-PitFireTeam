@@ -415,8 +415,10 @@ internal static class GoingRogueModeTests
             int expected = (int)(role == "pmcUSEC" ? MemberCategory.Unheard : MemberCategory.Sherpa);
             var other = (GetOtherProfileResponse)typeof(FriendlyTeammateService)
                 .GetMethod("ToOtherProfileResponse", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(service, [iconProfile])!;
+            var routes = new List<string> { "Interchange", "Woods" };
             var group = (SPTarkov.Server.Core.Models.Eft.Match.GroupCharacter)typeof(FriendlyTeammateService)
-                .GetMethod("ToGroupCharacter", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(service, [iconProfile])!;
+                .GetMethod("ToGroupCharacter", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(service, [iconProfile, routes])!;
+            routes.Clear();
             foreach (var (boundary, info, kind) in new (string, object, string)[] {
                 ("profile", other.Info!, "other"), ("group", group.Info!, "player"),
                 ("visual", group.VisualRepresentation!.Info!, "player") })
@@ -428,6 +430,9 @@ internal static class GoingRogueModeTests
                 check(fields["MemberCategory"].GetInt32() == expected, role + "/" + boundary + " serializes authoritative member category");
                 check(fields.TryGetValue("SelectedMemberCategory", out var selected) && selected.GetInt32() == expected,
                     role + "/" + boundary + " serializes selected category for native preview refresh");
+                if (kind == "player")
+                    check(fields["UnlockedLocations"].EnumerateArray().Select(route => route.GetString()).SequenceEqual(["Interchange", "Woods"]),
+                        role + "/" + boundary + " carries an independent snapshot of the PMC routes");
                 string path = Path.Combine(iconDirectory, role + "-" + boundary + ".json");
                 File.WriteAllText(path, serialized);
                 iconCases.Add(new { Path = path, Kind = kind, Expected = expected });

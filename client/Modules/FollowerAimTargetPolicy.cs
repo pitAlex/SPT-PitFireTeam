@@ -40,7 +40,7 @@ namespace pitTeam.Modules
                 enemyInfo, out bool headShootable, out bool bodyShootable);
             body = GetEligiblePart(enemyInfo, BodyPartType.body, corrected, headShootable, bodyShootable);
             if (body == null) return false;
-            point = body.GetPartPositionWithOffset();
+            point = GetPartShootPosition(enemyInfo, body);
             enemyInfo.LastPartToShoot = body;
             return true;
         }
@@ -115,7 +115,7 @@ namespace pitTeam.Modules
             if (state.RetainHeadUntil > now)
             {
                 enemyInfo!.LastPartToShoot = head;
-                shootPoint = head.GetPartPositionWithOffset();
+                shootPoint = GetPartShootPosition(enemyInfo, head);
                 return true;
             }
 
@@ -170,7 +170,7 @@ namespace pitTeam.Modules
             {
                 state.RetainHeadUntil = state.NextRollTime;
                 enemyInfo!.LastPartToShoot = head;
-                shootPoint = head.GetPartPositionWithOffset();
+                shootPoint = GetPartShootPosition(enemyInfo, head);
                 selectedPart = head;
             }
             else
@@ -256,10 +256,14 @@ namespace pitTeam.Modules
                 }
             }
 
-            return part.CanShoot &&
-                   enemyInfo._allPartsVision.TryGetValue(part.BodyPartType, out EnemyPartVision vision) &&
-                   vision.Visible;
+            return enemyInfo.TryGetEnemyPartVision(part.BodyPartType, out EnemyPartVision vision) &&
+                   vision.CanShoot && vision.Visible;
         }
+
+        internal static Vector3 GetPartShootPosition(EnemyInfo enemy, EnemyPart part) =>
+            part.GetPartPositionWithOffset(enemy.TryGetEnemyPartVision(part.BodyPartType, out var vision)
+                ? vision.LastShootCastOffsetLocal
+                : Vector3.zero);
 
         private static int CountNonNull(
             EnemyPart? body,

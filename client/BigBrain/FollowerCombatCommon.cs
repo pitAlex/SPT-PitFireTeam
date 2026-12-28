@@ -1,6 +1,7 @@
 using EFT;
 using EFT.HealthSystem;
 using EFT.InventoryLogic;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using pitTeam.Components;
 using pitTeam.Modules;
 using pitTeam.Utils;
@@ -244,7 +245,9 @@ namespace pitTeam.BigBrain
         private static readonly Dictionary<int, CoverCommitIntent> coverCommitIntents = new Dictionary<int, CoverCommitIntent>();
         private readonly BotOwner botOwner;
         private readonly FollowerStimulatorPolicy stimulatorPolicy = new FollowerStimulatorPolicy();
-        private readonly Collider[] closeSuppressFoliageBuffer = new Collider[8];
+        private readonly Il2CppReferenceArray<Collider> closeSuppressFoliageBuffer = new(8);
+        [ThreadStatic]
+        private static Il2CppStructArray<RaycastHit>? softSuppressionHits;
 
         // Shared commitment state. Tactics decide why a commitment should break; common only
         // stores the latch, validates basic enemy/arrival state, and hands the latched decision
@@ -692,7 +695,7 @@ namespace pitTeam.BigBrain
             riflemanEngagement = new FollowerCombatRiflemanEngagement(botOwner, this);
         }
 
-        public bool HasInitialDecision => initialDecision.HasValue;
+        public bool HasInitialDecision => (initialDecision is not null);
         public string? LastSupportFiringCoverRejectReason => lastSupportFiringCoverRejectReason;
         public string? LastSupportFiringPositionRejectReason => lastSupportFiringPositionRejectReason;
 
@@ -1327,13 +1330,13 @@ namespace pitTeam.BigBrain
                 return true;
             }
 
-            if (!decision.HasValue)
+            if (!(decision is not null))
             {
                 return false;
             }
 
-            BotLogicDecision action = decision.Value.Action;
-            string? reason = decision.Value.Reason;
+            BotLogicDecision action = decision.Action;
+            string? reason = decision.Reason;
             if (IsGrenadeLauncherSuppressReason(reason))
             {
                 return false;
@@ -2023,7 +2026,7 @@ namespace pitTeam.BigBrain
 
         public void ClearCommittedPushDecision(string? reason = null)
         {
-            if (committedPushDecision.HasValue)
+            if ((committedPushDecision is not null))
             {
                 BattleRecorder.RecordCommitmentEvent(
                     botOwner,
@@ -2048,7 +2051,7 @@ namespace pitTeam.BigBrain
 
         public bool HasCommittedPushDecision()
         {
-            return committedPushDecision.HasValue;
+            return (committedPushDecision is not null);
         }
 
         public bool TryGetCommittedPushDecision(
@@ -2056,7 +2059,7 @@ namespace pitTeam.BigBrain
             out AICoreActionResult<BotLogicDecision, CoreActionResultParams> decision)
         {
             decision = default;
-            if (!committedPushDecision.HasValue)
+            if (!(committedPushDecision is not null))
             {
                 return false;
             }
@@ -2079,14 +2082,14 @@ namespace pitTeam.BigBrain
                 return false;
             }
 
-            decision = committedPushDecision.Value;
+            decision = committedPushDecision;
             return true;
         }
 
         public bool TryRestoreCommittedPushEnemy(out EnemyInfo? goalEnemy)
         {
             goalEnemy = botOwner.Memory?.GoalEnemy;
-            if (!committedPushDecision.HasValue)
+            if (!(committedPushDecision is not null))
             {
                 return false;
             }
@@ -2127,7 +2130,7 @@ namespace pitTeam.BigBrain
 
         public void RefreshCommittedPushEnemyRetention()
         {
-            if (!committedPushDecision.HasValue)
+            if (!(committedPushDecision is not null))
             {
                 return;
             }
@@ -2173,7 +2176,7 @@ namespace pitTeam.BigBrain
 
         public void ClearCommittedGrenade(string? reason = null)
         {
-            if (committedGrenadeDecision.HasValue)
+            if ((committedGrenadeDecision is not null))
             {
                 BattleRecorder.RecordCommitmentEvent(
                     botOwner,
@@ -2189,7 +2192,7 @@ namespace pitTeam.BigBrain
         public bool TryGetCommittedGrenadeDecision(out AICoreActionResult<BotLogicDecision, CoreActionResultParams> decision)
         {
             decision = default;
-            if (!committedGrenadeDecision.HasValue)
+            if (!(committedGrenadeDecision is not null))
             {
                 return false;
             }
@@ -2210,7 +2213,7 @@ namespace pitTeam.BigBrain
                 return false;
             }
 
-            decision = committedGrenadeDecision.Value;
+            decision = committedGrenadeDecision;
             return true;
         }
 
@@ -2278,7 +2281,7 @@ namespace pitTeam.BigBrain
 
         public void ClearCommittedMovement(string? reason = null)
         {
-            if (committedMovementDecision.HasValue)
+            if ((committedMovementDecision is not null))
             {
                 BattleRecorder.RecordCommitmentEvent(
                     botOwner,
@@ -2298,14 +2301,14 @@ namespace pitTeam.BigBrain
 
         public bool HasCommittedMovement()
         {
-            return committedMovementDecision.HasValue;
+            return (committedMovementDecision is not null);
         }
 
         public bool IsSameCommittedMovement(AICoreActionResult<BotLogicDecision, CoreActionResultParams> decision)
         {
-            return committedMovementDecision.HasValue &&
-                   committedMovementDecision.Value.Action == decision.Action &&
-                   string.Equals(committedMovementDecision.Value.Reason, decision.Reason, StringComparison.Ordinal);
+            return (committedMovementDecision is not null) &&
+                   committedMovementDecision.Action == decision.Action &&
+                   string.Equals(committedMovementDecision.Reason, decision.Reason, StringComparison.Ordinal);
         }
 
         public bool ShouldCommitMovementDecision(
@@ -2324,7 +2327,7 @@ namespace pitTeam.BigBrain
             out AICoreActionResult<BotLogicDecision, CoreActionResultParams> decision)
         {
             decision = default;
-            if (!committedMovementDecision.HasValue)
+            if (!(committedMovementDecision is not null))
             {
                 return false;
             }
@@ -2344,7 +2347,7 @@ namespace pitTeam.BigBrain
                 return false;
             }
 
-            AICoreActionResult<BotLogicDecision, CoreActionResultParams> committed = committedMovementDecision.Value;
+            AICoreActionResult<BotLogicDecision, CoreActionResultParams> committed = committedMovementDecision;
             if (ShouldInterruptCommittedMovement(goalEnemy, committed, hasActivePushOrder) ||
                 HasCommittedMovementArrived(committed))
             {
@@ -2474,7 +2477,7 @@ namespace pitTeam.BigBrain
                 return false;
             }
 
-            if (!committedPositionDecision.HasValue)
+            if (!(committedPositionDecision is not null))
             {
                 ClearCommittedPosition("missingDecision");
                 return false;
@@ -2502,7 +2505,7 @@ namespace pitTeam.BigBrain
             }
 
             HoldFor(Mathf.Max(0.1f, committedPointTimer - Time.time));
-            decision = committedPositionDecision.Value;
+            decision = committedPositionDecision;
             return true;
         }
 
@@ -2524,9 +2527,9 @@ namespace pitTeam.BigBrain
             float duration)
         {
             if (decision.Action != BotLogicDecision.holdPosition ||
-                !committedPositionDecision.HasValue ||
-                committedPositionDecision.Value.Action != decision.Action ||
-                !string.Equals(committedPositionDecision.Value.Reason, decision.Reason, StringComparison.Ordinal) ||
+                !(committedPositionDecision is not null) ||
+                committedPositionDecision.Action != decision.Action ||
+                !string.Equals(committedPositionDecision.Reason, decision.Reason, StringComparison.Ordinal) ||
                 (committedHoldCoverPoint != null
                     ? !IsCommittedHoldCoverStillValid()
                     : !committedPosition.HasValue || !IsFinite(committedPosition.Value) ||
@@ -2565,19 +2568,19 @@ namespace pitTeam.BigBrain
 
         public bool IsCommittedHolderTimerActive()
         {
-            return committedPositionDecision.HasValue &&
+            return (committedPositionDecision is not null) &&
                    committedPointTimer > Time.time;
         }
 
         public bool WasHitAfterCommittedPosition()
         {
-            return committedPositionDecision.HasValue &&
+            return (committedPositionDecision is not null) &&
                    botOwner.Memory.LastTimeHit > committedPointSetAt;
         }
 
         public void ClearCommittedPosition(string? reason = null)
         {
-            if (committedPositionDecision.HasValue)
+            if ((committedPositionDecision is not null))
             {
                 BattleRecorder.RecordCommitmentEvent(
                     botOwner,
@@ -2639,7 +2642,7 @@ namespace pitTeam.BigBrain
 
         public bool HasCommittedHolderSettled(float seconds)
         {
-            return committedPositionDecision.HasValue &&
+            return (committedPositionDecision is not null) &&
                    committedPointSetAt > 0f &&
                    Time.time - committedPointSetAt >= seconds;
         }
@@ -3417,7 +3420,7 @@ namespace pitTeam.BigBrain
             EnemyInfo? enemyInfo = Enemy.MakeEnemy(
                 botOwner,
                 enemyPlayer,
-                EBotEnemyCause.checkAddTODO,
+                GroupEnemyReason.Ambient,
                 countSharedSeenAsPersonal: false);
             if (enemyInfo == null)
             {
@@ -3498,7 +3501,7 @@ namespace pitTeam.BigBrain
             EnemyInfo? enemyInfo = Enemy.MakeEnemy(
                 botOwner,
                 enemyPlayer,
-                EBotEnemyCause.checkAddTODO,
+                GroupEnemyReason.Ambient,
                 countSharedSeenAsPersonal: false);
             if (enemyInfo == null)
             {
@@ -5292,7 +5295,7 @@ namespace pitTeam.BigBrain
 
         private void TryReleaseGrenadeLauncherSuppressEvent(string reason)
         {
-            if (botOwner.BotFollower?.BossToFollow is pitAIBossPlayer boss)
+            if (BossPlayers.ResolveBoss(botOwner.BotFollower?.BossToFollow) is { } boss)
             {
                 boss.CombatEvents.TryReleaseLauncherSuppress(botOwner, reason);
             }
@@ -5456,7 +5459,7 @@ namespace pitTeam.BigBrain
                 return targets;
             }
 
-            RaycastHit[] hits = new RaycastHit[20];
+            var hits = new Il2CppStructArray<RaycastHit>(20);
             int hitCount = Physics.SphereCastNonAlloc(
                 ray,
                 OrderedLauncherRayScanDistance * 0.5f,
@@ -5681,13 +5684,13 @@ namespace pitTeam.BigBrain
                 return false;
             }
 
-            if (botOwner.BotFollower?.BossToFollow is pitAIBossPlayer boss)
+            if (BossPlayers.ResolveBoss(botOwner.BotFollower?.BossToFollow) is { } boss)
             {
                 if (boss.Followers != null)
                 {
                     for (int i = 0; i < boss.Followers.Count; i++)
                     {
-                        BotOwner follower = boss.Followers[i];
+                        BotOwner follower = boss.Followers[i] as BotOwner;
                         if (follower != null && string.Equals(follower.ProfileId, enemy.ProfileId, StringComparison.Ordinal))
                         {
                             return false;
@@ -5780,11 +5783,11 @@ namespace pitTeam.BigBrain
                 return true;
             }
 
-            if (botOwner.BotFollower?.BossToFollow is pitAIBossPlayer boss && boss.Followers != null)
+            if (BossPlayers.ResolveBoss(botOwner.BotFollower?.BossToFollow) is { } boss && boss.Followers != null)
             {
                 for (int i = 0; i < boss.Followers.Count; i++)
                 {
-                    BotOwner follower = boss.Followers[i];
+                    BotOwner follower = boss.Followers[i] as BotOwner;
                     if (follower != null && string.Equals(follower.ProfileId, profileId, StringComparison.Ordinal))
                     {
                         return true;
@@ -5956,7 +5959,7 @@ namespace pitTeam.BigBrain
                 GrenadeLauncherArcLaneMaxSamples);
             float impactTolerance = GetGrenadeLauncherArcImpactTolerance(launcher, unsafeRadius);
             float ignoreImpactDistanceSqr = impactTolerance * impactTolerance;
-            RaycastHit[] hits = new RaycastHit[GrenadeLauncherArcLaneMaxHitsPerSegment];
+            var hits = new Il2CppStructArray<RaycastHit>(GrenadeLauncherArcLaneMaxHitsPerSegment);
             Vector3 previous = fireOrigin;
             for (int i = 1; i <= samples; i++)
             {
@@ -5982,6 +5985,12 @@ namespace pitTeam.BigBrain
                     hits,
                     segmentDistance,
                     mask);
+                // A full result can omit a hard obstacle beyond the returned foliage.
+                if (hitCount >= hits.Length)
+                {
+                    rejectDetail = $"arcHitsAtCapacity:sample={i}/{samples}";
+                    return false;
+                }
                 if (HasHardLauncherArcObstruction(
                         hits,
                         hitCount,
@@ -6190,7 +6199,7 @@ namespace pitTeam.BigBrain
         }
 
         private static bool HasHardLauncherArcObstruction(
-            RaycastHit[] hits,
+            Il2CppStructArray<RaycastHit> hits,
             int hitCount,
             Vector3 target,
             float ignoreImpactDistanceSqr,
@@ -6303,7 +6312,7 @@ namespace pitTeam.BigBrain
 
             MongoID ammoTemplateId = ammoToLoad[0].TemplateId;
             int stockCount = ammoToLoad[0].StackObjectsCount;
-            Callback callback = new Callback(result =>
+            Callback callback = new Action<Comfort.Common.IResult>(result =>
             {
                 reload._nextReloadTime = Time.time + 0.5f;
                 reload.Reloading = false;
@@ -6314,7 +6323,7 @@ namespace pitTeam.BigBrain
             {
                 reload._reloadType = BotReload.EReloadType.AmmoReload;
                 reload.Reloading = true;
-                EFT.InventoryLogic.AmmoPack ammoPack = new EFT.InventoryLogic.AmmoPack(ammoToLoad);
+                EFT.InventoryLogic.AmmoPack ammoPack = new EFT.InventoryLogic.AmmoPack(ammoToLoad.ToNativeList());
                 owner.BotTalk?.Say(EPhraseTrigger.OnWeaponReload, false, null);
 
                 if (launcher.ReloadMode == Weapon.EReloadMode.OnlyBarrel)
@@ -6364,9 +6373,9 @@ namespace pitTeam.BigBrain
                 return false;
             }
 
-            List<EFT.InventoryLogic.Ammo> candidates = new List<EFT.InventoryLogic.Ammo>();
+            var candidates = new Il2CppSystem.Collections.Generic.List<EFT.InventoryLogic.Ammo>();
             InventoryController inventoryController = owner.GetPlayer.InventoryController;
-            Predicate<EFT.InventoryLogic.Ammo> predicate = ammo =>
+            Func<EFT.InventoryLogic.Ammo, bool> predicate = ammo =>
                 ammo != null &&
                 ammo.StackObjectsCount > 0 &&
                 inventoryController.Examined(ammo) &&
@@ -6376,7 +6385,7 @@ namespace pitTeam.BigBrain
             // The launcher-loot policy fills normal storage before using secure storage. Search
             // those same destinations explicitly so cylinder launchers can consume rounds from a
             // backpack or the secure fallback instead of being limited to vanilla fast-access slots.
-            inventoryController.GetAcceptableItemsNonAlloc(
+            inventoryController.GetAcceptableItemsNonAlloc<EFT.InventoryLogic.Ammo>(
                 LauncherLooseAmmoReloadSlots,
                 candidates,
                 predicate,
@@ -6557,13 +6566,14 @@ namespace pitTeam.BigBrain
                 return false;
             }
 
-            RaycastHit[] softObstructionHits = new RaycastHit[SoftSuppressionLaneMaxHits];
+            var softObstructionHits = softSuppressionHits ??= new Il2CppStructArray<RaycastHit>(SoftSuppressionLaneMaxHits);
             int hitCount = Physics.RaycastNonAlloc(
                 new Ray(fireOrigin, direction / distance),
                 softObstructionHits,
                 distance,
                 mask);
-            if (hitCount <= 0)
+            // Only a complete set of hits can establish a foliage-only lane.
+            if (hitCount <= 0 || hitCount >= softObstructionHits.Length)
             {
                 return false;
             }
@@ -6572,8 +6582,7 @@ namespace pitTeam.BigBrain
             float targetIgnoreDistanceSqr =
                 SoftSuppressionLaneTargetIgnoreDistance *
                 SoftSuppressionLaneTargetIgnoreDistance;
-            int count = Mathf.Min(hitCount, softObstructionHits.Length);
-            for (int i = 0; i < count; i++)
+            for (int i = 0; i < hitCount; i++)
             {
                 RaycastHit hit = softObstructionHits[i];
                 Collider collider = hit.collider;
@@ -7426,7 +7435,7 @@ namespace pitTeam.BigBrain
 
         private CombatEvents? GetBossCombatEvents()
         {
-            return (botOwner?.BotFollower?.BossToFollow as pitAIBossPlayer)?.CombatEvents;
+            return (BossPlayers.ResolveBoss(botOwner?.BotFollower?.BossToFollow))?.CombatEvents;
         }
 
         private static bool IsCoverAffinedDecision(BotLogicDecision decision)
@@ -7922,7 +7931,7 @@ namespace pitTeam.BigBrain
 
             for (int i = 0; i < boss.Followers.Count; i++)
             {
-                BotOwner follower = boss.Followers[i];
+                BotOwner follower = boss.Followers[i] as BotOwner;
                 if (follower == null || follower == botOwner || follower.GetPlayer?.Transform == null)
                 {
                     continue;
@@ -13240,7 +13249,7 @@ namespace pitTeam.BigBrain
                 }
             }
 
-            botOwner.SearchData.SearchPoint = new BotSearchPoint(searchPoint, EBotSearchPoint.playerPosition);
+            botOwner.SearchData.SearchPoint = new BotSearchPoint(searchPoint, EBotSearchPoint.playerPosition, true);
             botOwner.SearchData._lastSearchPoint = null;
             botOwner.SearchData._nextPosibleCheckTime = Time.time + 10f;
             botOwner.SearchData._nextPosibleGoRefresh = 0f;
@@ -16180,7 +16189,7 @@ namespace pitTeam.BigBrain
                 var currentDecision = new AICoreActionResult<BotLogicDecision, CoreActionResultParams>(
                     BotLogicDecision.runToCover,
                     reason);
-                return TryPrepareDecisionTransition(currentDecision, endReason, retreatDecision.Value)
+                return TryPrepareDecisionTransition(currentDecision, endReason, retreatDecision)
                     ? new AICoreActionEnd(endReason, true)
                     : Continue();
             }
@@ -16398,7 +16407,7 @@ namespace pitTeam.BigBrain
                 return stalled;
             }
 
-            return default;
+            return Continue();
         }
 
         public AICoreActionEnd EndLocalFiringPositionAdjustment(Vector3 target)
@@ -17057,7 +17066,7 @@ namespace pitTeam.BigBrain
             float protectedSeconds = GetFollowerSuppressProtectedSeconds(ordered);
 
             bool launcherSuppress = IsGrenadeLauncherSuppressReason(reason);
-            Vector3? point = botOwner.SuppressShoot.GetPoint();
+            Vector3? point = botOwner.SuppressShoot.GetPoint().AsNullable();
             if (!launcherSuppress)
             {
                 if (!TryGetSuppressTarget(goalEnemy, out Vector3 freshTarget))
@@ -17294,17 +17303,15 @@ namespace pitTeam.BigBrain
                 closeSuppressFoliageBuffer,
                 LayersMaskController.AI);
 
+            bool foundFoliage = false;
             for (int i = 0; i < hitCount; i++)
             {
                 Collider collider = closeSuppressFoliageBuffer[i];
                 closeSuppressFoliageBuffer[i] = null;
-                if (collider != null && IsSoftFoliageCollider(collider))
-                {
-                    return true;
-                }
+                foundFoliage = foundFoliage || (collider != null && IsSoftFoliageCollider(collider));
             }
 
-            return false;
+            return foundFoliage;
         }
 
         private static float GetFollowerSuppressProtectedSeconds(bool ordered)
@@ -18019,14 +18026,14 @@ namespace pitTeam.BigBrain
         private static float EstimateFollowerGrenadeFlightSeconds(AIGreanageThrowData throwData)
         {
             if (throwData == null ||
-                !IsFinite(throwData.Position) ||
+                !IsFinite(throwData.ThrowPositions.ThrowFromPosition) ||
                 !IsFinite(throwData.Target) ||
                 throwData.Force <= 0.01f)
             {
                 return 0f;
             }
 
-            Vector3 offset = throwData.Target - throwData.Position;
+            Vector3 offset = throwData.Target - throwData.ThrowPositions.ThrowFromPosition;
             offset.y = 0f;
             float horizontalDistance = offset.magnitude;
             float angleRadians = throwData.Ang * Mathf.Deg2Rad;
@@ -18677,7 +18684,9 @@ namespace pitTeam.BigBrain
         /// </summary>
         public static AICoreActionEnd EndImmediately() => new AICoreActionEnd(string.Empty, true);
 
-        public static AICoreActionEnd Continue() => default;
+        // IL2CPP wraps this native value type in a managed reference. A default
+        // reference cannot be read by the action-ending checks.
+        public static AICoreActionEnd Continue() => new AICoreActionEnd(false);
 
         /// <summary>
         /// Determines if heal cover should be cleared due to improved health, increased threat, or exceeded duration.

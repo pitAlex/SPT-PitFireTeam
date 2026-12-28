@@ -43,7 +43,7 @@ internal static class FollowerSoundAwareness
     internal static bool IsIgnored(BotOwner owner, Player source)
     {
         if (!states.TryGetValue(owner, out var state)) return false;
-        if (owner.BotFollower?.BossToFollow is pitAIBossPlayer boss)
+        if (BossPlayers.ResolveBoss(owner.BotFollower?.BossToFollow) is { } boss)
         {
             float radius = CombatDistanceConfiguration.Instance.GetRegroupBossMoveRefreshDistance();
             if ((boss.realPlayer.Position - state.AttentionAnchor).sqrMagnitude > radius * radius) state.Ignored.Clear();
@@ -53,7 +53,7 @@ internal static class FollowerSoundAwareness
 
     internal static void Attention(BotOwner owner)
     {
-        if (!Owns(owner) || owner.BotFollower?.BossToFollow is not pitAIBossPlayer boss) return;
+        if (!Owns(owner) || BossPlayers.ResolveBoss(owner.BotFollower?.BossToFollow) is not { } boss) return;
         var state = states.GetOrCreateValue(owner);
         IsIgnored(owner, state.Contact);
         state.AttentionAnchor = boss.realPlayer.Position;
@@ -90,7 +90,7 @@ internal static class FollowerSoundAwareness
     private static bool FacesSquad(BotOwner owner, Vector3 source, Vector3 facing)
     {
         if (Faces(source, facing, owner.Position + Vector3.up)) return true;
-        if (owner.BotFollower?.BossToFollow is not pitAIBossPlayer boss) return false;
+        if (BossPlayers.ResolveBoss(owner.BotFollower?.BossToFollow) is not { } boss) return false;
         if (Faces(source, facing, boss.realPlayer.Position + Vector3.up)) return true;
         foreach (var member in boss.Followers)
             if (member != null && !member.IsDead && member.BotState == EBotState.Active &&

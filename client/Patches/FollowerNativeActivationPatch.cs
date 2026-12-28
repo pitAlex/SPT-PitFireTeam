@@ -4,7 +4,7 @@ using HarmonyLib;
 using pitTeam.Components;
 using pitTeam.Modules;
 using pitTeam.Utils;
-using SPT.Reflection.Patching;
+using SPTushonka.Reflection.Patching;
 
 namespace pitTeam.Patches
 {
@@ -20,7 +20,7 @@ namespace pitTeam.Patches
         private static void Prefix(BotOwner __0, ref PatrolMode __1)
         {
             if (__1 == PatrolMode.groupMoving &&
-                __0?.BotFollower?.BossToFollow is pitAIBossPlayer leader && leader.realPlayer?.IsYourPlayer == true)
+                BossPlayers.ResolveBoss(__0?.BotFollower?.BossToFollow) is { } leader && leader.realPlayer?.IsYourPlayer == true)
                 __1 = PatrolMode.simple;
         }
     }

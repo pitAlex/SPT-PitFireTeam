@@ -1,7 +1,8 @@
+using System.Text.Json;
+using pitTeam.Utils;
 using EFT;
 using HarmonyLib;
-using Newtonsoft.Json;
-using SPT.Common.Http;
+using SPTushonka.Common.Http;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -38,6 +39,21 @@ namespace pitTeam.Modules
             }
         }
 
+        // Both courier and escape requests deserialize Info as SPT UserDialogDetails.
+        // System.Text.Json otherwise writes the EFT side enum as an integer.
+        internal static Dictionary<string, object> PostRaidMember(string profileId, Profile profile) => new()
+        {
+            ["_id"] = profileId,
+            ["aid"] = profile.AccountId,
+            ["Info"] = new Dictionary<string, object>
+            {
+                ["Level"] = profile.Info.Level,
+                ["MemberCategory"] = profile.Info.MemberCategory,
+                ["Nickname"] = profile.Info.Nickname,
+                ["Side"] = profile.Info.Side.ToString()
+            }
+        };
+
         public static void AddNpc(BotOwner npc, bool isSquadMate = true, bool isBoss = false)
         {
             if (Instance == null)
@@ -47,25 +63,13 @@ namespace pitTeam.Modules
 
             if (!Instance._npcs.ContainsKey(npc.ProfileId))
             {
-                Instance._npcs.Add(npc.ProfileId, new Dictionary<string, object> {
-                    { "_id" , npc.ProfileId  },
-                    { "aid" , npc.Profile.AccountId },
-                    {
-                        "Info" , new Dictionary<string, object>{
-                            { "Level", npc.Profile.Info.Level },
-                            { "MemberCategory", npc.Profile.Info.MemberCategory },
-                            { "Nickname",  npc.Profile.Info.Nickname },
-                            { "Side",  npc.Profile.Info.Side },
-                        }
-                    },
-                    {
-                        "SquadInfo", new Dictionary<string, object>
-                        {
-                            { "Mate", isSquadMate  },
-                            { "AllyBoss", isBoss ? npc.Profile.Info.Settings.Role.ToString() : string.Empty }
-                        }
-                    }
-                });
+                var member = PostRaidMember(npc.ProfileId, npc.Profile);
+                member["SquadInfo"] = new Dictionary<string, object>
+                {
+                    ["Mate"] = isSquadMate,
+                    ["AllyBoss"] = isBoss ? npc.Profile.Info.Settings.Role.ToString() : string.Empty
+                };
+                Instance._npcs.Add(npc.ProfileId, member);
             }
         }
 
@@ -125,9 +129,9 @@ namespace pitTeam.Modules
                 }
             }
 
-            if (type == "ally" && allies.Count > 0) return allies.PickRandom();
-            else if (type == "boss" && bosses.Count > 0) return bosses.PickRandom();
-            else if (mates.Count > 0) return mates.PickRandom();
+            if (type == "ally" && allies.Count > 0) return allies[UnityEngine.Random.Range(0, allies.Count)];
+            else if (type == "boss" && bosses.Count > 0) return bosses[UnityEngine.Random.Range(0, bosses.Count)];
+            else if (mates.Count > 0) return mates[UnityEngine.Random.Range(0, mates.Count)];
 
             return null;
         }
@@ -160,10 +164,10 @@ namespace pitTeam.Modules
                     }
                 }
 
-                if (allies.Count > 0) info = allies.PickRandom();
+                if (allies.Count > 0) info = allies[UnityEngine.Random.Range(0, allies.Count)];
                 else
                 {
-                    info = mates.Count > 0 ? mates.PickRandom() : null;
+                    info = mates.Count > 0 ? mates[UnityEngine.Random.Range(0, mates.Count)] : null;
                     if (info != null && Instance._matesLost.Count > 0)
                     {
                         ((Dictionary<string, object>)((Dictionary<string, object>)info)["SquadInfo"]).Add("Partial", true);
@@ -179,15 +183,11 @@ namespace pitTeam.Modules
 
             if (info == null) return;
 
-            var converterClass = typeof(AbstractGame).Assembly.GetTypes()
-                .First(t => t.GetField("Converters", BindingFlags.Static | BindingFlags.Public) != null);
 
-            var _defaultJsonConverters = Traverse.Create(converterClass).Field<JsonConverter[]>("Converters").Value;
-
-            string escapedJson = new
+            string escapedJson = GameJson.Serialize(new
             {
                 member = info,
-            }.ToJson(_defaultJsonConverters);
+            });
 
             GameplayModeRuntime.RunRosterRequest(() =>
             {
@@ -210,10 +210,6 @@ namespace pitTeam.Modules
                 return;
             }
 
-            var converterClass = typeof(AbstractGame).Assembly.GetTypes()
-                .First(t => t.GetField("Converters", BindingFlags.Static | BindingFlags.Public) != null);
-
-            var defaultJsonConverters = Traverse.Create(converterClass).Field<JsonConverter[]>("Converters").Value;
 
             var entries = Instance._matesLostMembers
                 .Where(member => !string.IsNullOrWhiteSpace(member.Aid))
@@ -255,11 +251,11 @@ namespace pitTeam.Modules
 
             Components.SquadControlMenuUi.RequestRosterRefreshOnNextInject();
 
-            string json = new
+            string json = GameJson.Serialize(new
             {
                 Notify = false,
                 Entries = entries
-            }.ToJson(defaultJsonConverters);
+            });
 
             Instance._matesLostMembers.Clear();
 

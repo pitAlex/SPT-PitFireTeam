@@ -144,7 +144,7 @@ namespace pitTeam.Utils
 
             for (int i = 0; i < followers.Count; i++)
             {
-                BotOwner follower = followers[i];
+                BotOwner follower = followers[i] as BotOwner;
                 if (follower == null || follower == shooter || follower.IsDead)
                 {
                     continue;
@@ -191,7 +191,7 @@ namespace pitTeam.Utils
 
             for (int i = 0; i < followers.Count; i++)
             {
-                BotOwner follower = followers[i];
+                BotOwner follower = followers[i] as BotOwner;
                 if (follower == null || follower == shooter || follower.IsDead)
                 {
                     continue;
@@ -523,7 +523,7 @@ namespace pitTeam.Utils
 
             for (int i = 0; i < followers.Count; i++)
             {
-                BotOwner follower = followers[i];
+                BotOwner follower = followers[i] as BotOwner;
                 if (follower == null || follower == shooter || follower.IsDead || follower.GetPlayer == null)
                 {
                     continue;

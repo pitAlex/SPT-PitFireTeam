@@ -5,7 +5,7 @@ using EFT;
 using EFT.InventoryLogic;
 using HarmonyLib;
 using pitTeam.Modules;
-using SPT.Reflection.Patching;
+using SPTushonka.Reflection.Patching;
 
 namespace pitTeam.Patches
 {
@@ -24,7 +24,7 @@ namespace pitTeam.Patches
             internal void Complete(IResult result)
             {
                 CallbackObserved = true;
-                Original(result);
+                Original.Invoke(result);
             }
         }
 
@@ -41,7 +41,7 @@ namespace pitTeam.Patches
                 !(__instance.CurrentOperation is Player.FirearmController.Idling)) return;
 
             __state = new Attempt { Bot = bot, Operation = __instance.CurrentOperation, Original = callback };
-            __state.Wrapped = __state.Complete;
+            __state.Wrapped = new Action<IResult>(__state.Complete);
             callback = __state.Wrapped;
         }
 

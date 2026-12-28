@@ -1,6 +1,7 @@
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using pitTeam.Modules;
+using SPT = SPTushonka;
 
 int checks=0;
 void Check(bool value,string message){checks++;if(!value)throw new Exception(message);}
@@ -120,7 +121,12 @@ SPT.Common.Http.RequestHandler.Fail=false;
 Console.WriteLine($"PASS: {checks} production client reservation checks; controlled HTTP/raid-setting doubles, not Unity loading behavior.");
 
 namespace EFT {internal class RaidSettings {[JsonIgnore] public bool IsPmc,isInTransition;[JsonProperty("location")] public string LocationId;[JsonProperty("keyId")] public string KeyId;}}
-namespace pitTeam.Utils {internal static class Utils {internal static bool Transit;internal static bool FlagGet(string key)=>Transit;}}
+namespace pitTeam.Utils {
+    internal static class GameJson {
+        internal static string SerializeNative(object value)=>JsonConvert.SerializeObject(value);
+        internal static string Serialize(object value)=>System.Text.Json.JsonSerializer.Serialize(value);
+    }
+    internal static class Utils {internal static bool Transit;internal static bool FlagGet(string key)=>Transit;}}
 namespace pitTeam.Modules
 {
     internal enum GameplayMode {GunsForHire,Allegiance}
@@ -133,7 +139,7 @@ namespace pitTeam.Modules
     }
     internal static class Logger {internal static int Errors;internal static void LogInfo(string value){} internal static void LogError(string value){Errors++;}}
 }
-namespace SPT.Common.Http
+namespace SPTushonka.Common.Http
 {
     internal static class RequestHandler
     {

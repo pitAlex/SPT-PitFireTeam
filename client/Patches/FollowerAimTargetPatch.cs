@@ -1,7 +1,7 @@
 using EFT;
 using HarmonyLib;
 using pitTeam.Modules;
-using SPT.Reflection.Patching;
+using SPTushonka.Reflection.Patching;
 using System;
 using System.Linq.Expressions;
 using System.Reflection;
@@ -266,7 +266,7 @@ namespace pitTeam.Patches
                 {
                     // SAIN 4.5.0 can lower an already selected head to its global center-mass
                     // height after EnemyInfo returns. Preserve the native part, not that clamp.
-                    nativePoint = nativePart.GetPartPositionWithOffset();
+                    nativePoint = FollowerAimTargetPolicy.GetPartShootPosition(enemyInfo, nativePart);
                 }
                 else if (_nestedNativeSelectionKnown)
                 {

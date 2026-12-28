@@ -10,7 +10,7 @@ namespace pitTeam.Utils
     // Shared item selection only; each combat brain owns treatment timing and safety.
     public sealed class FollowerStimulatorPolicy
     {
-        private readonly List<Meds> stimSearchBuffer = new List<Meds>();
+        private readonly Il2CppSystem.Collections.Generic.List<Meds> stimSearchBuffer = new();
 
 
 
@@ -49,14 +49,14 @@ namespace pitTeam.Utils
                 return false;
             }
 
-            EBodyPart? targetPart = botOwner.Medecine.SurgicalKit._bodyPartToHeal;
+            EBodyPart? targetPart = botOwner.Medecine.SurgicalKit._bodyPartToHeal.AsNullable();
             if (targetPart.HasValue)
             {
                 return IsDestroyedPainManagedPart(player, targetPart.Value);
             }
 
             if (refreshSurgeryPart) botOwner.Medecine.SurgicalKit.FindDamagedPart();
-            targetPart = botOwner.Medecine.SurgicalKit._bodyPartToHeal;
+            targetPart = botOwner.Medecine.SurgicalKit._bodyPartToHeal.AsNullable();
             if (targetPart.HasValue)
             {
                 return IsDestroyedPainManagedPart(player, targetPart.Value);
@@ -99,7 +99,7 @@ namespace pitTeam.Utils
                 return false;
             }
 
-            EquipmentSlot[] searchSlots = stims._shallUseInSafe ? BotMedecine.secureSlots : BotMedecine.anySlots;
+            var searchSlots = stims._shallUseInSafe ? BotMedecine.secureSlots : BotMedecine.anySlots;
             stimSearchBuffer.Clear();
             player.InventoryController.GetAcceptableItemsNonAlloc<EFT.InventoryLogic.Meds>(searchSlots, stimSearchBuffer, null, null);
 

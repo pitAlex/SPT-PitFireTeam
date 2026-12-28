@@ -1,7 +1,7 @@
 using EFT;
 using pitTeam.Modules;
 using HarmonyLib;
-using SPT.Reflection.Patching;
+using SPTushonka.Reflection.Patching;
 using System.Reflection;
 
 namespace pitTeam.Patches
@@ -26,7 +26,7 @@ namespace pitTeam.Patches
 
             if (FollowerGrenadeRuntimeGate.IsThrowAllowed(bot))
             {
-            __result = __instance.grenade != null;
+                __result = __instance.grenade != null;
                 return;
             }
 

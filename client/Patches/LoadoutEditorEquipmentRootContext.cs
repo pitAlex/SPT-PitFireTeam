@@ -6,32 +6,15 @@ using EFT.InventoryLogic;
 using EFT.UI;
 using EFT.UI.Insurance;
 using HarmonyLib;
-using SPT.Reflection.Patching;
+using SPTushonka.Reflection.Patching;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
-using System.Threading.Tasks;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
+using pitTeam.Utils;
 
 namespace pitTeam.Patches
 {
-    internal class LoadoutEditorEquipmentRootContext : EFT.InventoryLogic.EmptyItemContext
-    {
-        public LoadoutEditorEquipmentRootContext(EItemViewType viewType)
-            : base(viewType)
-        {
-        }
-
-        public override EFT.InventoryLogic.ItemContext CreateChild(Item item)
-        {
-            if (item == null)
-            {
-                return this;
-            }
-
-            return new EFT.InventoryLogic.DefaultItemContext(item, this);
-        }
-    }
-
     internal sealed class LoadoutEditorRepairByKitPatch : ModulePatch
     {
         protected override MethodBase GetTargetMethod()
@@ -40,13 +23,13 @@ namespace pitTeam.Patches
         }
 
         [PatchPrefix]
-        private static bool PatchPrefix(RepairItem[] repairKitsInfo, string targetItemId, ref Task<IResult> __result)
+        private static bool PatchPrefix(Il2CppReferenceArray<RepairItem> repairKitsInfo, string targetItemId, ref Il2CppSystem.Threading.Tasks.Task<IResult> __result)
         {
             if (!OtherPlayerProfileScreenPatch.TryGetLoadoutEditorEquipmentItem(targetItemId, out Item itemToRepair))
             {
                 if (OtherPlayerProfileScreenPatch.TryGetLoadoutEditorItem(targetItemId, out _))
                 {
-                    __result = Task.FromResult<IResult>(new FailedResult("This teammate loadout item must remain on teammate equipment to be repaired", 0));
+                    __result = Il2CppSystem.Threading.Tasks.Task.FromResult<IResult>(new FailedResult("This teammate loadout item must remain on teammate equipment to be repaired", 0));
                     return false;
                 }
 
@@ -58,7 +41,7 @@ namespace pitTeam.Patches
                 return true;
             }
 
-            __result = OtherPlayerProfileScreenPatch.RepairLoadoutEditorEquipmentWithKitAsync(repairKitsInfo, itemToRepair);
+            __result = OtherPlayerProfileScreenPatch.RepairLoadoutEditorEquipmentWithKitAsync(repairKitsInfo, itemToRepair).AsNative();
             return false;
         }
     }
@@ -71,7 +54,7 @@ namespace pitTeam.Patches
         }
 
         [PatchPrefix]
-        private static bool PatchPrefix(EFT.Trading.Trader __instance, RepairItem repairItem, ref Task<IResult> __result)
+        private static bool PatchPrefix(EFT.Trading.Trader __instance, RepairItem repairItem, ref Il2CppSystem.Threading.Tasks.Task<IResult> __result)
         {
             if (__instance == null
                 || repairItem == null)
@@ -83,7 +66,7 @@ namespace pitTeam.Patches
             {
                 if (OtherPlayerProfileScreenPatch.TryGetLoadoutEditorItem(repairItem.Id, out _))
                 {
-                    __result = Task.FromResult<IResult>(new FailedResult("This teammate loadout item must remain on teammate equipment to be repaired", 0));
+                    __result = Il2CppSystem.Threading.Tasks.Task.FromResult<IResult>(new FailedResult("This teammate loadout item must remain on teammate equipment to be repaired", 0));
                     return false;
                 }
 
@@ -95,7 +78,7 @@ namespace pitTeam.Patches
                 return true;
             }
 
-            __result = OtherPlayerProfileScreenPatch.RepairLoadoutEditorEquipmentWithTraderAsync(__instance.Id, repairItem, itemToRepair);
+            __result = OtherPlayerProfileScreenPatch.RepairLoadoutEditorEquipmentWithTraderAsync(__instance.Id, repairItem, itemToRepair).AsNative();
             return false;
         }
     }
@@ -145,7 +128,7 @@ namespace pitTeam.Patches
         }
 
         [PatchPrefix]
-        private static bool PatchPrefix(InsuranceCompany __instance, List<InsuredItem> items, Callback callback)
+        private static bool PatchPrefix(InsuranceCompany __instance, Il2CppSystem.Collections.Generic.List<InsuredItem> items, Callback callback)
         {
             if (__instance == null || items == null || items.Count == 0
                 || OtherPlayerProfileScreenPatch.LoadoutEditorOverlayRoot == null
@@ -153,7 +136,7 @@ namespace pitTeam.Patches
                 return true;
 
             // Never fall through to stock purchase with follower-owned IDs.
-            _ = OtherPlayerProfileScreenPatch.PurchaseFollowerInsuranceAsync(__instance, items, callback);
+            _ = OtherPlayerProfileScreenPatch.PurchaseFollowerInsuranceAsync(__instance, new List<InsuredItem>(items), callback);
             return false;
         }
     }

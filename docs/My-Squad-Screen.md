@@ -189,6 +189,10 @@ For raid-recruited members with recorded `RecruitmentGearPrice` metadata (includ
 
 Wounded teammates tint the native `PortraitRoot/Portrait/Background` image RGBA `(0.65, 0.1, 0.1, 1)` and the `PortraitRoot/pitFireTeam_PortraitBorder` Outline RGBA `(0.75, 0.1, 0.1, 1)` until every body part reaches full HP. The outer tile keeps its faction/companion colour and usual hover/press styling. A lightweight mode-gated `/singleplayer/pitfireteam/teammates/health` request runs when the roster opens, then every three seconds while visible, recolouring existing portrait backgrounds without regenerating portraits. Polling is owned by a component on the roster panel, which stays active after reparenting into side selection even while the main-menu owner is inactive. Cached portraits therefore refresh their wounded status after returning from a raid without needing a loadout edit. Hidden rosters do not poll; failed requests back off for 30 seconds, and stale screen/mode responses are ignored. Completed recovery or treatment restores the original background and outline colours. Fully healed profiles are not rewritten just to advance their timestamp.
 
+For a saved teammate, the invite response supplies a unique `requestId` and a pending `groupPlayer`. The subsequent group notification confirms acceptance or decline. Other invite targets retain the upstream response.
+
+EFT checks each group member for quest-locked routes during map selection and raid confirmation. Invited teammates, automatic previews and transit entries copy the leader's unlocked locations into their matchmaking data. This leaves saved profiles, quest progress, level checks and item requirements unchanged.
+
 Invites use the server's current recovered health rather than trusting cached card colour. Wounded teammates receive the native decline and the localized message `{0} is still wounded and cannot join a raid yet`. Auto-join skips them without clearing their preference, and the spawn endpoint independently rejects wounded profiles. Companion availability and proper-kit checks remain separate requirements; see [health readiness](Teammate-Health.md#raid-readiness).
 
 Portraits are loaded asynchronously and sequentially. The queue fetches `GetOtherPlayerProfile(accountId)`, requests the native `PlayerIconCreator` cached portrait and waits for its sprite before applying `PlayerIconImage.SetPresetIcon(...)`. The native renderer and cache retain ownership. No pending native icon-change callback is attached to a roster tile that may be destroyed on refresh.
@@ -216,7 +220,7 @@ The add button calls:
 
 - `AddTeammateCreationFlow.Start(SquadSideSelectionFlow.Open)`
 
-So teammate creation still reuses the stock account appearance flow, and successful completion returns back into `My Squad`.
+Teammate creation uses the player's PMC faction. The faction screen stays covered while EFT prepares the preview models. Back from head selection returns to the main menu root and waits for the menu to become active before reopening `My Squad`. When opened from Messenger, the flow returns to the menu without opening the squad screen.
 
 #### Hiring preview
 
@@ -269,7 +273,9 @@ The context menu prefers cloning the stock matchmaker/simple-context-menu templa
 
 ### Group integration
 
-Roster group state is live-linked to `MatchmakerPlayerControllerClass`.
+The roster follows EFT’s live raid group. Confirmation reconciles accepted teammates by account ID and watches the group until the screen closes. The player, ordinary group members and temporary quest previews stay out of the selected teammate list. A confirmed removal releases the teammate’s prepared equipment and suppresses auto-join for the current cycle. An accepted re-invitation clears suppression.
+
+Ready keeps both settings copies local for eligible companions. Removing the last companion restores the prior modes on that screen. Back preserves prepared equipment for an unchanged group and map. Canceling matchmaking clears the pending spawn selection and reservation.
 
 Supported group actions:
 
@@ -292,7 +298,11 @@ On success the roster updates the badge immediately and also updates `TeammateAu
 
 ### Delete flow
 
-Delete is a modal confirmation overlay on top of the roster tab.
+Delete opens a modal confirmation on the roster tab. The overlay intercepts input only after its controls are ready. If construction fails, the menu discards the overlay and keeps the roster usable.
+
+Confirmed deletion from My Squad or Messenger also removes the account from the live raid group, selected teammates and pending PMC and Scav spawns. It releases prepared gear and suppresses auto-join for the current cycle. Canceling or rejecting deletion leaves the group intact.
+
+The server returns `deleted`, `deliveryPending` and the saved player stash together. If the courier is still pending, the client applies the payment and removes the teammate immediately. Roster reads retry the delivery and can still show the remaining teammates if that retry fails. Another deletion must wait until the pending delivery is resolved.
 
 The confirmation includes the stored deletion fee for raid recruits. Manual hires and legacy unmarked members keep the ordinary free-deletion prompt. Both include **The equipped items will be mailed via service.** immediately above **This cannot be undone**; the panel height accommodates the added line. Removing either member type returns the current saved gear through the courier, including attachments and contents. See [Raid-Recruit Deletion Fee](Loadout-Management.md#raid-recruit-deletion-fee) for how this amount is recorded and preserved.
 
@@ -425,11 +435,11 @@ Verified entry groups:
 
 ### Current control behavior
 
-Settings rows retain their minimum height and expand to fit the fully wrapped description at the available text width. Descriptions are not ellipsized; sliders remain aligned near the row header when a row grows.
+Settings rows retain their minimum height and expand to fit the fully wrapped description at the available text width. Sliders stay vertically centered in each row, with the numeric value centered in the same column as the checkboxes.
 
 Supported control types:
 
-- `bool` -> toggle
+- `bool` -> right-aligned EFT settings checkbox cloned with its full control row. Mode-locked and raid-restricted settings display the effective value and stay dimmed.
 - ranged `int` -> native numeric slider; percentage units use a separate non-interactive label, never a suffix in `NumberSlider.Show`'s numeric format. The native formatter compares text with the slider's numeric value; a suffix can reenter value callbacks while Show updates min before max. See `tests/Verify-NumberSlider.ps1` for initialization and manual-edit regression coverage.
 - loot price ranged `int` settings -> integer input field
 - hex color settings -> validated `#RRGGBB` input with a color preview
@@ -455,6 +465,8 @@ Fresh configurations and Reset to Defaults use:
 ### Raid faction hostility setting
 
 `Faction Hostilities` is a default-on Raid setting that registers BEAR and USEC as opposing factions and registers PMCs against Scavs, Scav bosses, and their followers when bots activate. Follower groups do not accept a Scav from that faction matrix alone: the Scav must first have the player or any follower in its enemy relationship, actively target one of them, or enter through a direct aggression cause. This keeps a follower from initiating against a Scav that remains neutral to the whole squad while still reacting when the Scav is hostile to the player but has not separately targeted the follower. Scavs start neutral toward Cultists, Raiders, and Rogues; those three factions warn Scavs and can turn hostile if the warning is ignored. Partisan is excluded so his stock karma, zone, and proximity hostility logic remains authoritative. A player Scav already marked hostile by Fence karma or as free-to-kill keeps the game's existing hostility instead of being reset to neutral. Existing non-combat/quest-protected roles remain excluded. It does not make same-side PMCs hostile or bypass normal sight and hearing. The setting is disabled while a raid is active because existing bot relationships cannot be safely undone or rebuilt mid-raid.
+
+When EFT reassesses two ordinary bot groups, the same hostile faction pairs remain enemies even on maps with missing hostility settings. Squad relationships, recruited Scavs, explicit allies and noncombat roles retain their own rules. A hostile relationship alone does not grant detection or permission to fire.
 
 ### Loadout Management setting
 
@@ -583,7 +595,7 @@ For teammate profiles the patch:
 - hides stock report actions
 - hides View Hideout as shared teammate presentation before selecting the ordinary or Proficiency-only layout; suppression does not depend on rename controls
 - clears the stock right-side profile content blocks
-- reuses the stock clothing panel for suit selection
+- keeps the stock clothing selectors near the bottom of the model preview above `PROFICIENCY`, whether the teammate is healthy or wounded. Total HP and `HEAL` appear above the selector arrows while wounded. Treating the teammate leaves the selectors in place. Closing or switching profiles restores the native panel position.
 - combines unlocked BEAR, USEC, and Savage clothing with each teammate's persisted wardrobe while keeping each suite id unique, so generated clothing remains selectable even when the player has not unlocked it
 - arranges four two-column rows: top/bottom clothing selectors, `PROFICIENCY`/tactic, `EDIT LOADOUT`/`KIT LOADOUTS`, then `EDIT NAME`/voice
 - preserves the native selector geometry, row spacing and live action callbacks when placing the buttons
@@ -783,7 +795,7 @@ Confirmed implementation details:
 - the left stash is a staged stash view built from the player stash
 - the right follower inventory is built from staged teammate equipment and a local editor inventory controller
 - `Restricted`, `Immersive`, and `Realistic` preserve item ids while editing `Default` so `Done` can commit real item movement
-- repair is available for repairable teammate gear in all modes; it updates teammate equipment and player repair resources, not saved player equipment presets
+- repair is available for repairable teammate gear in all modes. The editor passes a native repair controller bound to the staged inventory and active session. EFT checks trader and kit availability and reserves kit charges in the staged stash. The server applies the repair and player payment, leaving saved player equipment presets unchanged.
 - secure container is removed from the edited equipment before display/save except in `Realistic`
 - teammates created while `Realistic` is active start with an editable secure container based on level: Beta below 15, Epsilon below 30, Gamma at 30+
 - the follower containers panel currently renders only:

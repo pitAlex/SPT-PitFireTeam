@@ -161,7 +161,9 @@ namespace pitTeam.BigBrain.Actions
 
             try
             {
-                FollowerRecovery.RecoverPeacefulProne(BotOwner, followerData);
+                bool patrolWatch = patrolEnabled && holdPositionUntil > Time.time &&
+                                   (playPeaceHardAim || playSecondWeaponWatch);
+                FollowerRecovery.RecoverPeacefulPosture(BotOwner, followerData, preserveAim: patrolWatch);
                 if (playerClearance.Update(BotOwner, bossData?.realPlayer))
                 {
                     movingToSettlePoint = false;
@@ -235,7 +237,7 @@ namespace pitTeam.BigBrain.Actions
             }
 
             if (!BotFollowerPlayer.TryApplyCommandLookOverride(BotOwner) &&
-                BotOwner.BotFollower.BossToFollow is pitAIBossPlayer boss &&
+                BossPlayers.ResolveBoss(BotOwner.BotFollower.BossToFollow) is { } boss &&
                 boss.realPlayer != null)
             {
                 BotOwner.Steering.LookToPoint(boss.realPlayer.Position + Vector3.up * 1.2f);
@@ -545,7 +547,7 @@ namespace pitTeam.BigBrain.Actions
 
             if (bossPlayer == null) return null;
 
-            List<CustomNavigationPoint> coverPoints = BotOwner.Covers.GetClosePoints(bossPlayer.Transform.position, settleDistance + 5f);
+            var coverPoints = BotOwner.Covers.GetClosePoints(bossPlayer.Transform.position, settleDistance + 5f);
             float maxDistance = settleDistance;
             NavMeshPath navMeshPath = new NavMeshPath();
             List<CustomNavigationPoint> availableCover = new List<CustomNavigationPoint>();
@@ -577,7 +579,7 @@ namespace pitTeam.BigBrain.Actions
             float searchRadius = FollowerCoverCommitment.GetCoverSearchRadius();
             float maxBossDist = FollowerCoverCommitment.GetCoverMaxBossDistance();
 
-            List<CustomNavigationPoint> coverPoints = BotOwner.Covers.GetClosePoints(bossPosition, searchRadius);
+            var coverPoints = BotOwner.Covers.GetClosePoints(bossPosition, searchRadius);
             List<CustomNavigationPoint> validCandidates = new List<CustomNavigationPoint>();
 
             foreach (var point in coverPoints)
@@ -811,7 +813,7 @@ namespace pitTeam.BigBrain.Actions
         private CombatEvents? GetCombatEvents()
         {
             return bossData?.CombatEvents ??
-                   (BotOwner?.BotFollower?.BossToFollow as pitAIBossPlayer)?.CombatEvents;
+                   (BossPlayers.ResolveBoss(BotOwner?.BotFollower?.BossToFollow))?.CombatEvents;
         }
 
         private void Patrol()

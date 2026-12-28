@@ -1,3 +1,6 @@
+using System.Text.Json.Nodes;
+using System.Text.Json;
+using pitTeam.Utils;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -6,8 +9,6 @@ using Comfort.Common;
 using EFT;
 using EFT.InventoryLogic;
 using HarmonyLib;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
 
 namespace pitTeam.Modules
 {
@@ -164,41 +165,39 @@ namespace pitTeam.Modules
 
             // Serialize the real inventory, then filter its flat copy. Never detach or mutate
             // live items and never include a Scav's kit or items carried out by the player.
-            var allItems = new JArray();
-            var converterClass = typeof(AbstractGame).Assembly.GetTypes()
-                .First(t => t.GetField("Converters", BindingFlags.Static | BindingFlags.Public) != null);
-            var converters = Traverse.Create(converterClass).Field<JsonConverter[]>("Converters").Value;
-            var serializer = JsonSerializer.Create(new JsonSerializerSettings { Converters = converters });
+            var allItems = new JsonArray();
             var ids = new HashSet<string>(StringComparer.Ordinal);
             foreach (var cargo in present)
             {
                 var roots = cargo.Bot.GetPlayer.InventoryController.Inventory.Equipment;
                 var live = Inventory(cargo.Bot).ToDictionary(item => item.Id, StringComparer.Ordinal);
-                var flat = Singleton<ItemFactory>.Instance.TreeToFlatItems(new Item[] { roots });
-                foreach (var token in JArray.FromObject(flat, serializer))
+                JsonType.FlatItem[] flat = Singleton<ItemFactory>.Instance.TreeToFlatItems(new Item[] { roots });
+                var serialized = JsonSerializer.SerializeToNode(flat, GameJson.Options)!.AsArray();
+                foreach (var itemNode in serialized)
                 {
-                    string id = token["_id"]?.Value<string>();
+                    var token = itemNode!.DeepClone();
+                    string id = token["_id"]?.GetValue<string>();
                     if (id == null || !cargo.GivenIds.Contains(id) || !live.TryGetValue(id, out var item) ||
                         InteractableObjects.IsProtectedFollowerEquipment(item)) continue;
                     int units = Math.Min(cargo.GivenUnits[id], Math.Max(0, item.StackObjectsCount - cargo.NativeUnits[id]));
                     if (units <= 0 || !ids.Add(id)) continue;
-                    var upd = token["upd"] as JObject ?? new JObject();
+                    var upd = token["upd"] as JsonObject;
+                    if (upd == null) token["upd"] = upd = new JsonObject();
                     upd["StackObjectsCount"] = units;
-                    token["upd"] = upd;
                     allItems.Add(token);
                 }
             }
             string serverId = FollowerInsuranceRaidReports.CurrentServerId;
             if (string.IsNullOrWhiteSpace(serverId)) throw new InvalidOperationException("Raid identity unavailable for Scav cargo.");
-            var packet = new JObject
+            var packet = new JsonObject
             {
                 ["serverId"] = serverId, ["exitName"] = exitName,
                 // Recruited Scavs stay behind at transit; settle this map, never respawn them.
                 ["transit"] = status == ExitStatus.Transit,
-                ["scavProfileIds"] = JArray.FromObject(present.Select(c => c.Bot.ProfileId)),
+                ["scavProfileIds"] = new JsonArray(present.Select(c => (JsonNode)c.Bot.ProfileId).ToArray()),
                 ["items"] = allItems
             };
-            FollowerInsuranceRaidReports.Prepare(packet.ToString(Formatting.None))
+            FollowerInsuranceRaidReports.Prepare(packet.ToJsonString())
                 .Send("/singleplayer/pitfireteam/scav-cargo");
         }
     }

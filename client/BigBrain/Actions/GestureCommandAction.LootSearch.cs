@@ -124,18 +124,12 @@ namespace pitTeam.BigBrain.Actions
                 try
                 {
                     BetterAudio audio = Singleton<BetterAudio>.Instance;
+                    var options = PlayOptions.Default.Clone();
+                    options.spatialize = true;
+                    options.useOcclusion = false;
+                    options.isLooped = true;
                     BetterSource source = audio?.PlayAtPoint(
-                        worldPosition,
-                        clip,
-                        BetterAudio.AudioSourceGroupType.Character,
-                        30,
-                        1f,
-                        EOcclusionTest.None,
-                        null,
-                        spatialize: true,
-                        oneShot: false,
-                        autoReleaseSource: false,
-                        enabledHighPassFilter: true);
+                        worldPosition, clip, BetterAudio.AudioSourceGroupType.Character, 30, ref options);
 
                     if (source != null)
                     {

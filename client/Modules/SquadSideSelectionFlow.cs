@@ -3,7 +3,7 @@ using EFT;
 using EFT.UI.Matchmaker;
 using EFT.UI;
 using HarmonyLib;
-using SPT.Reflection.Utils;
+using SPTushonka.Reflection.Utils;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -14,12 +14,6 @@ namespace pitTeam.Modules
 {
     internal static class SquadSideSelectionFlow
     {
-        private static readonly FieldInfo AppMenuControllerField =
-            AccessTools.Field(typeof(TarkovApplication), "_menuOperation");
-
-        private static readonly MethodInfo OpenSideSelectionMethod =
-            AccessTools.Method(typeof(EFT.MainMenuShowOperation), "method_44");
-
         private const string AlphaLabelPath = "Preloader UI/BottomPanel/Content/UpperPart/AlphaLabel";
 
         public static bool SquadModeActive { get; private set; }
@@ -44,23 +38,11 @@ namespace pitTeam.Modules
                 Deactivate("stale-squad-screen-open");
             }
 
-            if (AppMenuControllerField == null || OpenSideSelectionMethod == null)
-            {
-                pitFireTeam.Log.LogWarning("[SquadFlow] EFT.MainMenuShowOperation reflection not available — cannot open side selection screen.");
-                return;
-            }
-
+            var menu = UnityEngine.Object.FindObjectOfType<MenuScreen>();
             TarkovApplication app = ResolveApp();
-            if (app == null)
+            if (menu == null || app == null)
             {
-                pitFireTeam.Log.LogWarning("[SquadFlow] TarkovApplication not available.");
-                return;
-            }
-
-            object menuController = AppMenuControllerField.GetValue(app);
-            if (menuController == null)
-            {
-                pitFireTeam.Log.LogWarning("[SquadFlow] EFT.MainMenuShowOperation instance is null.");
+                pitFireTeam.Log.LogWarning("[SquadFlow] Active main menu is unavailable.");
                 return;
             }
 
@@ -71,7 +53,7 @@ namespace pitTeam.Modules
 
             try
             {
-                OpenSideSelectionMethod.Invoke(menuController, null);
+                menu.Click(EMenuType.Play);
             }
             catch (Exception ex)
             {

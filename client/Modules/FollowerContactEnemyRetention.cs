@@ -257,7 +257,7 @@ namespace pitTeam.Modules
             EnemyInfo? info = Enemy.MakeEnemy(
                 follower,
                 enemy,
-                EBotEnemyCause.checkAddTODO,
+                GroupEnemyReason.Ambient,
                 countSharedSeenAsPersonal: false);
             if (info == null)
             {

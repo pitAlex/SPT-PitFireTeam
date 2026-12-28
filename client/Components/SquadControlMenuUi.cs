@@ -1,3 +1,4 @@
+using Il2CppInterop.Runtime;
 using ChatShared;
 using BepInEx.Configuration;
 using Comfort.Common;
@@ -11,10 +12,8 @@ using EFT.UI.Settings;
 using pitTeam.Modules;
 using pitTeam.Patches;
 using HarmonyLib;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
 using PlayerIcons;
-using SPT.Common.Http;
+using SPTushonka.Common.Http;
 using TMPro;
 using System;
 using System.Collections;
@@ -33,6 +32,8 @@ namespace pitTeam.Components
 {
     internal partial class SquadControlMenuUi : MonoBehaviour
     {
+        public SquadControlMenuUi(System.IntPtr pointer) : base(pointer) { }
+
         internal enum Tab
         {
             Roster,
@@ -61,22 +62,18 @@ namespace pitTeam.Components
         private const float SettingsSpacing = 12f;
         private const float SettingsControlRightInset = 52f;
         private const float SettingsShortcutRightInset = 128f;
-        private const float SettingsSliderVerticalOffset = 36f;
+        private const float SettingsFieldRightPadding = 42f;
         private const float SettingsNumericInputWidthMultiplier = 1.4f;
         private const float SettingsLootPriceInputMinWidth = 156f;
         private const float SettingsLootPriceInputLeftOffset = 40f;
         private const float SettingsLootPriceInputBorderHeight = 1f;
         private const float RaidOverlayBackButtonYOffset = 50f;
 
-        private static readonly FieldInfo HeaderLabelField = AccessTools.Field(typeof(DefaultUIButton), "_headerLabel");
-        private static readonly FieldInfo TraderCardsContainerField = AccessTools.Field(typeof(TraderScreensGroup), "_traderCardsContainer");
-        private static readonly FieldInfo TradingPlayerPanelIconField = AccessTools.Field(typeof(TradingPlayerPanel), "_playerIconImage");
-        private static readonly FieldInfo SettingsScreenGameTabField = AccessTools.Field(typeof(SettingsScreen), "_gameSettingsScreen");
-        private static readonly FieldInfo GameSettingsToggleTemplateField = AccessTools.Field(typeof(GameSettingsTab), "_enableBlockInvites");
-        private static readonly FieldInfo GameSettingsSliderTemplateField = AccessTools.Field(typeof(GameSettingsTab), "_fov");
-        private static readonly FieldInfo NumberSliderValueInputField = AccessTools.Field(typeof(NumberSlider), "_valueInput");
-        private static readonly FieldInfo RagfairAllOffersToggleField = AccessTools.Field(typeof(RagfairScreen), "_allOffersToggle");
-        private static readonly FieldInfo AnimatedToggleCanvasGroupField = AccessTools.Field(typeof(UIAnimatedToggleSpawner), "_canvasGroup");
+        private static readonly PropertyInfo HeaderLabelField = AccessTools.Property(typeof(DefaultUIButton), "_headerLabel");
+        private static readonly PropertyInfo TraderCardsContainerField = AccessTools.Property(typeof(TraderScreensGroup), "_traderCardsContainer");
+        private static readonly PropertyInfo TradingPlayerPanelIconField = AccessTools.Property(typeof(TradingPlayerPanel), "_playerIconImage");
+        private static readonly PropertyInfo RagfairAllOffersToggleField = AccessTools.Property(typeof(RagfairScreen), "_allOffersToggle");
+        private static readonly PropertyInfo AnimatedToggleCanvasGroupField = AccessTools.Property(typeof(UIAnimatedToggleSpawner), "_canvasGroup");
         private static readonly ShortcutKeyCandidate[] ShortcutKeyCandidates =
         {
             new ShortcutKeyCandidate(KeyCode.Mouse0),
@@ -188,11 +185,11 @@ namespace pitTeam.Components
                 KeyCode = keyCode;
             }
         }
-        private static readonly FieldInfo PlayersInviteWindowContextMenuField = AccessTools.Field(typeof(PlayersInviteWindow), "_contextMenu");
-        private static readonly FieldInfo SimpleContextMenuButtonsContainerField = AccessTools.Field(typeof(SimpleContextMenu), "_interactionButtonsContainer");
-        private static readonly FieldInfo InteractionButtonsContainerTemplateField = AccessTools.Field(typeof(InteractionButtonsContainer), "_buttonTemplate");
-        private static readonly FieldInfo InteractionButtonsContainerButtonsRootField = AccessTools.Field(typeof(InteractionButtonsContainer), "_buttonsContainer");
-        private static readonly FieldInfo MatchmakerBackButtonField = AccessTools.Field(typeof(MatchMakerSideSelectionScreen), "_backButton");
+        private static readonly PropertyInfo PlayersInviteWindowContextMenuField = AccessTools.Property(typeof(PlayersInviteWindow), "_contextMenu");
+        private static readonly PropertyInfo SimpleContextMenuButtonsContainerField = AccessTools.Property(typeof(SimpleContextMenu), "_interactionButtonsContainer");
+        private static readonly PropertyInfo InteractionButtonsContainerTemplateField = AccessTools.Property(typeof(InteractionButtonsContainer), "_buttonTemplate");
+        private static readonly PropertyInfo InteractionButtonsContainerButtonsRootField = AccessTools.Property(typeof(InteractionButtonsContainer), "_buttonsContainer");
+        private static readonly PropertyInfo MatchmakerBackButtonField = AccessTools.Property(typeof(MatchMakerSideSelectionScreen), "_backButton");
         private static readonly string PluginDirectory = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location) ?? string.Empty;
         private const string TeammatesRoute = "/singleplayer/pitfireteam/teammates";
         private static Sprite squadIconSprite;
@@ -232,8 +229,6 @@ namespace pitTeam.Components
         private GameSettingsTab cachedGameSettingsTabTemplate;
         private ScrollRectNoDrag cachedSettingsScrollRectTemplate;
         private UpdatableToggle cachedSettingsToggleTemplate;
-        private RectTransform cachedSettingsSliderContainerTemplate;
-        private NumberSlider cachedSettingsSliderTemplate;
         private GameObject rosterPanel;
         private GameObject modePanel;
         private GameObject settingsPanel;
@@ -258,7 +253,7 @@ namespace pitTeam.Components
         private static readonly HashSet<string> pendingTileRefreshAccountIds = new HashSet<string>(StringComparer.Ordinal);
         private bool raidSettingsOverlayActive;
         private EFT.UI.Matchmaker.MatchmakerPlayersController subscribedGroupBadgeLogController;
-        private Action unsubscribeGroupBadgeLog;
+        private Il2CppSystem.Action unsubscribeGroupBadgeLog;
         private ToggleGroup loadoutManagementToggleGroup;
         private Coroutine loadoutManagementRosterRefreshCoroutine;
         private readonly Dictionary<LoadoutManagementMode, UIAnimatedToggleSpawner> loadoutManagementToggleSpawners = new Dictionary<LoadoutManagementMode, UIAnimatedToggleSpawner>();
@@ -331,6 +326,8 @@ namespace pitTeam.Components
 
         private sealed class RosterTileHoverController : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, IPointerDownHandler, IPointerUpHandler
         {
+            public RosterTileHoverController(System.IntPtr pointer) : base(pointer) { }
+
             private Image background;
             private TextMeshProUGUI nameLabel;
             private Color normalColor;
@@ -420,6 +417,8 @@ namespace pitTeam.Components
 
         internal sealed class TabHoverController : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, IPointerDownHandler, IPointerUpHandler
         {
+            public TabHoverController(System.IntPtr pointer) : base(pointer) { }
+
             private RectTransform rectTransform;
             private Vector3 normalScale = Vector3.one;
             private Vector3 hoverScale = new Vector3(1.025f, 1.025f, 1f);
@@ -468,6 +467,8 @@ namespace pitTeam.Components
 
         internal sealed class LoadoutModeToggleHoverController : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, IPointerDownHandler, IPointerUpHandler, IPointerClickHandler
         {
+            public LoadoutModeToggleHoverController(System.IntPtr pointer) : base(pointer) { }
+
             private RectTransform rectTransform;
             private Image hoverBackground;
             private Vector3 normalScale = Vector3.one;
@@ -559,6 +560,8 @@ namespace pitTeam.Components
 
         private sealed class PortraitContextClickController : MonoBehaviour, IPointerClickHandler
         {
+            public PortraitContextClickController(System.IntPtr pointer) : base(pointer) { }
+
             public Action<PointerEventData> OnLeftClick { get; set; }
             public Action<PointerEventData> OnRightClick { get; set; }
 
@@ -577,6 +580,8 @@ namespace pitTeam.Components
 
         private sealed class TooltipHoverController : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler
         {
+            public TooltipHoverController(System.IntPtr pointer) : base(pointer) { }
+
             private string tooltipText;
             private Vector2 tooltipOffset = new Vector2(5f, 7f);
 
@@ -678,7 +683,7 @@ namespace pitTeam.Components
             UpdateRosterPenaltyLabel();
             if (raidSettingsOverlayActive && UnityEngine.Input.GetKeyDown(KeyCode.Escape))
             {
-                HideRaidSettingsOverlay();
+                if (!TryCancelShortcutCapture()) HideRaidSettingsOverlay();
                 return;
             }
 
@@ -703,6 +708,16 @@ namespace pitTeam.Components
             shortcutCaptureCoroutine = null;
         }
 
+        private int shortcutEscapeFrame = -1;
+
+        internal bool TryCancelShortcutCapture()
+        {
+            if (activeShortcutCaptureEntry == null) return shortcutEscapeFrame == Time.frameCount;
+            shortcutEscapeFrame = Time.frameCount;
+            CancelShortcutCapture(true);
+            return true;
+        }
+
         private void PollShortcutCapture()
         {
             if (activeShortcutCaptureEntry == null)
@@ -723,7 +738,7 @@ namespace pitTeam.Components
 
             if (UnityEngine.Input.GetKeyDown(KeyCode.Escape))
             {
-                CancelShortcutCapture(true);
+                TryCancelShortcutCapture();
                 return;
             }
 
@@ -818,7 +833,7 @@ namespace pitTeam.Components
         {
             if (IsNativeKeyDown(KeyCode.Escape))
             {
-                CancelShortcutCapture(true);
+                TryCancelShortcutCapture();
                 return KeyCode.None;
             }
 
@@ -1176,7 +1191,7 @@ namespace pitTeam.Components
                 return;
             }
 
-            screenRoot = new GameObject(ScreenRootName, typeof(RectTransform), typeof(Image));
+            screenRoot = new GameObject(ScreenRootName, Il2CppType.Of<RectTransform>(), Il2CppType.Of<Image>());
             screenRoot.transform.SetParent(menuScreen.transform, false);
 
             RectTransform rootRect = screenRoot.GetComponent<RectTransform>();
@@ -1289,7 +1304,8 @@ namespace pitTeam.Components
                 ?? Resources.FindObjectsOfTypeAll<MatchMakerSideSelectionScreen>()
                     .FirstOrDefault(screen => screen != null);
 
-            return sideSelectionScreen?.transform.Find("ScreenDefaultButtons/BackButton")?.GetComponent<DefaultUIButton>()
+            if (sideSelectionScreen == null) return null;
+            return sideSelectionScreen.transform.Find("ScreenDefaultButtons/BackButton")?.GetComponent<DefaultUIButton>()
                 ?? MatchmakerBackButtonField?.GetValue(sideSelectionScreen) as DefaultUIButton;
         }
 
@@ -1324,7 +1340,7 @@ namespace pitTeam.Components
                 Destroy(stockCardsContainer.GetChild(i).gameObject);
             }
 
-            rosterPanel = new GameObject("pitFireTeam_SquadControlRosterPanel", typeof(RectTransform));
+            rosterPanel = new GameObject("pitFireTeam_SquadControlRosterPanel", Il2CppType.Of<RectTransform>());
             rosterPanel.transform.SetParent(rootRect, false);
             RectTransform rosterRect = rosterPanel.GetComponent<RectTransform>();
             rosterPanelRect = rosterRect;
@@ -1443,7 +1459,7 @@ namespace pitTeam.Components
 
         private GameObject CreateFallbackContentPanel(string name, string label)
         {
-            GameObject panel = new GameObject(name, typeof(RectTransform), typeof(Image));
+            GameObject panel = new GameObject(name, Il2CppType.Of<RectTransform>(), Il2CppType.Of<Image>());
             panel.transform.SetParent(screenRoot.transform, false);
 
             RectTransform panelRect = panel.GetComponent<RectTransform>();
@@ -1473,7 +1489,7 @@ namespace pitTeam.Components
 
         private GameObject CreateText(string name, string text, float fontSize, TextAlignmentOptions alignment)
         {
-            GameObject textObject = new GameObject(name, typeof(RectTransform), typeof(TextMeshProUGUI));
+            GameObject textObject = new GameObject(name, Il2CppType.Of<RectTransform>(), Il2CppType.Of<TextMeshProUGUI>());
             TextMeshProUGUI textLabel = textObject.GetComponent<TextMeshProUGUI>();
             TextMeshProUGUI templateLabel = ResolveTemplateLabel();
             if (templateLabel != null)

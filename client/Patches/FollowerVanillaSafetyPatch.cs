@@ -2,7 +2,7 @@ using EFT;
 using pitTeam.Components;
 using pitTeam.Modules;
 using HarmonyLib;
-using SPT.Reflection.Patching;
+using SPTushonka.Reflection.Patching;
 using System;
 using System.Reflection;
 
@@ -23,7 +23,7 @@ namespace pitTeam.Patches
                 return false;
             }
 
-            BotOwner botOwner = Traverse.Create(__instance).Field("_owner").GetValue<BotOwner>();
+            BotOwner botOwner = __instance._owner;
             if (botOwner == null)
             {
                 return false;

@@ -1,10 +1,12 @@
+using System.Text.Json.Nodes;
+using System.Text.Json;
+using pitTeam.Utils;
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using Newtonsoft.Json.Linq;
-using SPT.Common.Http;
+using SPTushonka.Common.Http;
 using pitTeam.Shared;
 
 namespace pitTeam.Modules
@@ -90,8 +92,8 @@ namespace pitTeam.Modules
                         try
                         {
                             string response = RequestHandler.PostJson(route, json);
-                            var body = JObject.Parse(response);
-                            if (body["err"]?.Value<int?>() != 0) throw new InvalidOperationException("Kill report rejected.");
+                            var body = JsonNode.Parse(response);
+                            if (body["err"]?.GetValue<int>() != 0) throw new InvalidOperationException("Kill report rejected.");
                             if (penalized)
                             {
                                 lock (Sync) Pending.Remove(id);
@@ -109,9 +111,9 @@ namespace pitTeam.Modules
 
         private static void ApplyResponse(string response)
         {
-            var body = JObject.Parse(response);
-            if (body["err"]?.Value<int?>() != 0) throw new InvalidOperationException("Penalty response rejected.");
-            var state = (body["data"] ?? body).ToObject<FriendlyEncounterPenaltyState>();
+            var body = JsonNode.Parse(response);
+            if (body["err"]?.GetValue<int>() != 0) throw new InvalidOperationException("Penalty response rejected.");
+            var state = (body["data"] ?? body).Deserialize<FriendlyEncounterPenaltyState>(GameJson.Options);
             if (state?.Entries == null || state.ServerNowUnixMs <= 0) throw new InvalidOperationException("Invalid penalty state.");
             lock (Sync)
             {

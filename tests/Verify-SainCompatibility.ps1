@@ -8,15 +8,11 @@ $ErrorActionPreference = 'Stop'
 $nl = [Environment]::NewLine
 $aimSource = Get-Content -Raw (Join-Path $RepositoryRoot 'client/Patches/FollowerAimTargetPatch.cs')
 $hearingSource = Get-Content -Raw (Join-Path $RepositoryRoot 'client/Patches/HearingSensorPatch.cs')
-function Get-Method([string]$Source, [string]$Name) {
-    $pattern = '(?ms)^        (?:protected|public)[^\r\n]*\b' + [regex]::Escape($Name) + '\(.*?^        \}'
-    $matches = [regex]::Matches($Source, $pattern)
-    if ($matches.Count -ne 1) { throw "Expected one production method: $Name" }
-    $matches[0].Value
-}
-$hearingSource = $hearingSource.Substring(0, $hearingSource.IndexOf('    internal class FootstepSoundPatch'))
-$target = Get-Method $hearingSource GetTargetMethod
-$dispatch = Get-Method $hearingSource PatchPostfix
+$start = $hearingSource.IndexOf('    internal static class ReactionRateLimiter')
+$react = $hearingSource.IndexOf('        private static void ReactToSound(', $start)
+$step = $hearingSource.IndexOf('        internal static void PublishStep(', $react)
+$end = $hearingSource.IndexOf('        private static bool ShouldSuppressThreatSoundReaction(', $step)
+$dispatch = $hearingSource.Substring($start, $react-$start) + $hearingSource.Substring($step, $end-$step)
 # Test types share this assembly instead of a separate assembly named SAIN.
 $legacyLookup = 'Type\.GetType\("SAIN\.SAINComponent\.Classes\.SAINShootData, SAIN"\)'
 if (![regex]::IsMatch($aimSource, $legacyLookup)) {
@@ -29,8 +25,10 @@ $fixture = @'
 using Comfort.Common;
 using System.Collections.Generic;
 namespace UnityEngine {
+    public static class Time { public static float time; }
     public struct Vector3 {
         public float x,y,z;
+        public static Vector3 zero=>default;
         public Vector3(float x,float y,float z){this.x=x;this.y=y;this.z=z;}
     }
 }
@@ -57,6 +55,7 @@ public class EnemyInfo {
     public bool Corrected,CorrectedBody,CorrectedHead;
     public Dictionary<BodyPartType,EnemyPartVision> _allPartsVision=new();
     public Dictionary<BodyPartType,EnemyPart> _allParts=new();
+    public bool TryGetEnemyPartVision(BodyPartType type,out EnemyPartVision vision)=>_allPartsVision.TryGetValue(type,out vision);
     public EnemyInfo(){
         _allParts[BodyPartType.head]=new(BodyPartType.head,new Vector3(4,5,6));
         _allParts[BodyPartType.body]=new(BodyPartType.body,new Vector3(9,9,9));
@@ -66,24 +65,38 @@ public class EnemyInfo {
     public Vector3 GetVisiblePartToShoot(){LastPartToShoot=_allParts[BodyPartType.body];return new(9,9,9);}
 }
 public enum BodyPartType { head,body,leftArm,rightArm,leftLeg,rightLeg }
-public class EnemyPartVision { public bool Visible; }
+public class EnemyPartVision { public bool Visible,CanShoot; public Vector3 LastShootCastOffsetLocal; }
 public class EnemyPart {
-    public bool CanShoot;
     public BodyPartType BodyPartType; private readonly Vector3 point;
     public EnemyPart(BodyPartType type,Vector3 point){BodyPartType=type;this.point=point;}
-    public Vector3 GetPartPositionWithOffset()=>point;
+    public Vector3 GetPartPositionWithOffset(Vector3 offset)=>new(point.x+offset.x,point.y+offset.y,point.z+offset.z);
 }
 public class GlobalEventDispatcher {
-    public event Action<IPlayer,Vector3,float,AISoundType>? OnSoundPlayed;
+    private static int next;
+    public int Pointer=++next;
+    public class SoundDelegate {
+        public Action<IPlayer,Vector3,float,AISoundType> Invoke=null!;
+        public static implicit operator SoundDelegate(Action<IPlayer,Vector3,float,AISoundType> a)=>new(){Invoke=a};
+    }
+    public SoundDelegate? Listener;
+    public void add_OnSoundPlayed(SoundDelegate listener){
+        if(Listener!=null)throw new Exception("Duplicate subscription");
+        Listener=listener;Native+=listener.Invoke;
+    }
+    public void remove_OnSoundPlayed(SoundDelegate listener){
+        if(Listener!=listener)throw new Exception("Delegate replaced");
+        Listener=null;Native-=listener.Invoke;
+    }
+    public event Action<IPlayer,Vector3,float,AISoundType>? Native;
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
-    public void PlaySound(IPlayer person,Vector3 position,float power,AISoundType type)=>OnSoundPlayed?.Invoke(person,position,power,type);
+    public void PlaySound(IPlayer person,Vector3 position,float power,AISoundType type)=>Native?.Invoke(person,position,power,type);
 }
 public class BotHearingSensor {
     public BotOwner Owner; public BotHearingSensor(BotOwner owner){Owner=owner;}
-    public void Init(GlobalEventDispatcher dispatcher){dispatcher.OnSoundPlayed+=OnSoundPlayed;}
+    public void Init(GlobalEventDispatcher dispatcher){dispatcher.Native+=OnSoundPlayed;}
     public void OnSoundPlayed(IPlayer p,Vector3 v,float power,AISoundType type){Owner.NativeSounds++;}
 }
-namespace SPT.Reflection.Patching {
+namespace SPTushonka.Reflection.Patching {
     public abstract class ModulePatch {
         protected abstract MethodBase GetTargetMethod(); public MethodBase Target=>GetTargetMethod();
     }
@@ -126,12 +139,13 @@ namespace pitTeam.BigBrain {
     }
 }
 namespace pitTeam.Patches {
-    internal class HearingSensorPatch:ModulePatch {
-__TARGET__
+    internal static class FollowerAwareness {
+        public static void SoundHeard(BotOwner bot,Player p,Vector3 v,float distance,AISoundType type){bot.Callbacks++;}
+    }
 __DISPATCH__
-        private static void ReactToSound(BotHearingSensor sensor,IPlayer p,Vector3 pos,float power,AISoundType type){
-            if(sensor.Owner.ThrowHearing)throw new InvalidOperationException("test unavailable sensor");
-            sensor.Owner.Callbacks++;
+        private static void ReactToSound(BotOwner bot,IPlayer p,Vector3 pos,float power,AISoundType type){
+            if(bot.ThrowHearing)throw new InvalidOperationException("test unavailable sensor");
+            bot.Callbacks++;
         }
     }
 }
@@ -192,6 +206,8 @@ public static class CompatibilityChecks {
         BossPlayers.Instance=new();BossPlayers.Followers.Clear();Singleton<GameWorld>.Instance=new();
         var bot=new BotOwner();BossPlayers.Followers.Add(new(){Bot=bot});
         var dispatcher=new GlobalEventDispatcher();if(native)bot.HearingSensor.Init(dispatcher);
+        Singleton<GlobalEventDispatcher>.Instance=dispatcher;
+        pitTeam.Patches.FollowerHearing.Bind();
         return(dispatcher,new Player(),bot);
     }
     private static void Sound((GlobalEventDispatcher dispatcher,Player source,BotOwner bot) h){h.dispatcher.PlaySound(h.source,default,50,AISoundType.gun);}
@@ -239,8 +255,7 @@ public static class CompatibilityChecks {
                 version.Name+"_body_baseline_retains_one_precision_head_enhancement");
             FollowerAimTargetPolicy.Promote=false;
             enemy.EnemyInfo.CorrectedBody=false;
-            enemy.EnemyInfo._allParts[BodyPartType.body].CanShoot=true;
-            enemy.EnemyInfo._allPartsVision[BodyPartType.body]=new(){Visible=true};
+            enemy.EnemyInfo._allPartsVision[BodyPartType.body]=new(){Visible=true,CanShoot=true};
             Check(aim(enemy)?.x==9,version.Name+"_corrected_blocked_body_preserves_exposed_native_fallback");
             enemy.EnemyInfo.Corrected=false;
             Check(aim(enemy)?.x==42,version.Name+"_uncached_body_requires_shootable_and_visible");
@@ -286,9 +301,27 @@ public static class CompatibilityChecks {
         LegacyShootDataType=typeof(UnsupportedShoot);int errors=pitTeam.Modules.Logger.Errors.Count;
         pitTeam.Patches.FollowerSainAimTargetPatch.Apply(harmony);
         Check(Harmony.GetPatchInfo(AccessTools.Method(typeof(UnsupportedShoot),"GetAimTarget"))==null&&pitTeam.Modules.Logger.Errors.Count==errors+1,"Unsupported_layout_fails_open");
-        var hearing=new pitTeam.Patches.HearingSensorPatch();
-        Check(hearing.Target.DeclaringType==typeof(GlobalEventDispatcher)&&hearing.Target.Name=="PlaySound","Shared_sound_boundary");
-        harmony.Patch(hearing.Target,postfix:new HarmonyMethod(typeof(pitTeam.Patches.HearingSensorPatch).GetMethod("PatchPostfix")));
+        var first=Fresh();
+        int bindErrors=pitTeam.Modules.Logger.Errors.Count;
+        pitTeam.Patches.FollowerHearing.Bind();
+        Sound(first);
+        Check(first.bot.Callbacks==1&&pitTeam.Modules.Logger.Errors.Count==bindErrors,"Repeated_bind_is_idempotent");
+        var replacement=Fresh();
+        Sound(first);
+        Check(first.dispatcher.Listener==null && replacement.bot.Callbacks==0,"Dispatcher_replacement_detaches_old_source");
+        pitTeam.Patches.FollowerHearing.PublishStep(replacement.bot,replacement.source,default,10);
+        pitTeam.Patches.FollowerHearing.PublishStep(replacement.bot,replacement.source,default,10);
+        Check(replacement.bot.Callbacks==1,"Duplicate_step_is_coalesced");
+        Time.time=0.2f;
+        pitTeam.Patches.FollowerHearing.PublishStep(replacement.bot,replacement.source,default,10);
+        Check(replacement.bot.Callbacks==2,"Subsequent_footfall_allowed");
+        pitTeam.Patches.FollowerHearing.Unbind();
+        pitTeam.Patches.FollowerHearing.Unbind();
+        Sound(replacement);
+        Check(replacement.dispatcher.Listener==null && replacement.bot.Callbacks==2,"Teardown_removes_exact_delegate");
+        var nextRaid=Fresh();
+        pitTeam.Patches.FollowerHearing.PublishStep(nextRaid.bot,nextRaid.source,default,10);
+        Check(nextRaid.bot.Callbacks==1,"Raid_teardown_clears_step_cooldown");
         foreach(bool subscribed in new[]{false,true}){
             var h=Fresh(subscribed);Sound(h);
             Check(h.bot.Callbacks==1,"One_callback_native_subscription_"+subscribed);
@@ -316,7 +349,10 @@ $bodyMethods = foreach($name in @('TryGetBodyFirstShootPoint','GetEligiblePart',
     if(!$match.Success){throw "Missing body eligibility method: $name"}
     $match.Value
 }
-$fixture = $fixture.Replace('__BODY_METHODS__',($bodyMethods -join $nl)).Replace('__TARGET__', $target).Replace('__DISPATCH__', $dispatch)
+$position = [regex]::Match($policy,'(?ms)^        internal static Vector3 GetPartShootPosition\(.*?;')
+if(!$position.Success){throw 'Missing part position method'}
+$bodyMethods += $position.Value
+$fixture = $fixture.Replace('__BODY_METHODS__',($bodyMethods -join $nl)).Replace('__DISPATCH__', $dispatch)
 $imports += 'using pitTeam.BigBrain;'
 $harmonyPath = Join-Path $RepositoryRoot 'client/libs/0Harmony.dll'
 $harness = '#nullable enable' + $nl + ($imports -join $nl) + $nl + $fixture + $nl + $aimSource

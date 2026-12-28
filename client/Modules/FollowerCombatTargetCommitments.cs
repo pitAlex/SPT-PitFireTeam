@@ -348,7 +348,7 @@ namespace pitTeam.Modules
             EnemyInfo? missionEnemy = Enemy.MakeEnemy(
                 follower,
                 missionTarget,
-                EBotEnemyCause.checkAddTODO,
+                GroupEnemyReason.Ambient,
                 countSharedSeenAsPersonal: false);
             if (missionEnemy == null)
             {

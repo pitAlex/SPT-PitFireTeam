@@ -20,7 +20,7 @@ namespace pitTeam.Modules
             internal float SelectionChance;
             internal bool? RecruitmentAccepted;
             internal float? RecruitmentChance;
-            internal Action<BotOwner> MemberAdded;
+            internal bool WatchMembership;
             internal readonly AllegianceFriendlyGreeting Greeting = new AllegianceFriendlyGreeting();
             internal readonly AllegianceCombatGreeting CombatGreeting = new AllegianceCombatGreeting();
             internal readonly FriendlyEncounterInteraction Interaction = new FriendlyEncounterInteraction();
@@ -63,7 +63,6 @@ namespace pitTeam.Modules
                 decision.Greeting.Cancel();
                 decision.CombatGreeting.Cancel();
                 decision.Interaction.Cancel(decision.Bot);
-                if (decision.MemberAdded != null) decision.Group.OnMemberAdd -= decision.MemberAdded;
             }
             Decisions.Clear();
             FriendlyEncounterInteraction.ResetRaid();
@@ -97,7 +96,6 @@ namespace pitTeam.Modules
                 previous.Greeting.Cancel();
                 previous.CombatGreeting.Cancel();
                 previous.Interaction.Cancel(previous.Bot);
-                if (previous.MemberAdded != null) previous.Group.OnMemberAdd -= previous.MemberAdded;
             }
             Decisions[bot.ProfileId] = new Decision
             {
@@ -111,7 +109,7 @@ namespace pitTeam.Modules
         {
             var group = bot.BotsGroup;
             var original = bot.SpawnProfileData?.SpawnParams?.ShallBeGroup;
-            return group == null || group is BotsGroupPlayer || group.MembersCount > 1 ||
+            return group == null || GroupRelations.Owner(group) != null || group.MembersCount > 1 ||
                    group.TargetMembersCount > 1 || (original != null && original.Group && original.StartCount > 1);
         }
 
@@ -158,22 +156,7 @@ namespace pitTeam.Modules
                     // groups, so a later wave cannot reuse it and revoke the encounter.
                     decision.Group.Lock();
                     BotOwnerUpdateHub.Register(GreetingSubscriber, UpdateGreeting);
-                    decision.MemberAdded = member =>
-                    {
-                        if (BossPlayers.IsFollower(decision.Bot) || decision.Bot.BotsGroup != decision.Group)
-                        {
-                            decision.Group.OnMemberAdd -= decision.MemberAdded;
-                            decision.MemberAdded = null;
-                            return;
-                        }
-                        if (decision.Group.MembersCount > 1 && decision.Friendly)
-                        {
-                            Revoke(decision, "joined-group");
-                            // Losing solo eligibility is not aggression. Keep the existing
-                            // neutral relationship; native hostility/contact/damage owns escalation.
-                        }
-                    };
-                    decision.Group.OnMemberAdd += decision.MemberAdded;
+                    decision.WatchMembership = true;
                 }
                 if (decision.Friendly && allianceRecruit) BotOwnerUpdateHub.Register(GreetingSubscriber, UpdateGreeting);
                 Logger.LogInfo($"{LogPrefix} candidate={bot.ProfileId} side={bot.Side} playerSide={human.Side} roll={roll:F3} chance={chance:F2} friendly={decision.Friendly}");
@@ -375,7 +358,7 @@ namespace pitTeam.Modules
             return TryGetInteraction(bot, out var pending, out _) && pending.Respond(bot, human, gesture == EInteraction.OkGesture);
         }
 
-        internal static bool ShouldBlockEnemyAddition(BotsGroup group, IPlayer person, EBotEnemyCause cause)
+        internal static bool ShouldBlockEnemyAddition(BotsGroup group, IPlayer person, GroupEnemyReason cause)
         {
             if (!IsEnabled || group == null || person == null) return false;
             var human = Human;
@@ -387,7 +370,7 @@ namespace pitTeam.Modules
                 bool toSquad = group == decision.Bot.BotsGroup &&
                     (person.ProfileId == human.ProfileId || FollowerGroupHostility.FindBoss(person)?.realPlayer?.ProfileId == human.ProfileId);
                 bool fromSquad = person.ProfileId == decision.Bot.ProfileId &&
-                    ((group is BotsGroupPlayer playerGroup && playerGroup.Boss?.realPlayer?.ProfileId == human.ProfileId) ||
+                    ((GroupRelations.Owner(group)?.realPlayer?.ProfileId == human.ProfileId) ||
                      AllegianceScavRelations.IsCompanionGroup(group));
                 if (toSquad || fromSquad) { matched = decision; break; }
             }
@@ -400,7 +383,7 @@ namespace pitTeam.Modules
             return true;
         }
 
-        internal static void RevokeGroup(BotsGroup group, EBotEnemyCause cause)
+        internal static void RevokeGroup(BotsGroup group, GroupEnemyReason cause)
         {
             if (!IsEnabled || group == null || !FollowerGroupHostility.IsExplicitHostility(cause)) return;
             foreach (var decision in Decisions.Values)
@@ -412,12 +395,24 @@ namespace pitTeam.Modules
             if (human == null || human.Side == EPlayerSide.Savage) return;
             for (int i = 0; i < group.MembersCount; i++)
             {
-                var bot = group.Member(i);
+                var bot = group.MemberBot(i);
                 if (!IsCandidate(bot) || BossPlayers.IsFollower(bot) ||
-                    string.IsNullOrEmpty(bot.ProfileId) || Decisions.ContainsKey(bot.ProfileId)) continue;
+                    string.IsNullOrEmpty(bot.Profile?.ProfileId) || Decisions.ContainsKey(bot.Profile?.ProfileId)) continue;
                 if (!GameplayModeRuntime.IsAllegiance && bot.Side != human.Side) continue;
-                Decisions.Add(bot.ProfileId, new Decision { Bot = bot, Group = group });
-                Logger.LogInfo($"{LogPrefix} candidate={bot.ProfileId} decision=hostile-before-selection cause={cause}");
+                Decisions.Add(bot.Profile?.ProfileId, new Decision { Bot = bot, Group = group });
+                Logger.LogInfo($"{LogPrefix} candidate={bot.Profile?.ProfileId} decision=hostile-before-selection cause={cause}");
+            }
+        }
+
+        internal static void OnMemberAdded(BotsGroup group)
+        {
+            foreach (var decision in Decisions.Values)
+            {
+                if (!decision.WatchMembership || decision.Group != group) continue;
+                if (BossPlayers.IsFollower(decision.Bot) || decision.Bot.BotsGroup != group)
+                    decision.WatchMembership = false;
+                else if (group.MembersCount > 1 && decision.Friendly)
+                    Revoke(decision, "joined-group");
             }
         }
 
@@ -463,7 +458,7 @@ namespace pitTeam.Modules
                     enemyToPlayer = bot.BotsGroup?.IsEnemy(requester), memoryHasEnemy = bot.Memory?.HaveEnemy,
                     followers = boss?.Followers?.Where(f => f != null && f.GetPlayer != null).Select(f => new
                     {
-                        profileId = f.ProfileId,
+                        profileId = f.Profile?.ProfileId,
                         candidateEnemyToFollower = bot.BotsGroup?.IsEnemy(f.GetPlayer),
                         followerEnemyToCandidate = bot.GetPlayer != null ? f.BotsGroup?.IsEnemy(bot.GetPlayer) : null
                     }).ToArray()

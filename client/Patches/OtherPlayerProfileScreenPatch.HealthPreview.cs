@@ -1,8 +1,10 @@
+using Il2CppInterop.Runtime;
 using EFT;
+using EFT.HealthSystem;
 using EFT.UI;
 using EFT.UI.Health;
 using EFT.UI.Matchmaker;
-using SPT.Common.Http;
+using SPTushonka.Common.Http;
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -17,7 +19,7 @@ namespace pitTeam.Patches
     {
         private static int HealthPreviewGeneration;
         private static bool HealthPaymentBusy;
-        private static float HealthPreviewRecoveryPerMinute;
+        private static OfflineHealthController HealthPreviewController;
         private static InventoryScreenHealthPanel HealthPreviewPanel;
         private static Coroutine HealthPreviewCoroutine;
         private static Coroutine HealthPreviewHealingCoroutine;
@@ -111,9 +113,7 @@ namespace pitTeam.Patches
                     if (HealthPaymentBusy || HealthPreviewHealingCoroutine != null) continue;
                     var response = await RequestTeammateTreatmentAsync("", profile.AccountId.ToString());
                     if (generation != HealthPreviewGeneration || panel == null || HealthPaymentBusy || HealthPreviewHealingCoroutine != null) continue;
-                    HealthPreviewRecoveryPerMinute = (float)(response.regenerationPerSecond?.Values.Sum() ?? 0) * 60f;
-                    ApplyHealthPreviewValues(health, response.health);
-                    panel._parametersPanel.UpdateMainHealthAndStats();
+                    UpdateHealthPreview(health, response, panel);
                     if (IsHealthPreviewFull(health))
                     {
                         if (HealthPreviewHealButton != null) HealthPreviewHealButton.Interactable = false;
@@ -125,13 +125,30 @@ namespace pitTeam.Patches
             catch (Exception ex) { Modules.Logger.LogError($"[TeammateRecovery] Refresh failed: {ex}"); }
         }
 
-        private static void ApplyHealthPreviewValues(Profile.HealthInfo target, Profile.HealthInfo source)
+        private static void UpdateHealthPreview(Profile.HealthInfo snapshot, TeammateTreatmentResponse response,
+            InventoryScreenHealthPanel panel)
         {
+            // Only the detached UI controller mirrors the server's HP. It never simulates recovery.
+            var bodyState = HealthPreviewController.BodyState;
             foreach (EBodyPart part in EFT.HealthSystem.HealthHelper.RealBodyParts)
             {
-                target.BodyParts[part].Health.Current = source.BodyParts[part].Health.Current;
-                target.BodyParts[part].Health.Maximum = source.BodyParts[part].Health.Maximum;
+                var serverHealth = response.health.BodyParts[part].Health;
+                var savedHealth = snapshot.BodyParts[part].Health;
+                savedHealth.Current = serverHealth.Current;
+                savedHealth.Maximum = serverHealth.Maximum;
+
+                var state = bodyState[part];
+                var nativeHealth = state.Health;
+                ValueStruct value = nativeHealth.Value;
+                value.Current = serverHealth.Current;
+                value.Maximum = serverHealth.Maximum;
+                nativeHealth.Value = value;
+                state.IsDestroyed = value.Current <= 0f;
             }
+
+            if (response.regenerationPerSecond != null)
+                HealthPreviewController.HealRate = (float)response.regenerationPerSecond.Values.Sum() * 60f;
+            panel._parametersPanel.UpdateMainHealthAndStats();
         }
 
         private static void ShowHealthPreview(OtherPlayerProfileScreen screen, OtherPlayerProfile profile, IEftSession session, Profile.HealthInfo health, float recoveryPerMinute)
@@ -150,7 +167,10 @@ namespace pitTeam.Patches
             try
             {
                 CloseHealthPreview();
-                HealthPreviewRecoveryPerMinute = recoveryPerMinute;
+                Profile snapshot = session.Profile.Clone();
+                snapshot.Health.BodyParts = health.BodyParts;
+                HealthPreviewController = CreateProfileHealthController(snapshot);
+                HealthPreviewController.HealRate = recoveryPerMinute;
                 var sourcePanelRect = (RectTransform)sideScreen._healthPanel.transform;
                 Vector3 sourceCenter = sourceModelRect.InverseTransformPoint(sourcePanelRect.TransformPoint(sourcePanelRect.rect.center));
                 Vector2 centerOffset = (Vector2)sourceCenter - sourceModelRect.rect.center;
@@ -174,10 +194,11 @@ namespace pitTeam.Patches
                 canvasGroup.interactable = false;
                 canvasGroup.blocksRaycasts = false;
                 HealthPreviewPanel.gameObject.SetActive(true);
-                HealthPreviewPanel.Show(CreateProfileHealthController(health, () => HealthPreviewRecoveryPerMinute), null, null);
+                HealthPreviewPanel.Show(HealthPreviewController, null, null);
                 HealthPreviewPanel.SetParametersVisibility(false);
                 Canvas.ForceUpdateCanvases();
                 CreateHealthPreviewFooter(screen, modelWindow, health, profile, session);
+                Modules.Logger.LogInfo("[UI] Teammate health preview shown.");
             }
             catch (Exception ex)
             {
@@ -200,7 +221,7 @@ namespace pitTeam.Patches
 
             // The model window has a native layout group. An ignored overlay host prevents
             // it from appending HEAL as another row underneath all profile controls.
-            var footerObject = new GameObject("pitFireTeam_HealthPreviewFooter", typeof(RectTransform), typeof(LayoutElement));
+            var footerObject = new GameObject("pitFireTeam_HealthPreviewFooter", Il2CppType.Of<RectTransform>(), Il2CppType.Of<LayoutElement>());
             footerObject.GetComponent<LayoutElement>().ignoreLayout = true;
             HealthPreviewFooter = (RectTransform)footerObject.transform;
             HealthPreviewFooter.SetParent(modelWindow.transform, false);
@@ -224,15 +245,36 @@ namespace pitTeam.Patches
             HealthPreviewHealButton.OnClick.AddListener(() => _ = HealTeammateAsync(profile, session, paymentInventory, health, HealthPreviewPanel));
 
             Canvas.ForceUpdateCanvases();
-            Bounds identityBounds = HealthPreviewTextBounds(HealthPreviewFooter, modelWindow._nicknameLabel);
-            identityBounds.Encapsulate(HealthPreviewTextBounds(HealthPreviewFooter, modelWindow._experienceLabel));
             Bounds totalBounds = HealthPreviewTextBounds(HealthPreviewFooter, total._currentValue);
             if (total._maxValue != null)
                 totalBounds.Encapsulate(HealthPreviewTextBounds(HealthPreviewFooter, total._maxValue));
             if (total._icon != null)
-                totalBounds.Encapsulate(HealthPreviewRectBounds(HealthPreviewFooter, total._icon.rectTransform));
+                totalBounds.Encapsulate(GetRectBoundsRelativeTo(HealthPreviewFooter, total._icon.rectTransform));
 
-            // Align the visible content, not the native widgets' offset root pivots.
+            // Both native selectors open upwards. Clear the closed arrows with the
+            // entire recovery readout and HEAL hit area, leaving the middle for the model.
+            var upperToggle = ProfileClothing?._upperSelector?._toggleBackground?.rectTransform;
+            var lowerToggle = ProfileClothing?._lowerSelector?._toggleBackground?.rectTransform;
+            if (upperToggle != null && lowerToggle != null)
+            {
+                Bounds toggles = GetRectBoundsRelativeTo(HealthPreviewFooter, upperToggle);
+                toggles.Encapsulate(GetRectBoundsRelativeTo(HealthPreviewFooter, lowerToggle));
+                if (total._buffValue != null && total._buffValue.gameObject.activeInHierarchy)
+                    totalBounds.Encapsulate(HealthPreviewTextBounds(HealthPreviewFooter, total._buffValue));
+
+                Bounds healBounds = GetRectBoundsRelativeTo(HealthPreviewFooter, buttonRect);
+                float inset = Mathf.Max(totalBounds.extents.x, healBounds.extents.x);
+                float rowY = toggles.max.y + ProfilePanePadding + Mathf.Max(totalBounds.extents.y, healBounds.extents.y);
+                totalRect.position += HealthPreviewFooter.TransformVector(new Vector3(
+                    toggles.min.x + inset - totalBounds.center.x, rowY - totalBounds.center.y, 0f));
+                buttonRect.position += HealthPreviewFooter.TransformVector(new Vector3(
+                    toggles.max.x - inset - healBounds.center.x, rowY - healBounds.center.y, 0f));
+                return;
+            }
+
+            // Proficiency-only companions have no clothing selectors.
+            Bounds identityBounds = HealthPreviewTextBounds(HealthPreviewFooter, modelWindow._nicknameLabel);
+            identityBounds.Encapsulate(HealthPreviewTextBounds(HealthPreviewFooter, modelWindow._experienceLabel));
             Vector3 totalDelta = new Vector3(identityBounds.min.x - 88f - totalBounds.max.x,
                 identityBounds.center.y - totalBounds.center.y, 0f);
             totalRect.position += HealthPreviewFooter.TransformVector(totalDelta);
@@ -251,7 +293,7 @@ namespace pitTeam.Patches
             if (HealthPreviewHealButton != null) HealthPreviewHealButton.Interactable = false;
             try
             {
-                EnsureRepairStashRefreshReady();
+                EnsureLoadoutStashReady();
                 // Resolve refresh capability before the server can spend player inventory.
                 var controller = ResolveActiveProfileInventoryControllerForBackendUpdate(session.Profile, inventory)
                     as EFT.InventoryLogic.OfflineInventoryController;
@@ -271,8 +313,8 @@ namespace pitTeam.Patches
                     quote = await RequestTeammateTreatmentAsync("/quote", aid, medkitId: medkit.Id);
                     if (panel == null || panel != HealthPreviewPanel || profile != ViewedProfile) return;
                 }
-                EnsureRepairStashRefreshReady();
-                RepairStashRefreshRequired = true;
+                EnsureLoadoutStashReady();
+                LoadoutStashRefreshRequired = true;
                 TeammateTreatmentResponse result;
                 try { result = await RequestTeammateTreatmentAsync("/heal", aid, quote.quoteToken); }
                 catch
@@ -283,21 +325,20 @@ namespace pitTeam.Patches
                     if (result.completedToken != quote.quoteToken)
                     {
                         ApplyTreatmentPlayerState(session, controller, result);
-                        RepairStashRefreshRequired = false;
+                        LoadoutStashRefreshRequired = false;
                         throw;
                     }
                 }
                 ApplyTreatmentPlayerState(session, controller, result);
-                RepairStashRefreshRequired = false;
+                LoadoutStashRefreshRequired = false;
                 if (panel == null || panel != HealthPreviewPanel) return;
-                ApplyHealthPreviewValues(health, result.health);
-                panel._parametersPanel.UpdateMainHealthAndStats();
+                UpdateHealthPreview(health, result, panel);
                 HealthPreviewHealingCoroutine = pitFireTeam.Instance.StartCoroutine(FinishHealthPreviewHealing(health, panel));
             }
             catch (Exception ex)
             {
                 Modules.Logger.LogError($"[TeammateTreatment] Payment/healing failed: {ex}");
-                string key = RepairStashRefreshRequired ? "LiveStashRefreshFailed"
+                string key = LoadoutStashRefreshRequired ? "LiveStashRefreshFailed"
                     : ex.Message.StartsWith("ProfileHealing", StringComparison.Ordinal) ? ex.Message : "ProfileHealingFailed";
                 EFT.Communications.NotificationManager.DisplayWarningNotification(GetSocialUiText(key), EFT.Communications.ENotificationDurationType.Default);
             }
@@ -305,7 +346,7 @@ namespace pitTeam.Patches
             {
                 HealthPaymentBusy = false;
                 if (HealthPreviewHealButton != null && HealthPreviewHealingCoroutine == null)
-                    HealthPreviewHealButton.Interactable = !RepairStashRefreshRequired;
+                    HealthPreviewHealButton.Interactable = !LoadoutStashRefreshRequired;
             }
         }
 
@@ -365,13 +406,13 @@ namespace pitTeam.Patches
             return new Bounds((min + max) * 0.5f, max - min);
         }
 
-        private static Bounds HealthPreviewRectBounds(RectTransform host, RectTransform rect)
+        private static Bounds GetRectBoundsRelativeTo(RectTransform host, RectTransform rect)
         {
-            var corners = new Vector3[4];
-            rect.GetWorldCorners(corners);
-            Bounds bounds = new Bounds(host.InverseTransformPoint(corners[0]), Vector3.zero);
-            for (int i = 1; i < corners.Length; i++)
-                bounds.Encapsulate(host.InverseTransformPoint(corners[i]));
+            Rect area = rect.rect;
+            Bounds bounds = new Bounds(host.InverseTransformPoint(rect.TransformPoint(new Vector3(area.xMin, area.yMin))), Vector3.zero);
+            bounds.Encapsulate(host.InverseTransformPoint(rect.TransformPoint(new Vector3(area.xMax, area.yMin))));
+            bounds.Encapsulate(host.InverseTransformPoint(rect.TransformPoint(new Vector3(area.xMax, area.yMax))));
+            bounds.Encapsulate(host.InverseTransformPoint(rect.TransformPoint(new Vector3(area.xMin, area.yMax))));
             return bounds;
         }
 
@@ -388,7 +429,6 @@ namespace pitTeam.Patches
             HealthPreviewGeneration++;
             if (TreatmentChoiceWindow != null) TreatmentChoiceWindow.Close();
             if (TreatmentMedkitWindow != null) TreatmentMedkitWindow.Close();
-            HealthPreviewRecoveryPerMinute = 0f;
             if (HealthPreviewCoroutine != null && pitFireTeam.Instance != null)
                 pitFireTeam.Instance.StopCoroutine(HealthPreviewCoroutine);
             HealthPreviewCoroutine = null;
@@ -412,6 +452,7 @@ namespace pitTeam.Patches
                 GameObject.Destroy(HealthPreviewPanel.gameObject);
                 HealthPreviewPanel = null;
             }
+            HealthPreviewController = null;
         }
     }
 }

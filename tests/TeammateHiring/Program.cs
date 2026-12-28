@@ -406,6 +406,11 @@ void SaveMember(FriendlyTeammateService service, int? fee)
     service.storage.Write(session, "701-equipment.json", new[] { I("gear", "weapon", "equipment", "FirstPrimaryWeapon") });
 }
 var removalRequest = new FriendlyTeammateDeleteRequest { AccountId = "701" };
+var pinned = Service("delete-pinned");
+SaveMember(pinned, 100);
+pinned.PinnedAid = 701;
+Reject(() => pinned.DeleteTeammateWithPayment(session, removalRequest), "Pinned companions cannot be removed");
+Check(pinned.storage.Exists(session, "701.json") && Money(pinned) == 1000, "Pinned companion remains without payment");
 foreach (int? fee in new int?[] { null, 0, 100 })
 {
     var deletion = Service("delete-" + (fee?.ToString() ?? "manual"));
@@ -628,12 +633,22 @@ foreach (int? fee in new int?[] { null, 100 })
     SaveEquippedMember(courierFailure, fee);
     courierFailure.saveServer.SkipCachedWrites = true;
     courierFailure.saveServer.FailOnSaves.Add(fee > 0 ? 2 : 1);
-    Reject(() => courierFailure.DeleteTeammateWithPayment(session, removalRequest), "Mail save failure retains a durable outbox");
+    var pending = courierFailure.DeleteTeammateWithPayment(session, removalRequest);
+    Check(pending.Deleted && pending.DeliveryPending &&
+        pending.PlayerStashItems!.Single(i => i.Template == "roubles").Upd!.StackObjectsCount == 1000 - (fee ?? 0),
+        "Mail save failure confirms removal and returns the post-payment balance");
     var staged = RemovalReceipt(courierFailure);
     Check(staged.State == "delivering" && !courierFailure.storage.Exists(session, "701.json")
         && Money(courierFailure) == 1000 - (fee ?? 0) && courierFailure.notificationSendHelper.Messages.Count == 0,
         "Committed removal is never refunded or notified before mail persistence");
     Reject(() => courierFailure.RecoverTeammateDeletion(session), "Cached save success cannot falsely acknowledge mail persistence");
+    courierFailure.RecoverTeammateDeletion(session, allowPendingDelivery: true);
+    Check(RemovalReceipt(courierFailure).State == "delivering", "Roster reads preserve a failing outbox");
+    var replay = courierFailure.DeleteTeammateWithPayment(session, removalRequest);
+    Check(replay.Deleted && replay.DeliveryPending && Money(courierFailure) == 1000 - (fee ?? 0),
+        "Repeat request still reports the correct committed account without charging again");
+    Reject(() => courierFailure.DeleteTeammateWithPayment(session, new() { AccountId = "702" }),
+        "A pending delivery cannot acknowledge a different account");
     courierFailure.saveServer.Restart();
     courierFailure.RecoverTeammateDeletion(session);
     Check(RemovalReceipt(courierFailure).State == "complete" && Mail(courierFailure).Single().Id == staged.Delivery!.Id,
@@ -646,7 +661,8 @@ foreach (bool collected in new[] { false, true })
     var completionFailure = Service("courier-receipt-failure-" + collected);
     SaveEquippedMember(completionFailure, 100);
     completionFailure.storage.FailDeliveryCompletion = true;
-    Reject(() => completionFailure.DeleteTeammateWithPayment(session, removalRequest), "Receipt failure leaves the outbox recoverable after saved mail");
+    Check(completionFailure.DeleteTeammateWithPayment(session, removalRequest) is { Deleted: true, DeliveryPending: true },
+        "Receipt failure leaves the outbox recoverable after saved mail");
     Check(completionFailure.saveServer.DiskProfile.SptData!.Migrations!.ContainsKey("pitFireTeam/removal-courier"),
         "Player receipt is durable before marking the teammate outbox complete");
     if (collected)
@@ -660,10 +676,20 @@ foreach (bool collected in new[] { false, true })
     Check(Mail(completionFailure).Count == (collected ? 0 : 1) && Money(completionFailure) == 900
         && RemovalReceipt(completionFailure).State == "complete", "Receipt recovery cannot remail a collected/deleted kit or recharge its fee");
 }
+var stagingFailure = Service("courier-staging-failure");
+SaveEquippedMember(stagingFailure, 100);
+stagingFailure.profileHelper.FailOnRead = 2;
+Check(stagingFailure.DeleteTeammateWithPayment(session, removalRequest) is { Deleted: true, DeliveryPending: true }
+    && Money(stagingFailure) == 900 && Mail(stagingFailure).Count == 0,
+    "Failure loading the mail profile after commit still acknowledges payment and removal");
+stagingFailure.RecoverTeammateDeletion(session);
+Check(Mail(stagingFailure).Count == 1 && Money(stagingFailure) == 900, "Mail staging recovery sends one kit without another payment");
+
 var evidenceFailure = Service("courier-evidence-failure");
 SaveEquippedMember(evidenceFailure, null);
 evidenceFailure.insuranceDiagnostics.FailNext = true;
-Reject(() => evidenceFailure.DeleteTeammateWithPayment(session, removalRequest), "Insurance ownership failure preserves pending delivery");
+Check(evidenceFailure.DeleteTeammateWithPayment(session, removalRequest) is { Deleted: true, DeliveryPending: true },
+    "Insurance ownership failure preserves pending delivery");
 Check(RemovalReceipt(evidenceFailure).State == "delivering" && evidenceFailure.saveServer.DiskProfile.DialogueRecords == null,
     "Mail cannot be saved ahead of durable insurance suppression evidence");
 evidenceFailure.RecoverTeammateDeletion(session);

@@ -49,6 +49,7 @@ namespace pitTeam.Components
         }
 
         public readonly Player realPlayer;
+        internal Action RestoreKnightLoyalty;
         public CombatEvents CombatEvents { get; } = new CombatEvents();
 
         private List<BotOwner> bossEnemies = new List<BotOwner>();
@@ -69,7 +70,6 @@ namespace pitTeam.Components
         private const float ComeWithMeMaxDistance = 30f;
         private const float DefaultGoToDistance = 50f;
         private const float CombatThereMaxDistance = 30f;
-        private const float LookAtFollowerDistance = 30f;
         private const float RegroupCloseNavDistance = 8f;
         private const float RegroupSameLevelTolerance = 1.75f;
         private const float FriendlyDownVisibilityDistance = 60f;
@@ -114,6 +114,8 @@ namespace pitTeam.Components
         private float _lastPlayerEngagementReportAt = -999f;
         private float _nextPlayerShotTargetScanAt;
 
+        public pitAIBossPlayer(IntPtr pointer) : base(pointer) { }
+
         public pitAIBossPlayer(Player player, BotsController botsController) : base(player)
         {
             realPlayer = player;
@@ -146,13 +148,13 @@ namespace pitTeam.Components
             BossPlayers.KillPlayerBoss(realPlayer.ProfileId);
         }
 
-        private void OnReportEnemy(IPlayer enemy, Vector3 enemypos, Vector3 weaponrootlast, EEnemyPartVisibleType isvisibleonlybysense, BotOwner reporter)
+        private void OnReportEnemy(IPlayer enemy, Vector3 enemypos, EEnemyPartVisibleType isvisibleonlybysense, BotOwner reporter)
         {
             if (enemy.ProfileId == realPlayer.ProfileId)
             {
                 return;
             }
-            _group.CheckAndAddEnemy(enemy);
+            _group.AddEnemy(enemy, GroupEnemyReason.Ambient);
         }
 
         // Boss command map:
@@ -216,7 +218,16 @@ namespace pitTeam.Components
             }
         }
 
-        private IEnumerable<BotOwner> CommandFollowers => Followers.Where(CompanionTeamCommands.AllowsCurrentInput);
+        internal IEnumerable<BotOwner> FollowerBots
+        {
+            get
+            {
+                foreach (var follower in Followers)
+                    if (follower is BotOwner bot) yield return bot;
+            }
+        }
+
+        private IEnumerable<BotOwner> CommandFollowers => FollowerBots.Where(CompanionTeamCommands.AllowsCurrentInput);
         public bool HasCombatCommandContext => HasFollowerCombat || IsCombatRegroupContext();
 
         public void PhraseSaid(EventInfo info)
@@ -490,7 +501,7 @@ namespace pitTeam.Components
                 if (info.Gesture == EInteraction.ComeWithMeGesture)
                 {
                     // Come With Me: close movement out of combat, boss-cover movement in combat.
-                    ApplyComeWithMeGesture(info.Player);
+                    ApplyComeWithMeGesture(realPlayer);
                     return;
                 }
 
@@ -755,6 +766,7 @@ namespace pitTeam.Components
                     lookTarget);
             }
 
+            Modules.Logger.LogInfo($"[Contact] directed={directedVisibleEnemies.Count} accepted={seenEnemies.Count} followers={followersProcessed} skippedVisibility={followersSkippedVisibility} reports={enemiesInjected} repeat={approachOnRepeat}");
         }
 
         private static void TryIssueRepeatedContactApproach(
@@ -867,7 +879,7 @@ namespace pitTeam.Components
                 return;
             }
 
-            BotOwner reporter = Followers?.FirstOrDefault(IsFollowerEligibleForGroupEnemySync);
+            BotOwner reporter = FollowerBots.FirstOrDefault(IsFollowerEligibleForGroupEnemySync);
             if (reporter == null || bossGroup == null)
             {
                 return;
@@ -882,7 +894,7 @@ namespace pitTeam.Components
                     AddEnemy(enemyBot);
                 }
 
-                bossGroup.AddEnemy(enemy, EBotEnemyCause.addPlayerToBoss);
+                bossGroup.AddEnemy(enemy, GroupEnemyReason.SquadShare);
                 bossGroup.ReportAboutEnemy(
                     enemy,
                     _playerEngagementPlayerVisualContact
@@ -1095,12 +1107,13 @@ namespace pitTeam.Components
 
             // Only an accepted explicit target overrides the player's neutral relationship.
             // Background sibling reports use this method too and must not declare a war.
-            if (prioritizeAsGoal && allowGoalPromotion)
+            bool declared = prioritizeAsGoal && allowGoalPromotion &&
                 FollowerGroupHostility.DeclareContact(follower, enemy);
+            var reason = declared ? GroupEnemyReason.Contact : GroupEnemyReason.Ambient;
 
             try
             {
-                follower.BotsGroup?.AddEnemy(enemy, EBotEnemyCause.checkAddTODO);
+                follower.BotsGroup?.AddEnemy(enemy, reason);
 
                 if (!rememberedReport) follower.BotsGroup?.ReportAboutEnemy(enemy, reportVisibleType, follower);
             }
@@ -1116,8 +1129,10 @@ namespace pitTeam.Components
             EnemyInfo? trackedEnemy = Enemy.MakeEnemy(
                 follower,
                 enemy,
-                EBotEnemyCause.checkAddTODO,
+                reason,
                 countSharedSeenAsPersonal: false);
+            if (prioritizeAsGoal && allowGoalPromotion)
+                Modules.Logger.LogInfo($"[Contact] follower={follower.ProfileId} target={enemy.ProfileId} declared={declared} tracked={trackedEnemy != null} visible={followerSeesEnemy}");
             if (trackedEnemy != null)
             {
                 BotGroupEnemyInfo botSettings = GetOrCreateContactEnemyGroupInfo(follower, enemy, trackedEnemy);
@@ -1130,11 +1145,9 @@ namespace pitTeam.Components
                     botSettings.EnemyLastSeenTimeReal = contactTime;
                 }
 
-                botSettings.EnemyWeaponRootLastPos = rememberedReport ? contactPosition + Vector3.up * 1.2f
-                    : enemy.PlayerBones?.WeaponRoot?.position ?? (contactPosition + Vector3.up * 1.2f);
                 FollowerEnemyTracking.Report(trackedEnemy, contactPosition, contactTime, rememberedReport ? "squadReport" : "contactReport");
 
-                follower.Memory.AddEnemy(enemy, botSettings, false);
+                follower.Memory.AddEnemyInfo(enemy, botSettings, false);
 
                 trackedEnemy.GroupInfo = botSettings;
                 trackedEnemy.SetVisible(followerSeesEnemy);
@@ -1148,7 +1161,7 @@ namespace pitTeam.Components
                         follower,
                         trackedEnemy,
                         enemy.Position,
-                        botSettings.EnemyWeaponRootLastPos,
+
                         contactTime);
                 }
                 else
@@ -1183,7 +1196,7 @@ namespace pitTeam.Components
                         follower,
                         trackedEnemy,
                         enemy.Position,
-                        trackedEnemy.GroupInfo?.EnemyWeaponRootLastPos ?? enemy.Position + Vector3.up * 1.2f,
+
                         contactTime);
                 }
                 else
@@ -1434,7 +1447,7 @@ namespace pitTeam.Components
                 return trackedEnemy.GroupInfo;
             }
 
-            return new BotGroupEnemyInfo(enemy, follower.BotsGroup, EBotEnemyCause.checkAddTODO);
+            return new BotGroupEnemyInfo(enemy, follower.BotsGroup);
         }
 
         private List<Player> GetBossVisibleEnemiesForContact(IPlayer requester)
@@ -1452,7 +1465,7 @@ namespace pitTeam.Components
                 Player enemy = enemyBot.GetPlayer as Player;
                 if (enemy == null) continue;
                 if (enemy.ProfileId == realPlayer.ProfileId) continue;
-                if (Followers.Any(f => f != null && f.ProfileId == enemy.ProfileId)) continue;
+                if (Followers.Any(f => f != null && f.Profile?.ProfileId == enemy.ProfileId)) continue;
 
 
                 if (enemy.MainParts == null) continue;
@@ -1508,7 +1521,7 @@ namespace pitTeam.Components
                 if (enemy == null) continue;
                 if (enemy.HealthController?.IsAlive != true) continue;
                 if (enemy.ProfileId == requester.ProfileId || enemy.ProfileId == realPlayer.ProfileId) continue;
-                if (Followers.Any(f => f != null && f.ProfileId == enemy.ProfileId)) continue;
+                if (Followers.Any(f => f != null && f.Profile?.ProfileId == enemy.ProfileId)) continue;
 
                 BotOwner enemyBot = enemy.AIData?.BotOwner;
                 if (enemyBot == null || enemyBot.IsDead || enemyBot.BotState != EBotState.Active) continue;
@@ -1541,7 +1554,7 @@ namespace pitTeam.Components
                 return result;
             }
 
-            IEnumerable<IPlayer> allPlayers = _botsController?.BotSpawner?._allPlayers;
+            var allPlayers = Singleton<GameWorld>.Instance?.AllAlivePlayersList ?? _botsController?.BotSpawner?._allPlayers;
             if (allPlayers == null)
             {
                 return result;
@@ -1552,12 +1565,13 @@ namespace pitTeam.Components
                 ? requester.LookDirection.normalized
                 : requester.Transform.forward;
             Vector3 firePos = requester.PlayerBones?.WeaponRoot?.position ?? (requesterPosition + Vector3.up * 1.2f);
+            // A player can see over cover while their weapon root is still below it.
+            Vector3 eyePos = realPlayer.InteractionRay.origin;
             float scanDistance = pitFireTeam.scanDistance?.Value ?? ContactLookDistance;
             float scanDistanceSqr = scanDistance * scanDistance;
 
-            foreach (IPlayer candidateRef in allPlayers)
+            foreach (Player candidate in allPlayers)
             {
-                Player candidate = candidateRef as Player;
                 if (candidate == null || candidate.HealthController?.IsAlive != true)
                 {
                     continue;
@@ -1580,7 +1594,8 @@ namespace pitTeam.Components
                     continue;
                 }
 
-                if (!CanEnemyBeSeenForContact(candidate, firePos))
+                if (!CanEnemyBeSeenForContact(candidate, firePos) &&
+                    ((eyePos - requesterPosition).sqrMagnitude > 4f || !CanEnemyBeSeenForContact(candidate, eyePos)))
                 {
                     continue;
                 }
@@ -1603,7 +1618,7 @@ namespace pitTeam.Components
                 return false;
             }
 
-            if (Followers.Any(follower => follower != null && follower.ProfileId == candidate.ProfileId))
+            if (Followers.Any(follower => follower != null && follower.Profile?.ProfileId == candidate.ProfileId))
             {
                 return false;
             }
@@ -2354,7 +2369,7 @@ namespace pitTeam.Components
 
         internal void ApplyTakeBodyGearCommand(IPlayer requester, Corpse target = null, FollowerLootMode mode = FollowerLootMode.Normal)
         {
-            if (FollowerLootCommandPolicy.TryRefuseBodyContainer(requester, realPlayer, Followers)) return;
+            if (FollowerLootCommandPolicy.TryRefuseBodyContainer(requester, realPlayer, FollowerBots)) return;
             if (requester == null)
             {
                 LogLootAssignment("body", null, 0f, "requesterMissing");
@@ -2435,7 +2450,7 @@ namespace pitTeam.Components
 
         internal void ApplyTakeContainerLootCommand(IPlayer requester, LootableContainer target = null, FollowerLootMode mode = FollowerLootMode.Normal)
         {
-            if (FollowerLootCommandPolicy.TryRefuseBodyContainer(requester, realPlayer, Followers)) return;
+            if (FollowerLootCommandPolicy.TryRefuseBodyContainer(requester, realPlayer, FollowerBots)) return;
             if (requester == null)
             {
                 return;
@@ -3183,12 +3198,12 @@ namespace pitTeam.Components
         {
             try
             {
-                List<BotOwner> candidates = Followers.Where(follower =>
+                List<BotOwner> candidates = FollowerBots.Where(follower =>
                     follower != null &&
                     !follower.IsDead &&
                     follower.BotState == EBotState.Active &&
-                    !string.IsNullOrEmpty(follower.ProfileId) &&
-                    _postCombatEpisodeParticipants.Contains(follower.ProfileId) &&
+                    !string.IsNullOrEmpty(follower.Profile?.ProfileId) &&
+                    _postCombatEpisodeParticipants.Contains(follower.Profile?.ProfileId) &&
                     follower.BotTalk != null &&
                     follower.BotTalk._canSay &&
                     !follower.BotTalk.IsSilenced &&
@@ -3250,31 +3265,34 @@ namespace pitTeam.Components
             );
         }
 
-        private void ApplyComeWithMeGesture(IPlayer requester)
+        private void ApplyComeWithMeGesture(Player requesterPlayer)
         {
-            if (requester is not Player requesterPlayer) return;
-
-            BotOwner lookedFollower = FindLookedAtFollower(requesterPlayer, LookAtFollowerDistance);
+            BotOwner lookedFollower = FindLookedAtFollower(requesterPlayer, ComeWithMeMaxDistance);
             if (lookedFollower == null)
             {
+                Modules.Logger.LogInfo("[ComeHere] No visible follower under the interaction ray.");
                 return;
             }
             if ((lookedFollower.Position - requesterPlayer.Position).sqrMagnitude > ComeWithMeMaxDistance * ComeWithMeMaxDistance)
             {
+                Modules.Logger.LogInfo($"[ComeHere] follower={lookedFollower.ProfileId} rejected=outOfRange");
                 return;
             }
             if (IsFollowerLockedByLootCommand(lookedFollower))
             {
+                Modules.Logger.LogInfo($"[ComeHere] follower={lookedFollower.ProfileId} rejected=lootBusy");
                 return;
             }
             if (!CanReactToBossGesture(lookedFollower, requesterPlayer, ComeWithMeMaxDistance))
             {
+                Modules.Logger.LogInfo($"[ComeHere] follower={lookedFollower.ProfileId} rejected=cannotReact");
                 return;
             }
 
             BotFollowerPlayer followerData = BossPlayers.Instance?.GetFollower(lookedFollower);
             if (followerData == null)
             {
+                Modules.Logger.LogInfo($"[ComeHere] follower={lookedFollower.ProfileId} rejected=missingFollower");
                 return;
             }
 
@@ -4588,7 +4606,7 @@ namespace pitTeam.Components
             }
 
             if (candidate.ProfileId == realPlayer.ProfileId ||
-                Followers.Any(follower => follower != null && follower.ProfileId == candidate.ProfileId))
+                Followers.Any(follower => follower != null && follower.Profile?.ProfileId == candidate.ProfileId))
             {
                 return false;
             }
@@ -5057,7 +5075,8 @@ namespace pitTeam.Components
         {
             if (requester == null) return null;
 
-            RaycastHit[] hits = new RaycastHit[10];
+            // IL2CPP copies managed arrays on input. Read the native buffer Unity fills.
+            var hits = new Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray<RaycastHit>(10);
             Ray ray = requester.InteractionRay;
             int hitCount = Physics.SphereCastNonAlloc(ray, sphereRadius, hits, distance, LayersMaskController.PlayerMask);
             if (hitCount <= 0) return null;
@@ -5171,9 +5190,9 @@ namespace pitTeam.Components
                 }
                 else
                 {
-                    BotGroupEnemyInfo botSettingsClass = new BotGroupEnemyInfo(Singleton<GameWorld>.Instance.GetAlivePlayerByProfileID(enemy.ProfileId), bossGroup, EBotEnemyCause.addPlayerToBoss);
+                    BotGroupEnemyInfo botSettingsClass = new BotGroupEnemyInfo(Singleton<GameWorld>.Instance.GetAlivePlayerByProfileID(enemy.ProfileId), bossGroup);
                     botSettingsClass.EnemyLastPosition = enemy.Position;
-                    follower.Memory.AddEnemy(enemy, botSettingsClass, false);
+                    follower.Memory.AddEnemyInfo(enemy, botSettingsClass, false);
 
                     if (!follower.Memory.HaveEnemy)
                     {
@@ -5231,6 +5250,8 @@ namespace pitTeam.Components
 
         public void DisposeBoss()
         {
+            RestoreKnightLoyalty?.Invoke();
+            RestoreKnightLoyalty = null;
             UnsubscribeBossGroupStaticUpdate();
             _stableEnemyReportByFollower.Clear();
             realPlayer.HealthController.DiedEvent -= OnDead;
@@ -5335,7 +5356,7 @@ namespace pitTeam.Components
 
             for (int i = 0; i < Followers.Count; i++)
             {
-                BotOwner follower = Followers[i];
+                var follower = Followers[i] as BotOwner;
                 if (!IsFollowerEligibleForGroupEnemySync(follower))
                 {
                     continue;
@@ -5372,7 +5393,7 @@ namespace pitTeam.Components
 
             for (int i = 0; i < Followers.Count; i++)
             {
-                BotOwner follower = Followers[i];
+                var follower = Followers[i] as BotOwner;
                 if (!ShouldSyncFollowerWithReportedEnemy(follower, bestReporter, enemyPlayer))
                 {
                     continue;
@@ -5499,7 +5520,7 @@ namespace pitTeam.Components
         {
             Followers.Add(bot);
             HookFollowerDeath(bot);
-            bot.BotFollower.SetToFollow(this, Followers.Count - 1);
+            bot.BotFollower.SetToFollow(this, Followers.Count - 1, false);
             // dispose of the original patrol mode
             bot.BotFollower.PatrolDataFollower.InitPlayer(realPlayer);
             bot.PatrollingData.Pause();
@@ -5531,6 +5552,8 @@ namespace pitTeam.Components
     {
         private Player _player;
         private pitAIBossPlayer _aiplayer;
+        public AIBossPlayerLogic(IntPtr pointer) : base(pointer) { }
+
         public AIBossPlayerLogic(Player player, pitAIBossPlayer aiplayer) : base(null, null)
         {
             player.BeingHitAction += OnHit;
@@ -5585,8 +5608,8 @@ namespace pitTeam.Components
                 }
 
                 _aiplayer.AddEnemy(enemyBot);
-                BotOwner followerBotOwner = _aiplayer.Followers.FirstOrDefault();
-                _aiplayer.bossGroup.AddEnemy(enemyBot, EBotEnemyCause.addPlayerToBoss);
+                BotOwner followerBotOwner = _aiplayer.FollowerBots.FirstOrDefault();
+                _aiplayer.bossGroup.AddEnemy(enemyBot, GroupEnemyReason.SquadShare);
                 if (followerBotOwner != null)
                 {
                     _aiplayer.bossGroup.ReportAboutEnemy(enemyBot, EEnemyPartVisibleType.Sence, followerBotOwner);
@@ -5604,7 +5627,7 @@ namespace pitTeam.Components
         {
             if (_aiplayer.Followers.Count > 0)
             {
-                foreach (var item in _aiplayer.Followers)
+                foreach (var item in _aiplayer.FollowerBots)
                 {
                     if (item.IsRole(WildSpawnType.bossKnight) && item.Boss?.BossLogic != null && !item.Boss.IamBoss)
                     {
@@ -5619,7 +5642,7 @@ namespace pitTeam.Components
         {
             if (_aiplayer.Followers.Count > 0)
             {
-                foreach (var item in _aiplayer.Followers)
+                foreach (var item in _aiplayer.FollowerBots)
                 {
                     if (item.IsRole(WildSpawnType.bossKnight) && item.Boss?.BossLogic != null && !item.Boss.IamBoss)
                     {

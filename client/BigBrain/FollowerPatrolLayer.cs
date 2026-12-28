@@ -1160,7 +1160,7 @@ namespace pitTeam.BigBrain
                 return false;
             }
 
-            foreach (LightComponent light in weapon.Mods.GetComponents<LightComponent>())
+            foreach (LightComponent light in weapon.Mods.Select(mod => mod.GetItemComponent<LightComponent>()))
             {
                 if (light?.Item == null || !light.IsActive)
                 {
@@ -2212,7 +2212,7 @@ namespace pitTeam.BigBrain
             bool lootedWeapon = InteractableObjects.IsLootedWeapon(botOwner, weapon);
             var budget = BuildRefillBudget(botOwner);
             int currentCount = weapon.GetCurrentMagazineCount();
-            List<EFT.InventoryLogic.Magazine> magazines = new List<EFT.InventoryLogic.Magazine>();
+            var magazines = new Il2CppSystem.Collections.Generic.List<EFT.InventoryLogic.Magazine>();
             EFT.InventoryLogic.Magazine best = null;
             botOwner.GetPlayer.InventoryController.GetReachableItemsOfTypeNonAlloc<EFT.InventoryLogic.Magazine>(magazines, null);
             foreach (EFT.InventoryLogic.Magazine magazine in magazines)
@@ -2258,7 +2258,7 @@ namespace pitTeam.BigBrain
                     if (weapon != null)
                         BattleRecorder.RecordAmmoRefill(botOwner, "weapon", "excluded", () => new
                         {
-                            slot = slot.ToString(), id = weapon.Id, template = weapon.TemplateId,
+                            slot = slot.ToString(), id = weapon.Id, template = weapon.TemplateId.ToString(),
                             looted = InteractableObjects.IsLootedWeapon(botOwner, weapon), reloadMode = weapon.ReloadMode.ToString()
                         });
                     // Chamber/internal non-launcher weapons have no magazine top-off stage; their normal reload consumes loose ammo.
@@ -2286,16 +2286,16 @@ namespace pitTeam.BigBrain
                 return false;
             }
 
-            List<EFT.InventoryLogic.Ammo> ammos = new List<EFT.InventoryLogic.Ammo>();
+            var ammos = new Il2CppSystem.Collections.Generic.List<EFT.InventoryLogic.Ammo>();
             botOwner.GetPlayer.InventoryController.GetAcceptableItemsNonAlloc<EFT.InventoryLogic.Ammo>(
                 BotReload._availableEquipmentSlots,
                 ammos,
-                ammo =>
+                new Func<EFT.InventoryLogic.Ammo, bool>(ammo =>
                     ammo != null &&
                     ammo.StackObjectsCount > 0 &&
                     ((chamber != null && chamber.CanAccept(ammo)) ||
                      currentMagazine?.Cartridges?.Filters?.CheckItemFilter(ammo) == true) &&
-                    ammo.CheckAction(null).Succeeded,
+                    ammo.CheckAction(null).Succeeded),
                 null);
 
             return ammos.Count > 0;
@@ -2315,13 +2315,13 @@ namespace pitTeam.BigBrain
             }
 
             bool filledAny = false;
-            List<EFT.InventoryLogic.Magazine> magazines = new List<EFT.InventoryLogic.Magazine>();
+            var magazines = new Il2CppSystem.Collections.Generic.List<EFT.InventoryLogic.Magazine>();
             botOwner.GetPlayer.InventoryController.GetReachableItemsOfTypeNonAlloc<EFT.InventoryLogic.Magazine>(
                 magazines,
-                magazine =>
+                new Func<EFT.InventoryLogic.Magazine, bool>(magazine =>
                     magazine != null &&
                     !IsInstalledInWeaponTree(magazine) &&
-                    magazine.Count < magazine.MaxCount);
+                    magazine.Count < magazine.MaxCount));
 
             foreach (EFT.InventoryLogic.Magazine magazine in magazines)
             {
@@ -2365,14 +2365,14 @@ namespace pitTeam.BigBrain
             budget = budget ?? BuildRefillBudget(botOwner);
             if (!budget.Owns(weapon, magazine)) return false;
 
-            List<EFT.InventoryLogic.Ammo> ammos = new List<EFT.InventoryLogic.Ammo>();
+            var ammos = new Il2CppSystem.Collections.Generic.List<EFT.InventoryLogic.Ammo>();
             int compatibleStacks = 0;
             int blockedStacks = 0;
             string blockedReason = null;
             botOwner.GetPlayer.InventoryController.GetAcceptableItemsNonAlloc<EFT.InventoryLogic.Ammo>(
                 BotReload._availableEquipmentSlots,
                 ammos,
-                ammo =>
+                new Func<EFT.InventoryLogic.Ammo, bool>(ammo =>
                 {
                     if (ammo == null || budget.Fill(magazine, ammo) <= 0 || ammo.StackObjectsCount <= 0 || !magazine.Cartridges.Filters.CheckItemFilter(ammo)) return false;
                     compatibleStacks++;
@@ -2386,7 +2386,7 @@ namespace pitTeam.BigBrain
 #endif
                     }
                     return accepted;
-                },
+                }),
                 null);
 
             EFT.InventoryLogic.Ammo? bestAmmo = null;
@@ -2401,7 +2401,7 @@ namespace pitTeam.BigBrain
             if (bestAmmo == null)
             {
                 BattleRecorder.RecordAmmoRefill(botOwner, "magazine", "noEligibleLooseAmmo", () => new
-                { id = magazine.Id, template = magazine.TemplateId, rounds = magazine.Count, capacity = magazine.MaxCount,
+                { id = magazine.Id, template = magazine.TemplateId.ToString(), rounds = magazine.Count, capacity = magazine.MaxCount,
                     compatibleStacks, blockedStacks, blockedReason });
                 return false;
             }
@@ -2417,7 +2417,7 @@ namespace pitTeam.BigBrain
             {
                 BattleRecorder.RecordAmmoRefill(botOwner, "transfer", "applyRejected", () => new
                 {
-                    magazineId = magazine.Id, ammoId = bestAmmo.Id, ammoTemplate = bestAmmo.TemplateId, roundsToMove,
+                    magazineId = magazine.Id, ammoId = bestAmmo.Id, ammoTemplate = bestAmmo.TemplateId.ToString(), roundsToMove,
                     errorType = result.Error?.GetType().FullName, error = result.Error?.ToString(),
                     controllerType = botOwner.GetPlayer.InventoryController.GetType().FullName,
                     magazineExamined = botOwner.GetPlayer.InventoryController.Examined(magazine),
@@ -2433,7 +2433,7 @@ namespace pitTeam.BigBrain
             { magazineId = magazine.Id, before = magazine.Count, ammoId = bestAmmo.Id, available = bestAmmo.StackObjectsCount, roundsToMove });
             var beforeRefill = AllegianceScavCargo.CaptureCommandedLoot(botOwner);
             bool givenSource = AllegianceScavCargo.GetPureGivenIds(botOwner).Contains(bestAmmo.Id);
-            botOwner.GetPlayer.InventoryController.TryRunNetworkTransaction(result, new Comfort.Common.Callback(completion =>
+            botOwner.GetPlayer.InventoryController.TryRunNetworkTransaction(result, new Action<Comfort.Common.IResult>(completion =>
             {
                 try
                 {

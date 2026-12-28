@@ -15,6 +15,36 @@ namespace pitTeam.Modules
 
         internal GearSwapInventoryController(Profile profile) : base(profile, true) { }
 
+        // IL2CPP allocates the native InventoryController base. A UI call can arrive
+        // through a different managed wrapper, even though it targets our clone.
+        internal static GearSwapInventoryController ResolveDraft(ItemController controller)
+        {
+            var session = TeammateGearSwap.Current;
+            if (session == null || session.CommandLoot || controller == null) return null;
+            IntPtr pointer = controller.Pointer;
+            if (pointer == IntPtr.Zero) return null;
+            if (session.PlayerDraft?.Pointer == pointer) return session.PlayerDraft;
+            if (session.BotDraft?.Pointer == pointer) return session.BotDraft;
+            return null;
+        }
+
+        internal IResult RunDraftTransaction(IOperationResult operation)
+        {
+            try
+            {
+                if (Session == null || Session.Applying || operation == null || !CanExecute(operation))
+                    throw new InvalidOperationException("Draft operation unavailable.");
+                // Avoid native async operation construction. Stage owns both UI events.
+                Session.Stage(GearSwapEdit.Capture(operation), this);
+                return SuccessfulResult.New;
+            }
+            catch (Exception ex)
+            {
+                Logger.LogInfo($"[SwapGear] Draft {operation?.GetType().Name} rejected: {ex}");
+                return new FailedResult(pitFireTeam.GetSocialUiText("SwapGearActionBlocked"), 0);
+            }
+        }
+
         public override bool IsAllowedToSeeSlot(Slot slot, EquipmentSlot slotName) =>
             Session != null && ReferenceEquals(slot.ParentItem, Session.FollowerEquipment)
                 ? Session.CanSeeFollowerSlot(slotName) && !slot.Deleted

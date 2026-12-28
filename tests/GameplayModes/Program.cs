@@ -65,10 +65,10 @@ internal static class Program
         Check(GameplayModeAddons.ModeCardPath(GameplayMode.Allegiance)=="addon/going-rogue-card.png", "registered addon owns its onboarding artwork path");
         Check(!GameplayModeAddons.OwnsCompanionCombat("bossKnight"), "companion combat ownership is mode scoped");
         Check(GameplayModeAddons.GetCompanionGearPolicy("bossKnight") == null, "Knight's gear restrictions do not affect another mode");
-        SPT.Common.Http.RequestHandler.GoingRogueAvailable = false;
+        SPTushonka.Common.Http.RequestHandler.GoingRogueAvailable = false;
         await GameplayModeRuntime.ChangeAsync(GameplayMode.Allegiance);
         Check(GameplayModeRuntime.IsAllegiance, "Allegiance remains usable without the server extension");
-        SPT.Common.Http.RequestHandler.GoingRogueAvailable = true;
+        SPTushonka.Common.Http.RequestHandler.GoingRogueAvailable = true;
         await GameplayModeRuntime.ChangeAsync(GameplayMode.Allegiance);
         GameplayModeAddons.RegisterQuestCompanionPolicy(GameplayMode.Allegiance,(quest,map)=>true);
         Check(GameplayModeAddons.CanSpawnQuestCompanion("test","woods"),"legacy map-only quest callback stays compatible");
@@ -83,7 +83,7 @@ internal static class Program
             "all managed Goons own combat independently of a stale saved SAIN tactic");
         Check(!GameplayModeAddons.OwnsCompanionCombat("exUsec") && !GameplayModeAddons.OwnsCompanionCombat(null),
             "ordinary followers retain their selected combat owner");
-        Check(GameplayModeRuntime.IsGoingRogueActive && GameplayModeRuntime.IsAllegiance && SPT.Common.Http.RequestHandler.Mode == "Allegiance",
+        Check(GameplayModeRuntime.IsGoingRogueActive && GameplayModeRuntime.IsAllegiance && SPTushonka.Common.Http.RequestHandler.Mode == "Allegiance",
             "Going Rogue extends the existing Allegiance identity");
         Check(GameplayModeRuntime.IsLocked(pitFireTeam.maximumPickup) && GameplayModeRuntime.GetEffectiveValue(pitFireTeam.maximumPickup) == 2,
             "Going Rogue shares Allegiance setting locks");
@@ -170,11 +170,11 @@ internal static class Program
         Check(GameplayModeAddons.IsSpawnCombatReady("knight", "bossKnight"), "claimed Knight satisfies readiness");
         GameplayModeAddons.AbortSpawn("knight");
         Check(released, "spawn failure releases the addon combat owner");
-        SPT.Common.Http.RequestHandler.GoingRogueAvailable = false;
+        SPTushonka.Common.Http.RequestHandler.GoingRogueAvailable = false;
         await GameplayModeRuntime.SynchronizeAsync();
         Check(GameplayModeRuntime.Current == GameplayMode.Allegiance,
             "missing server addon never removes the built-in Allegiance mode");
-        SPT.Common.Http.RequestHandler.GoingRogueAvailable = true;
+        SPTushonka.Common.Http.RequestHandler.GoingRogueAvailable = true;
         await GameplayModeRuntime.ChangeAsync(GameplayMode.Allegiance);
         GameplayModeAddons.Unregister(GameplayMode.Allegiance);
         Check(GameplayModeAddons.ModeCardPath(GameplayMode.Allegiance)==null,"removing the addon releases its artwork registration");
@@ -197,10 +197,10 @@ internal static class Program
         pitFireTeam.friendlyScavEncounters.Value = false;
         pitFireTeam.friendlyEncounterChance.Value = 45;
         Check(GameplayModeRuntime.GetEffectiveValue(pitFireTeam.friendlyEncounterChance) == 45, "Allegiance friendly chance is editable without a locked override");
-        Check(SPT.Common.Http.RequestHandler.Mode == "Allegiance", "server mode follows client");
+        Check(SPTushonka.Common.Http.RequestHandler.Mode == "Allegiance", "server mode follows client");
         Check(original.All(pair => config[pair.Key].GetSerializedValue() == pair.Value), "entering Allegiance preserves saved mode-specific preferences");
-        Check(SPT.Common.Http.RequestHandler.Loadout == "Restricted", "Allegiance synchronization preserves the saved loadout choice");
-        Check(SPT.Common.Http.RequestHandler.FieldUpkeep && !GameplayModeRuntime.IsLocked(pitFireTeam.restrictedGearMaintenance),
+        Check(SPTushonka.Common.Http.RequestHandler.Loadout == "Restricted", "Allegiance synchronization preserves the saved loadout choice");
+        Check(SPTushonka.Common.Http.RequestHandler.FieldUpkeep && !GameplayModeRuntime.IsLocked(pitFireTeam.restrictedGearMaintenance),
             "Field Upkeep is shared, editable and synchronized in Allegiance");
         Check(!GameplayModeRuntime.GetEffectiveValue(pitFireTeam.badGuy) && !GameplayModeRuntime.GetEffectiveValue(pitFireTeam.pitFireTeamFLAG), "Allegiance friendliness locks");
         Check(GameplayModeRuntime.GetEffectiveValue(pitFireTeam.enemyTracking) == EnemyTrackingMode.Realistic, "realistic tracking");
@@ -221,7 +221,7 @@ internal static class Program
             !GameplayModeRuntime.IsSettingUnavailableInCurrentMode(pitFireTeam.loadoutManagementMode), "loadout management remains editable in Allegiance");
         pitFireTeam.loadoutManagementMode.Value = LoadoutManagementMode.Extreme;
         await GameplayModeRuntime.SynchronizeAsync();
-        Check(SPT.Common.Http.RequestHandler.Loadout == "Extreme", "Allegiance synchronizes an edited Realistic loadout choice");
+        Check(SPTushonka.Common.Http.RequestHandler.Loadout == "Extreme", "Allegiance synchronizes an edited Realistic loadout choice");
         Check(GameplayModeRuntime.GetEffectiveValue(pitFireTeam.healKey).MainKey == KeyCode.H &&
             !GameplayModeRuntime.IsSettingUnavailableInCurrentMode(pitFireTeam.healKey), "manual healing key remains usable and editable in Allegiance");
         Check(!GameplayModeRuntime.IsLocked(custom), "unrelated controls remain unlocked");
@@ -249,7 +249,7 @@ internal static class Program
         Check(GameplayModeRuntime.GetEffectiveValue(pitFireTeam.teamEscape) && !GameplayModeRuntime.GetEffectiveValue(pitFireTeam.teamEscapeUseAnyExtract) &&
             GameplayModeRuntime.GetEffectiveValue(pitFireTeam.loadoutManagementMode) == LoadoutManagementMode.Immersive, "cfg reload preserves escape locks and accepts the edited loadout preference");
         await GameplayModeRuntime.SynchronizeAsync();
-        Check(SPT.Common.Http.RequestHandler.Loadout == "Immersive", "reloaded Allegiance loadout choice reaches the server");
+        Check(SPTushonka.Common.Http.RequestHandler.Loadout == "Immersive", "reloaded Allegiance loadout choice reaches the server");
         config.Save();
         Check(File.ReadAllText(path).Contains("Maximum = 9"), "saving cfg does not overwrite preferences with the effective policy");
         File.WriteAllText(path, File.ReadAllText(path).Replace("00 GameplayMode = Allegiance", "00 GameplayMode = GunsForHire"));
@@ -284,9 +284,9 @@ internal static class Program
             legacySnapshot.Add(JObject.FromObject(new { Section = pair.Key.Section, Key = pair.Key.Key, Value = "invalid-legacy-shared-value" }));
         File.WriteAllText(path + ".guns-for-hire.json", legacySnapshot.ToString());
         await GameplayModeRuntime.ChangeAsync(GameplayMode.GunsForHire);
-        Check(pitFireTeam.restrictedGearMaintenance.Value && SPT.Common.Http.RequestHandler.FieldUpkeep,
+        Check(pitFireTeam.restrictedGearMaintenance.Value && SPTushonka.Common.Http.RequestHandler.FieldUpkeep,
             "Field Upkeep survives mode changes as one shared preference");
-        Check(pitFireTeam.loadoutManagementMode.Value == LoadoutManagementMode.Immersive && SPT.Common.Http.RequestHandler.Loadout == "Immersive", "returning to Guns for Hire ignores legacy shared snapshot values and retains the current loadout choice");
+        Check(pitFireTeam.loadoutManagementMode.Value == LoadoutManagementMode.Immersive && SPTushonka.Common.Http.RequestHandler.Loadout == "Immersive", "returning to Guns for Hire ignores legacy shared snapshot values and retains the current loadout choice");
         Check(pitFireTeam.friendlyEncounterChance.Value == 45 && !GameplayModeRuntime.IsSettingUnavailableInCurrentMode(pitFireTeam.friendlyEncounterChance), "returning to Guns for Hire retains and enables the shared encounter preference");
         Check(!pitFireTeam.friendlyScavEncounters.Value && GameplayModeRuntime.IsSettingUnavailableInCurrentMode(pitFireTeam.friendlyScavEncounters), "Guns for Hire retains the disabled Scav preference while making its control unavailable");
         Check(original.All(pair => config[pair.Key].GetSerializedValue() == pair.Value), "restart restores every original mode-specific setting");
@@ -295,7 +295,7 @@ internal static class Program
         Check(shared.All(pair => config[pair.Key].GetSerializedValue() == pair.Value), "returning to Guns for Hire ignores all legacy shared entries and preserves current shared settings");
         pitFireTeam.restrictedGearMaintenance.Value = false;
         await GameplayModeRuntime.SynchronizeAsync();
-        Check(!SPT.Common.Http.RequestHandler.FieldUpkeep, "disabled Field Upkeep reaches the server");
+        Check(!SPTushonka.Common.Http.RequestHandler.FieldUpkeep, "disabled Field Upkeep reaches the server");
         Check(!GameplayModeRuntime.GetEffectiveValue(pitFireTeam.teamEscape) && GameplayModeRuntime.GetEffectiveValue(pitFireTeam.teamEscapeUseAnyExtract), "Guns for Hire restores both Team Escape preferences");
         pitFireTeam.maximumPickup.Value = 5;
         pitFireTeam.tieredPickup.Value = true;
@@ -307,23 +307,23 @@ internal static class Program
         shared = config.Where(pair => shared.ContainsKey(pair.Key)).ToDictionary(pair => pair.Key, pair => pair.Value.GetSerializedValue());
         await GameplayModeRuntime.ChangeAsync(GameplayMode.Allegiance);
         Check(shared.All(pair => config[pair.Key].GetSerializedValue() == pair.Value), "shared changes in Guns for Hire carry into Allegiance");
-        Check(pitFireTeam.loadoutManagementMode.Value == LoadoutManagementMode.Extreme && SPT.Common.Http.RequestHandler.Loadout == "Extreme", "Allegiance receives the shared Realistic choice");
+        Check(pitFireTeam.loadoutManagementMode.Value == LoadoutManagementMode.Extreme && SPTushonka.Common.Http.RequestHandler.Loadout == "Extreme", "Allegiance receives the shared Realistic choice");
         Check(pitFireTeam.friendlyEncounterChance.Value == 45 && !GameplayModeRuntime.IsSettingUnavailableInCurrentMode(pitFireTeam.friendlyEncounterChance), "returning to Allegiance retains and enables friendly chance preference");
         Check(!pitFireTeam.friendlyScavEncounters.Value && !GameplayModeRuntime.IsSettingUnavailableInCurrentMode(pitFireTeam.friendlyScavEncounters), "returning to Allegiance preserves disabled Scav encounters and enables their control");
         await GameplayModeRuntime.ChangeAsync(GameplayMode.GunsForHire);
-        Check(pitFireTeam.loadoutManagementMode.Value == LoadoutManagementMode.Extreme && SPT.Common.Http.RequestHandler.Loadout == "Extreme", "mode cycling preserves the shared Realistic choice");
+        Check(pitFireTeam.loadoutManagementMode.Value == LoadoutManagementMode.Extreme && SPTushonka.Common.Http.RequestHandler.Loadout == "Extreme", "mode cycling preserves the shared Realistic choice");
         Check(GameplayModeRuntime.GetEffectiveValue(pitFireTeam.maximumPickup) == 5, "second cycle snapshots latest Guns for Hire values");
         Check(GameplayModeRuntime.GetEffectiveValue(pitFireTeam.tieredPickup), "mode cycling restores an enabled Guns for Hire Tiered Pickup preference");
         Check(shared.All(pair => config[pair.Key].GetSerializedValue() == pair.Value), "mode cycling retains every shared setting");
-        SPT.Common.Http.RequestHandler.FailBeforeCommit = true;
+        SPTushonka.Common.Http.RequestHandler.FailBeforeCommit = true;
         await Reject(() => GameplayModeRuntime.ChangeAsync(GameplayMode.Allegiance), "server failure should reject switch");
         Check(!GameplayModeRuntime.IsAllegiance && GameplayModeRuntime.GetEffectiveValue(pitFireTeam.maximumPickup) == 5, "failed switch restores local settings");
         Check(shared.All(pair => config[pair.Key].GetSerializedValue() == pair.Value), "failed switch leaves shared settings untouched");
-        SPT.Common.Http.RequestHandler.FailBeforeCommit = false;
-        SPT.Common.Http.RequestHandler.LoseResponse = true;
+        SPTushonka.Common.Http.RequestHandler.FailBeforeCommit = false;
+        SPTushonka.Common.Http.RequestHandler.LoseResponse = true;
         await GameplayModeRuntime.ChangeAsync(GameplayMode.Allegiance);
         Check(GameplayModeRuntime.IsAllegiance, "committed mode recovered after lost response");
-        SPT.Common.Http.RequestHandler.LoseResponse = false;
+        SPTushonka.Common.Http.RequestHandler.LoseResponse = false;
         string snapshot = File.ReadAllText(path + ".guns-for-hire.json");
         File.WriteAllText(path + ".guns-for-hire.json", "broken");
         await Reject(() => GameplayModeRuntime.ChangeAsync(GameplayMode.GunsForHire), "corrupt snapshot should reject restoration");
@@ -349,7 +349,7 @@ internal static class Program
         GameplayModeAddons.Register(GameplayMode.Allegiance);
         GameplayModeAddons.RegisterSessionRefresh(GameplayMode.Allegiance, () =>
         {
-            Check(SPT.Common.Http.RequestHandler.Mode == GameplayModeRuntime.Current.ToString(), "session refresh follows server settings");
+            Check(SPTushonka.Common.Http.RequestHandler.Mode == GameplayModeRuntime.Current.ToString(), "session refresh follows server settings");
             refreshedModes.Add(GameplayModeRuntime.Current.ToString()); return Task.CompletedTask;
         });
         await GameplayModeRuntime.ChangeAsync(GameplayMode.Allegiance);
@@ -363,11 +363,11 @@ internal static class Program
             return Task.CompletedTask;
         });
         await Reject(() => GameplayModeRuntime.ChangeAsync(GameplayMode.Allegiance), "failed extension refresh rolls back transition");
-        Check(GameplayModeRuntime.Current == GameplayMode.GunsForHire && SPT.Common.Http.RequestHandler.Mode == "GunsForHire" &&
+        Check(GameplayModeRuntime.Current == GameplayMode.GunsForHire && SPTushonka.Common.Http.RequestHandler.Mode == "GunsForHire" &&
             refreshedModes.SequenceEqual(new[] { "Allegiance", "GunsForHire" }), "rollback reconciles previous session");
         int nativeRefreshes = 0;
         GameplayModeAddons.RegisterSessionRefresh(GameplayMode.Allegiance, () => { nativeRefreshes++; return Task.CompletedTask; });
-        SPT.Common.Http.RequestHandler.GoingRogueAvailable = false;
+        SPTushonka.Common.Http.RequestHandler.GoingRogueAvailable = false;
         await GameplayModeRuntime.ChangeAsync(GameplayMode.Allegiance);
         Check(GameplayModeRuntime.IsAllegiance && nativeRefreshes == 0, "missing server extension skips optional endpoint, preserving Allegiance");
         GameplayModeAddons.Unregister(GameplayMode.Allegiance);
@@ -428,9 +428,24 @@ namespace pitTeam.Modules
     public enum EnemyTrackingMode { Simple, Realistic }
     internal static class FollowerInsuranceRaidReports { internal static Task WaitForPendingReportsAsync() => Task.CompletedTask; }
 }
-namespace pitTeam.Utils { internal static class SpawnHelper { public static readonly List<int> spawnMemberIdsBoss = new(); } }
+namespace pitTeam.Utils
+{
+    internal static class SpawnHelper { public static readonly List<int> spawnMemberIdsBoss = new(); }
+    internal static class GameJson
+    {
+        internal static readonly System.Text.Json.JsonSerializerOptions Options = new()
+        {
+            IncludeFields = true,
+            PropertyNameCaseInsensitive = true
+        };
+
+        internal static T Deserialize<T>(string json) => System.Text.Json.JsonSerializer.Deserialize<T>(json, Options);
+        internal static string Serialize<T>(T value, System.Text.Json.JsonSerializerOptions options = null) =>
+            System.Text.Json.JsonSerializer.Serialize(value, options ?? Options);
+    }
+}
 namespace pitTeam.Components { public static class SquadControlMenuUi { public static bool InRaid; public static bool IsGameRaidActive() => InRaid; } }
-namespace SPT.Common.Http
+namespace SPTushonka.Common.Http
 {
     public static class RequestHandler
     {

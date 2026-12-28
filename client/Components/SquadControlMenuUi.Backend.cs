@@ -1,3 +1,5 @@
+using System.Text.Json;
+using pitTeam.Utils;
 using ChatShared;
 using BepInEx.Configuration;
 using Comfort.Common;
@@ -10,10 +12,8 @@ using EFT.UI.Settings;
 using pitTeam.Modules;
 using pitTeam.Patches;
 using HarmonyLib;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
 using PlayerIcons;
-using SPT.Common.Http;
+using SPTushonka.Common.Http;
 using TMPro;
 using System;
 using System.Collections;
@@ -72,7 +72,9 @@ namespace pitTeam.Components
 
             try
             {
-                controller.SendInvite(entry.AccountId, true, null);
+                // The native completion path invokes the callback. Group membership
+                // is still resolved separately by WaitForInviteResolutionCoroutine.
+                controller.SendInvite(entry.AccountId, true, (System.Action)(static () => { }));
             }
             catch (Exception ex)
             {
@@ -159,6 +161,8 @@ namespace pitTeam.Components
                 {
                     if (controller.IsInGroup(accountId))
                     {
+                        try { TeammateRaidGroup.Synchronize(controller, accountId); }
+                        catch (Exception ex) { pitFireTeam.Log.LogError($"[Raid] Failed to sync accepted invite: {ex}"); }
                         joinedGroup = true;
                         break;
                     }
@@ -307,7 +311,8 @@ namespace pitTeam.Components
 
             try
             {
-                contextInteractions.RemovePlayer();
+                if (!ContextInteractionsPlayerRemovePatch.TryRemove(contextInteractions, accountId))
+                    contextInteractions.RemovePlayer();
             }
             catch (Exception ex)
             {
@@ -370,7 +375,7 @@ namespace pitTeam.Components
             string accountId = entry?.AccountId ?? string.Empty;
             string nickname = entry?.Nickname ?? string.Empty;
             Task<string> requestTask = null;
-            string requestBody = JsonConvert.SerializeObject(new
+            string requestBody = GameJson.Serialize(new
             {
                 aid = accountId,
                 enabled = nextState
@@ -388,7 +393,7 @@ namespace pitTeam.Components
 
             if (requestTask != null)
             {
-                yield return new WaitUntil(() => requestTask.IsCompleted);
+                yield return new WaitUntil(new Func<bool>(() => requestTask.IsCompleted));
             }
 
             bool success = false;
@@ -427,7 +432,7 @@ namespace pitTeam.Components
                     TeammateAutoJoinRuntime.MarkSuppressed(accountId);
                     if (!IsAccountInCurrentGroup(accountId))
                     {
-                        MainMenuControllerPatch.GroupPlayers.RemoveFirst(player => player?.AccountId == accountId);
+                        RemoveRosterGroupPlayer(accountId);
                     }
                 }
 
@@ -453,7 +458,7 @@ namespace pitTeam.Components
 
             try
             {
-                BackendBodyResponse response = JsonConvert.DeserializeObject<BackendBodyResponse>(responseJson);
+                BackendBodyResponse response = GameJson.Deserialize<BackendBodyResponse>(responseJson);
                 if (response == null)
                 {
                     backendError = "Backend returned an empty response body.";
@@ -477,7 +482,7 @@ namespace pitTeam.Components
             }
         }
 
-        private bool TryGetMatchmakerController(out EFT.UI.Matchmaker.MatchmakerPlayersController controller)
+        internal static bool TryGetMatchmakerController(out EFT.UI.Matchmaker.MatchmakerPlayersController controller)
         {
             controller = null;
 
@@ -485,7 +490,7 @@ namespace pitTeam.Components
             {
                 if (pitFireTeam.application == null)
                 {
-                    pitFireTeam.application = SPT.Reflection.Utils.ClientAppUtils.GetMainApp();
+                    pitFireTeam.application = SPTushonka.Reflection.Utils.ClientAppUtils.GetMainApp();
                 }
 
                 if (pitFireTeam.application == null)
@@ -513,7 +518,7 @@ namespace pitTeam.Components
                     return;
                 }
 
-                if (ReferenceEquals(subscribedGroupBadgeLogController, controller))
+                if (subscribedGroupBadgeLogController?.Pointer == controller.Pointer)
                 {
                     return;
                 }
@@ -533,13 +538,19 @@ namespace pitTeam.Components
             }
         }
 
+        private static void RemoveRosterGroupPlayer(string accountId)
+        {
+            int index = MainMenuControllerPatch.GroupPlayers.FindIndex(player => player?.AccountId == accountId);
+            if (index >= 0) MainMenuControllerPatch.GroupPlayers.RemoveAt(index);
+        }
+
         private void DetachGroupBadgeEventLogging()
         {
             try
             {
                 if (unsubscribeGroupBadgeLog != null)
                 {
-                    unsubscribeGroupBadgeLog();
+                    unsubscribeGroupBadgeLog.Invoke();
                     unsubscribeGroupBadgeLog = null;
                 }
 

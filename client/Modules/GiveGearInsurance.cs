@@ -1,10 +1,11 @@
+using System.Text.Json;
+using pitTeam.Utils;
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using EFT;
 using EFT.InventoryLogic;
-using Newtonsoft.Json;
 
 namespace pitTeam.Modules
 {
@@ -83,7 +84,7 @@ namespace pitTeam.Modules
         {
             var ids = new HashSet<string>(retainedIds, StringComparer.OrdinalIgnoreCase);
             if (ids.Count == 0) return;
-            var report = FollowerInsuranceRaidReports.Prepare(JsonConvert.SerializeObject(new { ItemIds = ids.ToArray() }));
+            var report = FollowerInsuranceRaidReports.Prepare(GameJson.Serialize(new { ItemIds = ids.ToArray() }));
             try
             {
                 foreach (var owner in new[] { profile, session?.Profile }.Where(p => p != null).Distinct())

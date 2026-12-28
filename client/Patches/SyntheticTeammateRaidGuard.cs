@@ -3,7 +3,7 @@ using System.Reflection;
 using EFT;
 using HarmonyLib;
 using pitTeam.Modules;
-using SPT.Reflection.Patching;
+using SPTushonka.Reflection.Patching;
 
 namespace pitTeam.Patches
 {
@@ -37,7 +37,7 @@ namespace pitTeam.Patches
                 return false;
             }
 
-            RaidSettings raidSettings = AccessTools.Field(typeof(TarkovApplication), "_raidSettings").GetValue(application) as RaidSettings;
+            RaidSettings raidSettings = application._raidSettings;
             if (raidSettings == null)
             {
                 pitFireTeam.Log.LogWarning($"[Raid] Failed to force local raid at {reason}: raid settings missing.");
@@ -56,6 +56,18 @@ namespace pitTeam.Patches
         {
             return DateTime.UtcNow - _lastSyntheticRaidStartUtc <= SyntheticRaidStartErrorWindow;
         }
+    }
+
+    // EFT 48982 inlines OnReadyToStartMatchingAsync into this callback.
+    // Keep the direct hook below for virtual/interop entry as well.
+    internal class TarkovApplicationReadyCallerPatch : ModulePatch
+    {
+        protected override MethodBase GetTargetMethod() =>
+            AccessTools.DeclaredMethod(typeof(TarkovApplication), "Method_Private_Void_PDM_0", Type.EmptyTypes);
+
+        [PatchPrefix]
+        private static void PatchPrefix(TarkovApplication __instance) =>
+            SyntheticTeammateRaidGuard.TryForceLocalRaid(__instance, "Ready callback");
     }
 
     // Run before EFT chooses LocalGameMatching versus NetworkGameMatching.

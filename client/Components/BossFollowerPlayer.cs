@@ -16,15 +16,11 @@ namespace pitTeam.Components
 
             if (groupInfo == null)
             {
-                rival.BotsGroup.AddEnemy(enemy, EBotEnemyCause.addPlayerToBoss);
+                rival.BotsGroup.AddEnemy(enemy, GroupEnemyReason.SquadShare);
                 rival.BotsGroup.Enemies.TryGetValue(enemy, out groupInfo);
             }
-            if (groupInfo == null)
-            {
-                groupInfo = new BotGroupEnemyInfo(enemy, rival.BotsGroup, EBotEnemyCause.addPlayerToBoss);
-
-                rival.Memory.AddEnemy(enemy, groupInfo, false);
-            }
+            if (groupInfo != null && !rival.EnemiesController.EnemyInfos.ContainsKey(enemy))
+                rival.Memory.AddEnemyInfo(enemy, groupInfo, false);
         }
         public BossFollowerPlayer(BotOwner bot, pitAIBossPlayer player, WildSpawnType bossRole,
             bool savedCombatPreferences = false) : base(bot, player, false, bossRole)
@@ -88,12 +84,12 @@ namespace pitTeam.Components
 
                     if (!allies.Contains(type) && (t.StartsWith("boss") || t.StartsWith("follower")))
                     {
-                        botsGroup.AddEnemy(bot.GetPlayer, EBotEnemyCause.initial);
+                        botsGroup.AddEnemy(bot.GetPlayer, GroupEnemyReason.Initial);
 
                         for (int i = 0; i < botsGroup.MembersCount; i++)
                         {
-                            BotOwner member = botsGroup.Member(i);
-                            bot.BotsGroup.AddEnemy(member.GetPlayer, EBotEnemyCause.initial);
+                            BotOwner member = botsGroup.MemberBot(i);
+                            bot.BotsGroup.AddEnemy(member.GetPlayer, GroupEnemyReason.Initial);
                         }
                     }
                 }

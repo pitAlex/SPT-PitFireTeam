@@ -1,29 +1,20 @@
+using System.Text.Json.Nodes;
+using pitTeam.Utils;
 using Comfort.Common;
 using EFT;
 using EFT.Customization;
 using EFT.UI;
-using Newtonsoft.Json.Linq;
-using SPT.Common.Http;
+using SPTushonka.Common.Http;
 using System;
 using System.Linq;
 using UnityEngine;
-using UnityEngine.UI;
-using System.IO;
 
 namespace pitTeam.Patches
 {
-    // The row owns its subscription and the dropdown's detached popup, including on rebuild.
-    internal sealed class ProfileVoiceDropdownLifetime : MonoBehaviour
-    {
-        public UIParent Disposables { get; } = new UIParent();
-
-        private void OnDestroy() => Disposables.Dispose();
-    }
-
     internal partial class OtherPlayerProfileScreenPatch
     {
         private static void ConfigureVoiceDropdown(OtherPlayerProfileScreen screen, RectTransform row,
-            DefaultUIButton nameButton, OtherPlayerProfile profile)
+            OtherPlayerProfile profile)
         {
             try
             {
@@ -41,13 +32,8 @@ namespace pitTeam.Patches
                     return;
                 }
 
-                InventoryClothingSelectionPanel panel = row.GetComponent<InventoryClothingSelectionPanel>();
-                DropDownBox dropdown = LowerDropdownField?.GetValue(panel) as DropDownBox;
-                DropDownBox upperDropdown = UpperDropdownField?.GetValue(panel) as DropDownBox;
-                if (dropdown == null || upperDropdown?.transform is not RectTransform leftRect)
-                {
-                    return;
-                }
+                DropDownBox dropdown = CreateProfileDropdown(row.Find("Lower") as RectTransform);
+                if (dropdown == null) return;
 
                 int appliedIndex = voices.FindIndex(voice => voice.Id == currentVoice);
                 string[] labels = voices.Select(voice => voice.NameLocalizationKey.Localized(null)).ToArray();
@@ -59,38 +45,10 @@ namespace pitTeam.Patches
                     appliedIndex = 0;
                 }
 
-                Transform left = row.Find("Upper");
-                foreach (Transform child in left)
-                {
-                    child.gameObject.SetActive(false);
-                }
-                left.gameObject.SetActive(true);
-                nameButton.transform.SetParent(left, false);
-                RectTransform buttonRect = (RectTransform)nameButton.transform;
-                buttonRect.anchorMin = leftRect.anchorMin;
-                buttonRect.anchorMax = leftRect.anchorMax;
-                buttonRect.pivot = leftRect.pivot;
-                buttonRect.sizeDelta = leftRect.sizeDelta;
-                buttonRect.anchoredPosition = leftRect.anchoredPosition;
-                buttonRect.localScale = Vector3.one;
-
-                row.Find("Lower")?.gameObject.SetActive(true);
-                ReplaceDropdownIcon(row, "Lower/Icon", Path.Combine(PluginDirectory, "voice.png"));
-                Image voiceIcon = row.Find("Lower/Icon")?.GetComponent<Image>();
-                if (voiceIcon != null)
-                {
-                    // Reuse the native icon frame, tint and aspect handling of the other selectors.
-                    Image tacticIcon = LoadoutSelector?.Find("Lower/Icon")?.GetComponent<Image>();
-                    if (tacticIcon != null) voiceIcon.color = tacticIcon.color;
-                    voiceIcon.raycastTarget = false;
-                }
-                dropdown.gameObject.SetActive(true);
-                dropdown.Show(labels);
+                dropdown.Show(labels.ToNativeList());
                 dropdown.UpdateValue(appliedIndex, false);
                 dropdown.Interactable = true;
-                var lifetime = row.gameObject.AddComponent<ProfileVoiceDropdownLifetime>();
-                lifetime.Disposables.AddDisposable(dropdown);
-                lifetime.Disposables.SubscribeEvent<int>(dropdown.OnValueChanged, index =>
+                ProfileDropdowns.SubscribeEvent<int>(dropdown.OnValueChanged, index =>
                 {
                     if (row == null || !row.gameObject.activeInHierarchy || ActiveProfileScreen != screen
                         || index < 0 || index >= voices.Count || index == appliedIndex)
@@ -111,7 +69,7 @@ namespace pitTeam.Patches
                         string response = RequestHandler.PostJson("/singleplayer/pitfireteam/teammate/profile/voice",
                             SerializeBody(new { aid = profile.AccountId, voice = selected.Id.ToString() }));
                         // A missing/malformed response is not a confirmed save.
-                        if (string.IsNullOrWhiteSpace(response) || (int?)JObject.Parse(response)["err"] != 0)
+                        if (string.IsNullOrWhiteSpace(response) || (int?)JsonNode.Parse(response)["err"] != 0)
                         {
                             throw new InvalidOperationException("Teammate voice save was not confirmed.");
                         }

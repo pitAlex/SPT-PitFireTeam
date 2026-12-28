@@ -6,21 +6,29 @@ $end = $source.IndexOf('    internal class TeammateGroupContextMenuButtonsPatch'
 if ($start -lt 0 -or $end -lt 0) { throw 'Invite-list production boundary changed' }
 $production = $source.Substring($start, $end - $start)
 $raidSource = Get-Content -Raw (Join-Path $RepositoryRoot 'client/Patches/RaidStartPatch.cs')
-$groupStart = $raidSource.IndexOf('    internal class MatchmakerPlayerControllerClassAddMemberPatch : ModulePatch')
+$groupStart = $raidSource.IndexOf('    internal static class TeammateRaidGroup')
 $groupSource = $raidSource.Substring($groupStart, $raidSource.IndexOf('    internal class MatchmakerPlayerControllerClassDisbandGroupPatch', $groupStart) - $groupStart)
-$prefix = [regex]::Match($groupSource, '(?ms)^        \[PatchPrefix\]\s+private static void PatchPrefix\(.*?^        \}').Value
-$normalize = [regex]::Match($groupSource, '(?ms)^        private static void NormalizeTeammateIconCategory\(.*?^        \}').Value
-if (!$prefix -or !$normalize) { throw 'Category normalization must run before native group insertion' }
+$start = $raidSource.IndexOf('    internal class ContextInteractionsPlayerRemovePatch')
+$groupSource += $raidSource.Substring($start, $raidSource.IndexOf('    internal class CompanionAcceptScreenClosePatch', $start) - $start)
+$guard = Get-Content -Raw (Join-Path $RepositoryRoot 'client/Patches/SyntheticTeammateRaidGuard.cs')
+$start = $guard.IndexOf('    internal static class SyntheticTeammateRaidGuard')
+$groupSource += $guard.Substring($start, $guard.IndexOf('    // EFT 48982', $start) - $start)
+$autoJoin = Get-Content -Raw (Join-Path $RepositoryRoot 'client/Modules/TeammateAutoJoinRuntime.cs')
+$groupSource += $autoJoin.Substring($autoJoin.IndexOf('namespace pitTeam.Modules'))
 $fixture = @'
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
+using EFT.UI.Matchmaker;
+using pitTeam.Modules;
+using playerGroup=System.Collections.Generic.List<EFT.UI.Matchmaker.RaidPlayer>;
 // UI/network stand-ins; the complete production invite-list class is compiled below.
 public enum EMemberCategory { Default=0, Developer=1, Sherpa=256, Unheard=1024 }
 public enum EChatMemberSide { Usec, Bear, Savage }
-public class Info { public string Nickname; public int Level; public EChatMemberSide Side; public EMemberCategory MemberCategory, SelectedMemberCategory; }
+public class Info { public object Health; public string Nickname; public int Level; public EChatMemberSide Side; public EMemberCategory MemberCategory, SelectedMemberCategory; }
 public class UpdatableChatMember {
     public string Id, AccountId; public Info Info=new Info();
     public UpdatableChatMember(string id){Id=id;}
@@ -32,23 +40,30 @@ public class UpdatableChatMember {
 namespace Diz.Binding { public class BindableList<T>:List<T> { public BindableList(){} public BindableList(IEnumerable<T> values):base(values){} } }
 public class ModulePatch { protected virtual MethodBase GetTargetMethod()=>null; }
 public class PatchPrefix:Attribute {}
-public static class AccessTools { public static MethodBase Method(Type t,string name)=>null; }
+public static class AccessTools {
+    public static MethodBase Method(Type t,string name)=>null;
+    public static MethodBase DeclaredMethod(Type t,string name,Type[] args)=>t.GetMethod(name,args);
+}
+public static class Lists { public static List<T> ToNativeList<T>(this List<T> values)=>values; }
 public class FriendListInvitePlayerPanel { public void Show(){} }
 public static class RequestHandler { public static string Response; public static string GetJson(string route)=>Response; }
-namespace Modules { public static class Logger { public static void LogInfo(string s){} public static void LogError(Exception e){throw e;} } }
+namespace Modules { public static class Logger { public static void LogInfo(string s){} public static void LogError(Exception e){throw e;} public static void LogError(string message)=>throw new Exception(message); } }
 namespace EFT.UI.Matchmaker {
     public class Visual { public Info Info=new Info(); }
-    public class RaidPlayer { public string AccountId; public Info Info=new Info(); public Visual PlayerVisualRepresentation=new Visual(); }
+    public class RaidPlayer {
+        static int next; public int Pointer=++next;
+        public string AccountId,Id; public Info Info=new Info(); public Visual PlayerVisualRepresentation=new Visual();
+    }
 }
-public static class QuestCompanionPreview { public static bool IsPreview(string id)=>id=="preview"; }
 public class GroupCategory {
-    private static HashSet<string> TeammateAccountIds=new(){"Knight","Pipe","Birdeye","regular","missingInfo","preview"};
-    private static void RefreshTeammateCacheIfNeeded(){}
-    /* GROUP PREFIX */
-    /* GROUP NORMALIZE */
-    public static void BeforeAdd(EFT.UI.Matchmaker.RaidPlayer player)=>PatchPrefix(player);
+    public static void Sync(RaidPlayer player){
+        var controller=new MatchmakerPlayersController();
+        controller.GroupPlayers.Add(player);
+        TeammateRaidGroup.Synchronize(controller);
+    }
 }
 /* PRODUCTION */
+/* GROUP CHECKS */
 public static class Program {
     static int checks;
     static void Check(bool value,string name){checks++;if(!value)throw new Exception(name);}
@@ -94,28 +109,30 @@ public static class Program {
             player.Info.MemberCategory=EMemberCategory.Sherpa;
             player.Info.SelectedMemberCategory=EMemberCategory.Default;
             player.PlayerVisualRepresentation.Info.MemberCategory=EMemberCategory.Sherpa;
-            GroupCategory.BeforeAdd(player);
-            Check(player.Info.MemberCategory==EMemberCategory.Sherpa && player.Info.SelectedMemberCategory==EMemberCategory.Sherpa,id+" group renders Sherpa before insertion despite absent selected field");
+            GroupCategory.Sync(player);
+            Check(player.Info.MemberCategory==EMemberCategory.Sherpa && player.Info.SelectedMemberCategory==EMemberCategory.Sherpa,id+" group retains Sherpa despite absent selected field");
             Check(player.PlayerVisualRepresentation.Info.MemberCategory==EMemberCategory.Sherpa && player.PlayerVisualRepresentation.Info.SelectedMemberCategory==EMemberCategory.Sherpa,id+" visual category retained");
         }
         foreach(string id in new[]{"regular","foreign","preview"}){
             var player=new EFT.UI.Matchmaker.RaidPlayer{AccountId=id};
             player.Info.MemberCategory=EMemberCategory.Unheard;player.Info.SelectedMemberCategory=EMemberCategory.Default;
-            GroupCategory.BeforeAdd(player);
+            GroupCategory.Sync(player);
             Check(player.Info.SelectedMemberCategory==(id=="regular"?EMemberCategory.Unheard:EMemberCategory.Default),id+" admission and ordinary category unchanged");
         }
         var missing=new EFT.UI.Matchmaker.RaidPlayer{AccountId="missingInfo",Info=null};
         missing.PlayerVisualRepresentation.Info.MemberCategory=EMemberCategory.Sherpa;
-        GroupCategory.BeforeAdd(missing);
+        GroupCategory.Sync(missing);
         Check(missing.PlayerVisualRepresentation.Info.SelectedMemberCategory==EMemberCategory.Sherpa,"visual fallback when group info missing");
-        GroupCategory.BeforeAdd(null);
-        Console.WriteLine($"PASS: {checks} production invite/group category, shared-member, parsing and filtering checks. Native UI rendering remains unqualified.");
+        GroupCategory.Sync(null);
+        RaidGroupChecks.Run(Check);
+        Console.WriteLine($"PASS: {checks} invite, group selection, confirmation and spawn checks with controlled native bindings.");
     }
 }
 '@
 $directory = Join-Path $RepositoryRoot 'tests/artifacts/invite-member-categories/fixture'
 New-Item -ItemType Directory -Force -Path $directory | Out-Null
-$fixture.Replace('/* PRODUCTION */', $production).Replace('/* GROUP PREFIX */', $prefix).Replace('/* GROUP NORMALIZE */', $normalize) | Set-Content -LiteralPath (Join-Path $directory 'Program.cs')
+$fixture.Replace('/* PRODUCTION */', $production).Replace('/* GROUP CHECKS */', $groupSource) | Set-Content -LiteralPath (Join-Path $directory 'Program.cs')
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'RaidGroupFixture.cs') -Destination $directory -Force
 $json = Join-Path $RepositoryRoot 'client/libs4.1/Newtonsoft.Json.dll'
 @"
 <Project Sdk="Microsoft.NET.Sdk">

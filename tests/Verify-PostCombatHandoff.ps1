@@ -10,7 +10,7 @@ function Read-Method([string]$Path, [string]$Name) {
 $patrol = @('IsActive','HasVisibleKnownEnemy','HasRequestLayerCommand','ShouldWaitForCombatReadiness') | ForEach-Object { Read-Method 'client/BigBrain/FollowerPatrolLayer.cs' $_ }
 $follower = @('IsEnemyInfoAlive','HasKnownEnemy','IsReadyForPatrolAfterCombat','IsSafelyOutOfCombat','HasActiveCombatSignal','HasRecentGroupCombatSignal','HasSquadmateCombatSignal','IsLiveEnemyPlayer') | ForEach-Object { Read-Method 'client/Components/BotFollowerPlayer.cs' $_ }
 $medical = @('TryFindFirstAidTopOffTarget','HasVisibleKnownEnemy') | ForEach-Object { Read-Method 'client/Utils/FollowerMedical.cs' $_ }
-$recovery = Read-Method 'client/Utils/FollowerRecovery.cs' 'ClearInvalidGoalEnemy'
+$recovery = (@('ClearInvalidGoalEnemy','CanRecoverPeacefulPosture','RecoverPeacefulPosture') | ForEach-Object { Read-Method 'client/Utils/FollowerRecovery.cs' $_ }) -join "`n"
 $groupSync = @('ShouldSyncFollowerWithReportedEnemy','IsFollowerEligibleForGroupEnemySync') | ForEach-Object { Read-Method 'client/Components/AIBossPlayer.cs' $_ }
 $setterSource = (Get-Content -Raw (Join-Path $RepositoryRoot 'client/Patches/BotMemoryPatch.cs')).Split('internal sealed class FollowerGoalEnemyClearRetentionPatch')[1]
 $setter = [regex]::Match($setterSource, '(?ms)^        private static bool PatchPrefix\(.*?^        \}').Value
@@ -29,6 +29,7 @@ using pitTeam.Modules;
 using pitTeam.Utils;
 using pitTeam.Patches;
 using pitTeam.BigBrain.Actions;
+using pitTeam.BigBrain;
 namespace UnityEngine { public static class Time { public static float time=100; } }
 namespace Comfort.Common { public static class Singleton<T> { public static T Instance; } }
 namespace EFT {
@@ -44,7 +45,18 @@ namespace EFT {
         public Player GetAlivePlayerByProfileID(string id)=>Players.TryGetValue(id,out var p)&&p.HealthController.IsAlive?p:null;
     }
     public class EnemyInfo { public string ProfileId; public Player Person; public bool IsVisible,CanShoot; public float PersonalLastSeenTime=-100; public GroupInfo GroupInfo; }
-    public class GroupInfo { public object Cause; }
+    public class GroupInfo { public string LastHostilityRule; }
+    public class Danger { public Danger GrenadeDangerPoint; public object Grenade; public float EndTime; public bool IsActive; }
+    public class Lay { public bool IsLay; public void GetUp(bool force){IsLay=false;} }
+    public class Firearm {
+        public bool IsAiming; public int Calls;
+        public void SetAim(bool value){Calls++; IsAiming=value;}
+    }
+    public class Weapon {
+        public Firearm ShootController=new Firearm();
+        public Weapon Reload=>this; public bool Reloading;
+        public Weapon Selector=>this; public bool IsChanging;
+    }
     public class BotMemory { public BotOwner Owner; public EnemyInfo GoalEnemy; public bool HaveEnemy=>GoalEnemy!=null; public bool IsUnderFire; public float LastTimeHit; }
     public class Memory:BotMemory {}
     public class Enemies { public Dictionary<IPlayer,EnemyInfo> EnemyInfos=new Dictionary<IPlayer,EnemyInfo>(); }
@@ -61,6 +73,8 @@ namespace EFT {
     public class Group { public float EnemyLastSeenTimeReal; public Dictionary<IPlayer,object> Enemies=new Dictionary<IPlayer,object>(); }
     public class BotOwner {
         public BotOwner(){Memory.Owner=this;}
+        public Weapon WeaponManager=new Weapon(); public Lay BotLay=new Lay();
+        public Danger BewareGrenade,ArtilleryDangerPlace; public bool InCombat;
         public bool IsDead; public string ProfileId=Guid.NewGuid().ToString(); public Group BotsGroup=new Group();
         public EBotState BotState=EBotState.Active; public Player GetPlayer=new Player();
         public Health HealthController=>GetPlayer.HealthController;
@@ -90,6 +104,7 @@ __GROUP_SYNC__
         private const float TemporaryCombatAggressionRecentEnemySeconds=3,TemporaryCombatAggressionGroupEnemySeconds=5;
         public BotFollowerPlayer(BotOwner b){_bot=b;b.Data=this;BossPlayers.Followers.Add(this);}
         public BotOwner GetBot()=>_bot;
+        public bool Handoff; public bool HasCombatHandoffSignal()=>Handoff;
         public pitAIBossPlayer GetBoss()=>_bot.BotFollower.BossToFollow as pitAIBossPlayer;
         private void ClearTemporaryCombatAggressionOverrideAfterCombatCooldown(){}
         public bool TryPeekActiveCommand(out FollowerCommandType c,out object target,out float until){c=FollowerCommandType.HoldPosition;target=null;until=0;return HasCommand;}
@@ -99,6 +114,8 @@ __FOLLOWER__
 }
 namespace pitTeam { public static class pitFireTeam { public static bool AddonCombatEnabled,IsSAINInstalled; public static bool UseSainFollowerCombat(BotOwner owner)=>AddonCombatEnabled; } }
 namespace pitTeam.Modules {
+    public static class GroupRelations { public static object Reason(string rule)=>rule; }
+    public static class TeammateGearSwap { public static bool Protects(Player p)=>false; }
     public static class FollowerEnemyEnforceSuppression { public static bool Suppressed; public static bool IsSuppressed(BotOwner b)=>Suppressed; }
     public static class SainAddonBridge { public static bool HasRuntimeCallbacks=true; public static bool Ready; public static bool TryIsReadyForPatrolAfterCombat(BotOwner b,out bool ready){ready=Ready;return true;} }
     public static class Logger { public static void LogError(string s){} public static void LogError(Exception e){throw e;} }
@@ -116,7 +133,7 @@ namespace pitTeam.Modules {
     public static class FollowerCombatTargetCommitments {
         public static bool ShouldAllowGoalEnemySet(BotOwner b,EnemyInfo old,EnemyInfo next,string reason,out string blockedReason){blockedReason=null;return true;}
     }
-    public static class SainGoalEnemyBridge { public static bool Retain; public static bool TryGetRetainedSameGoalEnemy(BotOwner b,EnemyInfo e,out object position){position=null;return Retain;} }
+    public static class SainGoalEnemyBridge { public static bool HasEnemy(BotOwner b)=>b.Memory.HaveEnemy; public static bool Retain; public static bool TryGetRetainedSameGoalEnemy(BotOwner b,EnemyInfo e,out object position){position=null;return Retain;} }
     public static class FollowerEnemyInfoCorrection { public static bool IsInsideLookCheck; }
     // Tracking behavior has its own production fixture. Keep these handoff checks
     // on eligible, unexhausted contacts after the shared tracking service was added.
@@ -136,6 +153,7 @@ __ACQUISITION__
 }
 namespace pitTeam.BigBrain.Actions { public class HealAction {} public class HealStimulatorsAction {} public class PatrolHealWaitAction {} }
 namespace pitTeam.BigBrain {
+    public static class FollowerCombatLayer { public static bool IsFollowerCombatLayerActive(BotOwner b)=>b.InCombat; }
     public class CustomLayer { public virtual bool IsActive()=>false; }
     public class SelectedAction { public Type Type; }
     public class PatrolHarness : CustomLayer {
@@ -175,6 +193,22 @@ public static class HandoffChecks {
     public static int Run() {
         Singleton<GameWorld>.Instance=new GameWorld();
         var bot=new BotOwner();var follower=new BotFollowerPlayer(bot);var patrol=new pitTeam.BigBrain.PatrolHarness(bot);
+        var weapon=bot.WeaponManager;var gun=weapon.ShootController;gun.IsAiming=true;
+        void Recover(bool watch=false)=>FollowerRecovery.RecoverPeacefulPosture(bot,follower,watch);
+        bot.InCombat=true;Recover();bot.InCombat=false;
+        follower.Handoff=true;Recover();follower.Handoff=false;
+        bot.Memory.GoalEnemy=Enemy(true);Recover();bot.Memory.GoalEnemy=null;
+        Check(gun.Calls==0,"CombatOrHandoff_PreservesAim");
+        weapon.Reloading=true;Recover();weapon.Reloading=false;
+        weapon.IsChanging=true;Recover();weapon.IsChanging=false;
+        FollowerMedical.Using=true;Recover();FollowerMedical.Using=false;
+        Check(gun.Calls==0,"BusyHands_PreserveAim");
+        bot.BotLay.IsLay=true;Recover(true);
+        Check(gun.Calls==0&&!bot.BotLay.IsLay,"PatrolWatch_PreservesAimAndRecoversProne");
+        Recover();Recover();
+        Check(gun.Calls==1&&!gun.IsAiming,"Peaceful_ExitsAimOnce");
+        gun.IsAiming=true;Recover();
+        Check(gun.Calls==2&&!gun.IsAiming,"AimRestoredAfterSprint_ReleasedAgain");
         var dead=Enemy(false);bot.Memory.GoalEnemy=dead;
         Check(patrol.IsActive(),"DeadGoal_LingerCanHandOffToPatrol");
         Check(pitTeam.Utils.FollowerMedical.CanTopOff(bot),"DeadGoal_DoesNotBlockMedicalTopOff");

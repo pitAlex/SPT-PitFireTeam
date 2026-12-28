@@ -1,5 +1,5 @@
+using System.Text.Json.Serialization;
 using EFT;
-using Newtonsoft.Json;
 using pitTeam.Components;
 using System;
 using UnityEngine;

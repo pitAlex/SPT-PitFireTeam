@@ -24,8 +24,6 @@ internal static class RuntimeFailureDiagnostics
     }
     private static readonly ConditionalWeakTable<ItemController, History> Medical = new();
     private static readonly ConditionalWeakTable<object, History> Failures = new();
-    private static readonly FieldInfo WeaponPrefabField = AccessTools.Field(typeof(PlayerModelLoader), "_weaponPrefab");
-    private static readonly FieldInfo HandsPlayerField = AccessTools.Field(typeof(Player.FirearmController), "_player");
 
     internal static void Apply(Harmony harmony)
     {
@@ -74,7 +72,7 @@ internal static class RuntimeFailureDiagnostics
         try
         {
             if (Failures.GetOrCreateValue(__instance).Failures++ >= 3) return __exception;
-            var prefab = WeaponPrefabField?.GetValue(__instance) as Component;
+            var prefab = __instance._weaponPrefab;
             var animatorType = AccessTools.TypeByName("UnityEngine.Animator");
             var animator = animatorType == null ? null : prefab?.GetComponentInChildren(animatorType, true);
             var profileScreen = OtherPlayerProfileScreenPatch.ActiveProfileScreen;
@@ -93,7 +91,7 @@ internal static class RuntimeFailureDiagnostics
         try
         {
             if (Failures.GetOrCreateValue(__instance).Failures++ >= 3) return __exception;
-            var player = HandsPlayerField?.GetValue(__instance) as Player;
+            var player = __instance._player;
             var bot = player?.AIData?.BotOwner;
             Logger.LogError($"[AimingFailure] player={player?.ProfileId} follower={bot != null && BossPlayers.IsFollower(bot)} " +
                 $"alive={player?.HealthController?.IsAlive} item={__instance.Item?.Id} template={__instance.Item?.TemplateId} " +

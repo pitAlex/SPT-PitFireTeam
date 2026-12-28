@@ -1,7 +1,9 @@
+using Il2CppInterop.Runtime;
 using EFT.UI;
 using EFT.UI.Settings;
 using pitTeam.Modules;
-using SPT.Common.Http;
+using pitTeam.Utils;
+using SPTushonka.Common.Http;
 using System;
 using TMPro;
 using UnityEngine;
@@ -35,17 +37,12 @@ namespace pitTeam.Patches
 
         private static void CreateProficiencyButton(
             OtherPlayerProfileScreen screen,
-            RectTransform loadoutSelector,
-            Transform parent,
+            RectTransform section,
             ResultProfile profile,
             FriendlyTeammateProfileOptions options)
         {
             ResetProficiencyUi();
-
-            if (screen == null || loadoutSelector == null || parent == null || profile == null || options == null)
-            {
-                return;
-            }
+            if (section == null) return;
 
             ActiveProfileAggression = Mathf.Clamp(options.Aggression, 0f, 100f);
             ActiveProfileCombatSettingsLocked = options.LockCombatSettings || options.ProficiencyOnly;
@@ -55,43 +52,9 @@ namespace pitTeam.Patches
                 : options.CurrentTactic;
             ActiveProfileProficiency = (options.Proficiency ?? new FollowerProficiencyModifierValues()).Clone();
 
-            RectTransform rowClone = GameObject.Instantiate(loadoutSelector, parent, true);
-            rowClone.name = "pitFireTeam_ProficiencyButtonRow";
-            rowClone.anchoredPosition = loadoutSelector.anchoredPosition + GetProfileControlRowOffset(loadoutSelector, 1);
-            rowClone.gameObject.SetActive(true);
-
-            SetProfileSelectorSectionActive(rowClone, "Upper", false);
-            SetProfileSelectorSectionActive(rowClone, "Lower", false);
-
-            DefaultUIButton buttonTemplate = HideoutButtonField?.GetValue(screen) as DefaultUIButton;
-            if (buttonTemplate == null)
-            {
-                GameObject.Destroy(rowClone.gameObject);
-                pitFireTeam.Log.LogWarning("[UI] Proficiency button aborted: hideout button template not found.");
-                return;
-            }
-
-            DefaultUIButton button = GameObject.Instantiate(buttonTemplate, rowClone, false);
-            button.name = "pitFireTeam_AdjustProficiencyButton";
-            button.gameObject.SetActive(true);
-            button.Interactable = true;
-            button.SetRawText(GetSocialUiText("ProfileAdjustProficiency").ToUpperInvariant(), 18);
-            HideProfileButtonIconContainer(button);
-            button.OnClick.RemoveAllListeners();
-            button.OnClick.AddListener(() => ShowProficiencyOverlay(screen, profile));
-
-            if (button.transform is RectTransform buttonRect && buttonTemplate.transform is RectTransform templateRect)
-            {
-                buttonRect.anchorMin = new Vector2(0.5f, 0.5f);
-                buttonRect.anchorMax = new Vector2(0.5f, 0.5f);
-                buttonRect.pivot = new Vector2(0.5f, 0.5f);
-                buttonRect.anchoredPosition = Vector2.zero;
-                buttonRect.sizeDelta = templateRect.sizeDelta;
-                buttonRect.localScale = Vector3.one;
-            }
-
-            ProficiencyButtonRoot = rowClone;
-            ProficiencyButton = button;
+            ProficiencyButton = CreateProfileRowButton(screen, section, "pitFireTeam_AdjustProficiencyButton",
+                GetSocialUiText("ProfileAdjustProficiency").ToUpperInvariant(), () => ShowProficiencyOverlay(screen, profile));
+            ProficiencyButtonRoot = ProficiencyButton?.transform;
         }
 
         private static void ShowProficiencyOverlay(OtherPlayerProfileScreen screen, ResultProfile profile)
@@ -103,7 +66,7 @@ namespace pitTeam.Patches
                 return;
             }
 
-            GameObject overlayRoot = new GameObject("pitFireTeam_ProficiencyOverlay", typeof(RectTransform), typeof(Image));
+            GameObject overlayRoot = new GameObject("pitFireTeam_ProficiencyOverlay", Il2CppType.Of<RectTransform>(), Il2CppType.Of<Image>());
             overlayRoot.transform.SetParent(screen.transform, false);
             RectTransform overlayRect = overlayRoot.GetComponent<RectTransform>();
             overlayRect.anchorMin = Vector2.zero;
@@ -117,7 +80,7 @@ namespace pitTeam.Patches
             backdrop.color = new Color(0f, 0f, 0f, 0.55f);
             backdrop.raycastTarget = true;
 
-            GameObject panel = new GameObject("pitFireTeam_ProficiencyPanel", typeof(RectTransform), typeof(Image));
+            GameObject panel = new GameObject("pitFireTeam_ProficiencyPanel", Il2CppType.Of<RectTransform>(), Il2CppType.Of<Image>());
             panel.transform.SetParent(overlayRoot.transform, false);
             RectTransform panelRect = panel.GetComponent<RectTransform>();
             panelRect.anchorMin = new Vector2(0.5f, 0.5f);
@@ -135,7 +98,7 @@ namespace pitTeam.Patches
             panelImage.color = new Color(0f, 0f, 0f, 0.86f);
             panelImage.raycastTarget = true;
 
-            GameObject header = new GameObject("pitFireTeam_ProficiencyHeader", typeof(RectTransform), typeof(Image));
+            GameObject header = new GameObject("pitFireTeam_ProficiencyHeader", Il2CppType.Of<RectTransform>(), Il2CppType.Of<Image>());
             header.transform.SetParent(panel.transform, false);
             RectTransform headerRect = header.GetComponent<RectTransform>();
             headerRect.anchorMin = new Vector2(0f, 1f);
@@ -214,7 +177,7 @@ namespace pitTeam.Patches
                 ActiveProfileProficiency.SetReactionPercent,
                 profile.AccountId);
 
-            DefaultUIButton buttonTemplate = HideoutButtonField?.GetValue(screen) as DefaultUIButton;
+            DefaultUIButton buttonTemplate = screen._backButton;
             if (buttonTemplate != null)
             {
                 DefaultUIButton resetButton = CreateOverlayButton(
@@ -249,7 +212,7 @@ namespace pitTeam.Patches
 
         private static RectTransform CreateProficiencySliderRow(Transform parent, string name, float anchoredY)
         {
-            GameObject rowObject = new GameObject(name, typeof(RectTransform));
+            GameObject rowObject = new GameObject(name, Il2CppType.Of<RectTransform>());
             rowObject.transform.SetParent(parent, false);
 
             RectTransform rowRect = rowObject.GetComponent<RectTransform>();
@@ -260,6 +223,20 @@ namespace pitTeam.Patches
             rowRect.sizeDelta = new Vector2(620f, ProficiencyRowHeight);
             rowRect.localScale = Vector3.one;
             return rowRect;
+        }
+
+        private static NumberSlider CreateProficiencySlider(RectTransform row)
+        {
+            NumberSlider slider = StockNumberSlider.Clone(row);
+            if (slider == null) return null;
+
+            // The track and its numeric input share the row label's centerline.
+            RectTransform root = slider.GetComponent<RectTransform>();
+            root.anchorMin = root.anchorMax = root.pivot = new Vector2(0f, 0.5f);
+            root.sizeDelta = new Vector2(300f, 28f);
+            root.anchoredPosition = new Vector2(243f, 0f);
+            StockNumberSlider.CenterHandle(root, slider._slider.handleRect);
+            return slider;
         }
 
         private static NumberSlider CreateProficiencyModifierSlider(
@@ -286,31 +263,13 @@ namespace pitTeam.Patches
                 18f,
                 TextAlignmentOptions.MidlineLeft);
 
-            NumberSlider slider = CloneStockNumberSlider(rowRoot);
+            NumberSlider slider = CreateProficiencySlider(rowRoot);
             if (slider == null)
             {
                 return null;
             }
 
             slider.name = $"{rowName}_Slider";
-            RectTransform sliderRoot = slider.transform as RectTransform;
-            if (sliderRoot != null)
-            {
-                float sliderHeight = sliderRoot.sizeDelta.y > 0f ? sliderRoot.sizeDelta.y : 36f;
-                sliderRoot.anchorMin = new Vector2(0f, 0.5f);
-                sliderRoot.anchorMax = new Vector2(0f, 0.5f);
-                sliderRoot.pivot = new Vector2(0f, 0.5f);
-                sliderRoot.anchoredPosition = new Vector2(243f, 42f);
-                sliderRoot.sizeDelta = new Vector2(300f, sliderHeight);
-                sliderRoot.localScale = Vector3.one;
-            }
-
-            Transform captionRoot = sliderRoot?.Find("Caption");
-            if (captionRoot != null)
-            {
-                GameObject.Destroy(captionRoot.gameObject);
-            }
-
             slider.Show(
                 minimum,
                 maximum,
@@ -321,13 +280,13 @@ namespace pitTeam.Patches
                 minimum,
                 maximum);
 
-            Slider stockSlider = slider.GetComponentInChildren<Slider>(true);
+            Slider stockSlider = slider._slider;
             if (stockSlider != null)
             {
                 stockSlider.interactable = true;
             }
 
-            TMP_InputField valueInput = NumberSliderValueInputField?.GetValue(slider) as TMP_InputField;
+            TMP_InputField valueInput = slider._valueInput;
             ConfigureSliderValueInputChrome(valueInput);
             AddProficiencyPercentLabel(valueInput);
             if (valueInput != null)
@@ -441,15 +400,6 @@ namespace pitTeam.Patches
             {
                 Modules.Logger.LogError("[UI] Failed to persist teammate proficiency change.");
                 Modules.Logger.LogError(ex);
-            }
-        }
-
-        private static void SetProfileSelectorSectionActive(RectTransform root, string childName, bool active)
-        {
-            Transform child = root?.Find(childName);
-            if (child != null)
-            {
-                child.gameObject.SetActive(active);
             }
         }
 

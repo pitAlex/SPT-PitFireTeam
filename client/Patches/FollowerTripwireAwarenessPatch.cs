@@ -24,10 +24,6 @@ namespace pitTeam.Patches
         [ThreadStatic] private static CollisionContext? _collision;
         [ThreadStatic] private static TripwireSynchronizableObject? _activating;
         private static readonly ConditionalWeakTable<Grenade, HashSet<string>> KnownFollowers = new();
-        private static readonly AccessTools.FieldRef<TripwireSynchronizableObject, Grenade> LiveGrenade =
-            AccessTools.FieldRefAccess<TripwireSynchronizableObject, Grenade>("_grenadeInWorld");
-        private static readonly AccessTools.FieldRef<TripwireSynchronizableObject, ITripwireSoundController> SoundController =
-            AccessTools.FieldRefAccess<TripwireSynchronizableObject, ITripwireSoundController>("_soundController");
 
         internal static void Apply(Harmony harmony)
         {
@@ -76,8 +72,9 @@ namespace pitTeam.Patches
             try
             {
                 TripwireSynchronizableObject? wire = _activating;
-                if (wire == null || !ReferenceEquals(SoundController(wire), __instance) || BossPlayers.Instance == null) return;
-                Grenade grenade = LiveGrenade(wire);
+                if (wire == null || wire._soundController is not Il2CppInterop.Runtime.InteropTypes.Il2CppObjectBase sound ||
+                    sound.Pointer != __instance.Pointer || BossPlayers.Instance == null) return;
+                Grenade grenade = wire._grenadeInWorld;
                 if (grenade == null) return;
 
                 // EFT starts the live grenade's fuse before playing this sound, then
@@ -117,7 +114,7 @@ namespace pitTeam.Patches
         private static bool HeardPin(BotOwner bot, Vector3 position, float range)
         {
             if (range <= 0f || float.IsNaN(range) || float.IsInfinity(range) || bot.HearingSensor == null ||
-                !bot.HearingSensor.IsSoundHeard(position, range, out _)) return false;
+                !bot.HearingSensor.IsSoundHeard(position, range, AISoundType.step, out _)) return false;
             Vector3 head = bot.Position + Vector3.up * 1.4f;
             var parts = bot.GetPlayer.MainParts;
             if (parts != null && parts.TryGetValue(BodyPartType.head, out var part) && part != null) head = part.Position;

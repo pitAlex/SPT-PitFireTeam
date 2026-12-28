@@ -186,7 +186,7 @@ namespace pitTeam.BigBrain.Actions
                 ? pointBlankContactTarget
                 : hasRecentContactShot && !hasConfirmedShot
                     ? recentContactTarget
-                    : shootLogic.GetTarget() ?? goalEnemy.GetBodyPartPosition();
+                    : shootLogic.GetTarget().AsNullable()?.Point ?? goalEnemy.GetBodyPartPosition();
             if (!CombatAttackMoveLook.TryLookPointFacing(BotOwner, shootPoint, allowHardTurn: true))
             {
                 StopCombatShooting();

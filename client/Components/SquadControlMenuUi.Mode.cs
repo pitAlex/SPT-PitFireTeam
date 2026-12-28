@@ -1,3 +1,4 @@
+using Il2CppInterop.Runtime;
 using pitTeam.Modules;
 using pitTeam.Patches;
 using EFT;
@@ -40,7 +41,7 @@ namespace pitTeam.Components
 
         private void CreateModeChoice(RectTransform parent, ToggleGroup group, GameplayMode mode, string labelKey, string descriptionKey, float y)
         {
-            RectTransform choiceRect = new GameObject($"pitFireTeam_SquadMode_{mode}", typeof(RectTransform), typeof(Image)).GetComponent<RectTransform>();
+            RectTransform choiceRect = new GameObject($"pitFireTeam_SquadMode_{mode}", Il2CppType.Of<RectTransform>(), Il2CppType.Of<Image>()).GetComponent<RectTransform>();
             choiceRect.SetParent(parent, false);
             choiceRect.anchorMin = new Vector2(0f, 1f);
             choiceRect.anchorMax = new Vector2(1f, 1f);
@@ -79,7 +80,7 @@ namespace pitTeam.Components
             descriptionLabel.enableWordWrapping = true;
             descriptionLabel.overflowMode = TextOverflowModes.Ellipsis;
 
-            RectTransform controlRect = new GameObject("Control", typeof(RectTransform)).GetComponent<RectTransform>();
+            RectTransform controlRect = new GameObject("Control", Il2CppType.Of<RectTransform>()).GetComponent<RectTransform>();
             controlRect.SetParent(choiceRect, false);
             controlRect.anchorMin = controlRect.anchorMax = new Vector2(0f, 1f);
             controlRect.pivot = new Vector2(0f, 1f);
@@ -96,7 +97,7 @@ namespace pitTeam.Components
         {
             if (GameplayModeRuntime.IsSwitching || next == GameplayModeRuntime.Current) { RefreshModeChoices(); return; }
             if (IsRaidActive()) { AddTeammateCreationFlow.ShowToast(GetSocialUiText("SettingsUnavailableDuringRaid")); RefreshModeChoices(); return; }
-            GameObject blocker = new GameObject("pitFireTeam_ModeSwitchBusy", typeof(RectTransform), typeof(Image));
+            GameObject blocker = new GameObject("pitFireTeam_ModeSwitchBusy", Il2CppType.Of<RectTransform>(), Il2CppType.Of<Image>());
             blocker.transform.SetParent(modePanel.transform.parent, false);
             Stretch(blocker.GetComponent<RectTransform>());
             blocker.GetComponent<Image>().color = new Color(0f, 0f, 0f, 0.25f);
@@ -139,10 +140,15 @@ namespace pitTeam.Components
             welcomeDeliveryVisit = -1;
             foreach (string id in outgoingMembers)
             {
-                MainMenuControllerPatch.GroupPlayers.RemoveFirst(player => player?.AccountId == id);
+                RemoveRosterGroupPlayer(id);
                 if (TryGetMatchmakerController(out var controller))
                 {
-                    controller.GroupPlayers.RemoveFirst(player => player?.AccountId == id);
+                    for (int i = 0; i < controller.GroupPlayers.Count; i++)
+                    {
+                        if (controller.GroupPlayers[i]?.AccountId != id) continue;
+                        controller.GroupPlayers.RemoveAt(i);
+                        break;
+                    }
                     if (controller.GroupPlayers.Count <= 1) controller.Group?.RemoveOwner();
                 }
             }

@@ -1,21 +1,22 @@
 using System;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using System.Linq;
 using System.Reflection;
 using Comfort.Common;
 using EFT;
 using HarmonyLib;
 using pitTeam.Modules;
-using SPT.Reflection.Patching;
+using SPTushonka.Reflection.Patching;
 
 namespace pitTeam.Patches
 {
     internal sealed class FollowerInsuranceMailClaimPatch : ModulePatch
     {
         protected override MethodBase GetTargetMethod() => AccessTools.Method(typeof(ClientBackendSession),
-            nameof(ClientBackendSession.SendCallback), new[] { typeof(object[]), typeof(Result<ClientBackendSession.QueueData>) });
+            nameof(ClientBackendSession.SendCallback), new[] { typeof(Il2CppReferenceArray<Il2CppSystem.Object>), typeof(Result<ClientBackendSession.QueueData>), typeof(int) });
 
         [PatchPostfix]
-        private static void PatchPostfix(ClientBackendSession __instance, object[] commandsToSend,
+        private static void PatchPostfix(ClientBackendSession __instance, Il2CppReferenceArray<Il2CppSystem.Object> commandsToSend,
             Result<ClientBackendSession.QueueData> result)
         {
             try

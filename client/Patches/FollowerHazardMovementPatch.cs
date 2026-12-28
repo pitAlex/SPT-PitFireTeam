@@ -2,7 +2,7 @@ using System.Reflection;
 using EFT;
 using HarmonyLib;
 using pitTeam.Modules;
-using SPT.Reflection.Patching;
+using SPTushonka.Reflection.Patching;
 using UnityEngine;
 
 namespace pitTeam.Patches
@@ -13,14 +13,15 @@ namespace pitTeam.Patches
             typeof(MovementContext), nameof(MovementContext.DirectApplyMotion), new[] { typeof(Vector3), typeof(float) });
 
         [PatchPrefix]
-        private static void Prefix(Player ____player, ref Vector3 motion)
+        private static void Prefix(MovementContext __instance, ref Vector3 motion)
         {
-            if (!FollowerHazardAvoidance.ShouldStop(____player, motion)) return;
+            Player player = __instance._player;
+            if (!FollowerHazardAvoidance.ShouldStop(player, motion)) return;
             // Keep the route/objective and vertical physics. The next safe motion resumes normally.
             motion.x = 0f;
             motion.z = 0f;
-            ____player.EnableSprint(false);
-            ____player.Move(Vector2.zero);
+            player.EnableSprint(false);
+            player.Move(Vector2.zero);
         }
     }
 }

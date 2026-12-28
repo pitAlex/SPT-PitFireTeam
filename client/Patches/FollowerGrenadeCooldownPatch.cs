@@ -3,7 +3,7 @@ using EFT.InventoryLogic;
 using pitTeam.Modules;
 using pitTeam.Utils;
 using HarmonyLib;
-using SPT.Reflection.Patching;
+using SPTushonka.Reflection.Patching;
 using System.Reflection;
 using UnityEngine;
 
@@ -11,7 +11,6 @@ namespace pitTeam.Patches
 {
     internal class FollowerGrenadeCooldownPatch : ModulePatch
     {
-        private static readonly FieldInfo BotOwnerField = AccessTools.Field(typeof(BotGrenadeController), "_owner");
 
         protected override MethodBase GetTargetMethod()
         {
@@ -21,7 +20,7 @@ namespace pitTeam.Patches
         [PatchPrefix]
         private static bool PatchPrefix(BotGrenadeController __instance, ref bool __result)
         {
-            BotOwner bot = BotOwnerField?.GetValue(__instance) as BotOwner;
+            BotOwner bot = __instance?._owner;
             if (bot == null)
             {
                 return true;
@@ -51,7 +50,7 @@ namespace pitTeam.Patches
         [PatchPostfix]
         private static void PatchPostfix(BotGrenadeController __instance)
         {
-            BotOwner bot = BotOwnerField?.GetValue(__instance) as BotOwner;
+            BotOwner bot = __instance?._owner;
             if (bot == null || !BossPlayers.IsFollower(bot))
             {
                 return;
@@ -67,7 +66,6 @@ namespace pitTeam.Patches
 
     internal class FollowerGrenadeThrowFinishPatch : ModulePatch
     {
-        private static readonly FieldInfo BotOwnerField = AccessTools.Field(typeof(BotGrenadeController), "_owner");
 
         protected override MethodBase GetTargetMethod()
         {
@@ -77,7 +75,7 @@ namespace pitTeam.Patches
         [PatchPostfix]
         private static void PatchPostfix(BotGrenadeController __instance, EFT.InventoryLogic.ThrowWeap grenade)
         {
-            BotOwner bot = BotOwnerField?.GetValue(__instance) as BotOwner;
+            BotOwner bot = __instance?._owner;
             if (bot == null || !BossPlayers.IsFollower(bot))
             {
                 return;
@@ -100,9 +98,10 @@ namespace pitTeam.Patches
         }
 
         [PatchPrefix]
-        private static bool PatchPrefix(Player.BaseGrenadeHandsController __instance, Player ____player)
+        private static bool PatchPrefix(Player.BaseGrenadeHandsController __instance)
         {
-            BotOwner bot = ____player?.AIData?.BotOwner;
+            Player player = __instance._player;
+            BotOwner bot = player?.AIData?.BotOwner;
             if (bot == null || !BossPlayers.IsFollower(bot))
             {
                 return true;
@@ -111,7 +110,7 @@ namespace pitTeam.Patches
             BotGrenadeController grenades = bot.WeaponManager?.Grenades;
             AIGreanageThrowData data = grenades?.AIGreanageThrowData;
             string reason;
-            if (!ReferenceEquals(____player.HandsController, __instance))
+            if (player.HandsController?.Pointer != __instance.Pointer)
             {
                 reason = "staleHandsController";
             }
@@ -139,7 +138,7 @@ namespace pitTeam.Patches
             }
 
             BattleRecorder.RecordGrenadeEvent(bot, "releaseBlocked", reason, target: data?.Target);
-            if (ReferenceEquals(____player.HandsController, __instance) &&
+            if (player.HandsController?.Pointer == __instance.Pointer &&
                 !FollowerGrenadeRuntimeGate.HasReleasedThrow(bot))
                 FollowerBlockedGrenadeRecovery.Record(bot, __instance);
             return false;
@@ -156,9 +155,10 @@ namespace pitTeam.Patches
         }
 
         [PatchPostfix]
-        private static void PatchPostfix(Player ____player, Grenade __result)
+        private static void PatchPostfix(Player.BaseGrenadeHandsController __instance, Grenade __result)
         {
-            BotOwner bot = ____player?.AIData?.BotOwner;
+            Player player = __instance._player;
+            BotOwner bot = player?.AIData?.BotOwner;
             if (__result == null || bot == null || !BossPlayers.IsFollower(bot)) return;
             if (FollowerGrenadeRuntimeGate.MarkThrowReleased(bot))
                 BattleRecorder.RecordGrenadeEvent(bot, "release", "cooldownStart",

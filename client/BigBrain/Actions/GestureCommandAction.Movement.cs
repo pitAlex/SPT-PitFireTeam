@@ -310,7 +310,7 @@ namespace pitTeam.BigBrain.Actions
 
         private bool IsRegroupTargetCrowded(Vector3 candidate)
         {
-            if (BotOwner.BotFollower.BossToFollow is pitAIBossPlayer boss)
+            if (BossPlayers.ResolveBoss(BotOwner.BotFollower.BossToFollow) is { } boss)
             {
                 if (boss.CombatEvents.HasDestinationClaimConflict(
                         BotOwner,
@@ -778,7 +778,7 @@ namespace pitTeam.BigBrain.Actions
                 return;
             }
 
-            FollowerRecovery.RecoverPeacefulProne(BotOwner, followerData);
+            FollowerRecovery.RecoverPeacefulPosture(BotOwner, followerData);
             BotOwner.StopMove();
             if (followerData?.ShouldCrouchForHoldPosition() == true &&
                 (BotOwner.Mover.TargetPose > 0.15f || BotOwner.Mover.TargetPose < 0.05f))

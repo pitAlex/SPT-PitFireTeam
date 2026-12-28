@@ -1,3 +1,4 @@
+using pitTeam.Utils;
 using System;
 using System.Diagnostics;
 using EFT;
@@ -48,6 +49,7 @@ namespace pitTeam.Modules
                         ? CreateVector(bot.Steering._customDirection) : null,
                     requestedPoint = bot.Steering?.SteeringMode == EBotSteering.ToCustomPoint
                         ? CreateVector(bot.Steering._customPoint) : null,
+                    isAiming = bot.WeaponManager?.ShootController?.IsAiming,
                     sprintRequested = mover.Sprinting,
                     sprintEngaged = FollowerCombatActionBase.IsActuallySprinting(bot),
                     sprintMotion = sprintMotion.Callbacks > 0 ? new
@@ -156,7 +158,7 @@ namespace pitTeam.Modules
         private static object CreatePeacefulFollowPathState(BotMover mover)
         {
             BotPathController controller = mover.ActualPathController;
-            Vector3? target = controller?.TargetPoint;
+            Vector3? target = controller?.TargetPoint.AsNullable();
             AbstractBotPath? path = controller?.CurPath;
             return new
             {

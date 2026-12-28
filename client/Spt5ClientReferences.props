@@ -1,0 +1,29 @@
+<Project>
+    <PropertyGroup>
+        <SptBepInExRoot Condition="'$(SptGameRoot)' != ''">$(SptGameRoot)/BepInEx</SptBepInExRoot>
+        <SptClientModuleRoot>$(SptBepInExRoot)/plugins/sptushonka</SptClientModuleRoot>
+        <BigBrainAssemblyPath Condition="'$(BigBrainAssemblyPath)' == ''">$(SptBepInExRoot)/plugins/DrakiaXYZ-BigBrain.dll</BigBrainAssemblyPath>
+    </PropertyGroup>
+    <ItemGroup Condition="'$(SptGameRoot)' != ''">
+        <SptClientModuleReference Include="$(SptClientModuleRoot)/SPTushonka.Common.dll;$(SptClientModuleRoot)/SPTushonka.Reflection.dll" />
+        <Reference Include="@(SptClientModuleReference)" Private="false" />
+        <Reference Include="$(SptBepInExRoot)/core/BepInEx.Core.dll;$(SptBepInExRoot)/core/BepInEx.Unity.Common.dll;$(SptBepInExRoot)/core/BepInEx.Unity.IL2CPP.dll;$(SptBepInExRoot)/core/0Harmony.dll;$(SptBepInExRoot)/core/Il2CppInterop.Common.dll;$(SptBepInExRoot)/core/Il2CppInterop.Runtime.dll" Private="false" />
+        <Reference Include="$(SptBepInExRoot)/interop/*.dll" Exclude="$(SptBepInExRoot)/interop/__Generated.dll" Private="false" />
+        <Reference Include="$(SptClientModuleRoot)/ConfigurationManager/BepInEx.KeyboardShortcut.dll" Private="false" />
+        <Reference Include="$(BigBrainAssemblyPath)" Private="false" />
+    </ItemGroup>
+    <Target Name="ValidateSptClientReferences" BeforeTargets="ResolveReferences">
+        <Error Condition="'$(SptGameRoot)' == ''" Text="Set SptGameRoot to the SPT 5.x installation." />
+        <Error Condition="!Exists('$(SptBepInExRoot)/interop/Assembly-CSharp.dll')" Text="The SPT 5.x interop assemblies are missing from $(SptBepInExRoot)/interop." />
+        <Error Condition="!Exists('%(SptClientModuleReference.Identity)')" Text="Required SPT 5.x client reference not found: %(SptClientModuleReference.Identity)." />
+        <Error Condition="!Exists('$(BigBrainAssemblyPath)')" Text="BigBrain 2.0.0 was not found. Set BigBrainAssemblyPath to its assembly." />
+        <GetAssemblyIdentity AssemblyFiles="@(SptClientModuleReference)">
+            <Output TaskParameter="Assemblies" ItemName="SptClientReferenceIdentity" />
+        </GetAssemblyIdentity>
+        <Error Condition="!$([System.String]::Copy('%(SptClientReferenceIdentity.Version)').StartsWith('5.'))" Text="Expected SPT 5.x client references. %(SptClientReferenceIdentity.Identity) is %(SptClientReferenceIdentity.Version)." />
+        <GetAssemblyIdentity AssemblyFiles="$(BigBrainAssemblyPath)">
+            <Output TaskParameter="Assemblies" ItemName="BigBrainReferenceIdentity" />
+        </GetAssemblyIdentity>
+        <Error Condition="'%(BigBrainReferenceIdentity.Version)' != '2.0.0.0'" Text="The port requires BigBrain 2.0.0. %(BigBrainReferenceIdentity.Identity) is %(BigBrainReferenceIdentity.Version)." />
+    </Target>
+</Project>

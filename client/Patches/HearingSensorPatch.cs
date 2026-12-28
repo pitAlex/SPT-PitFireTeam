@@ -2,7 +2,7 @@ using Comfort.Common;
 using EFT;
 
 using HarmonyLib;
-using SPT.Reflection.Patching;
+using SPTushonka.Reflection.Patching;
 using System;
 using System.Collections.Generic;
 using System.Reflection;
@@ -16,6 +16,8 @@ namespace pitTeam.Patches
     internal static class ReactionRateLimiter
     {
         private static readonly Dictionary<int, float> CooldownUntil = new Dictionary<int, float>();
+
+        internal static void Clear() => CooldownUntil.Clear();
 
         public static bool IsSuppressed(string botProfileId, string sourceProfileId, int reactionType, float cooldownSeconds)
         {
@@ -36,148 +38,113 @@ namespace pitTeam.Patches
         }
     }
 
-    internal class HearingSensorPatch : ModulePatch
+    internal static class FollowerHearing
     {
-        private const bool EnableReactionTrace = false;
         private const float StepReactionCooldownSeconds = 0.14f;
         private const float SoundReactionCooldownSeconds = 0.12f;
-        protected override MethodBase GetTargetMethod()
+        private static GlobalEventDispatcher? _dispatcher;
+        private static GlobalEventDispatcher.SoundDelegate? _listener;
+
+        internal static void Bind()
         {
-            return AccessTools.Method(typeof(GlobalEventDispatcher), nameof(GlobalEventDispatcher.PlaySound));
+            try
+            {
+                var dispatcher = Singleton<GlobalEventDispatcher>.Instance;
+                if (dispatcher == null)
+                {
+                    Modules.Logger.LogError("[FollowerHearing] Sound dispatcher unavailable.");
+                    return;
+                }
+                if (_dispatcher?.Pointer == dispatcher.Pointer) return;
+                Unbind();
+
+                // The generated managed event converts the Action on each add/remove.
+                // Keep the exact native delegate for the lifetime of this raid.
+                GlobalEventDispatcher.SoundDelegate listener = new Action<IPlayer, Vector3, float, AISoundType>(OnSoundPlayed);
+                dispatcher.add_OnSoundPlayed(listener);
+                _listener = listener;
+                _dispatcher = dispatcher;
+                Modules.Logger.LogInfo("[FollowerHearing] Subscribed to OnSoundPlayed.");
+            }
+            catch (Exception ex) { Modules.Logger.LogError("[FollowerHearing] Subscription failed: " + ex); }
         }
 
-        [PatchPostfix]
-        public static void PatchPostfix(IPlayer person, Vector3 position, float power, AISoundType type)
+        internal static void Unbind()
         {
-            if (person == null || BossPlayers.Instance == null || Singleton<GameWorld>.Instance == null ||
-                BossPlayers.IsPlayerBoss(person.ProfileId) || BossPlayers.IsFollowerProfileId(person.ProfileId))
+            try
             {
-                return;
+                if (_dispatcher != null && _listener != null) _dispatcher.remove_OnSoundPlayed(_listener);
             }
+            catch (Exception ex) { Modules.Logger.LogError("[FollowerHearing] Unsubscribe failed: " + ex); }
+            finally
+            {
+                _dispatcher = null;
+                _listener = null;
+                ReactionRateLimiter.Clear();
+            }
+        }
 
-            // SAIN 4.5.1 may skip BotHearingSensor.Init before this bot is recruited. Listen
-            // at the shared dispatcher instead; replacing the old sensor hook avoids duplicate
-            // follower reactions on 4.5.0 and without SAIN, and needs no raid subscriptions.
+        private static void OnSoundPlayed(IPlayer person, Vector3 position, float power, AISoundType type)
+        {
+            // An exception must never interrupt the rest of EFT's sound listeners.
+            try { Dispatch(person, position, power, type); }
+            catch (Exception ex) { Modules.Logger.LogError("[FollowerHearing] Dispatch failed: " + ex); }
+        }
+
+        private static void Dispatch(IPlayer person, Vector3 position, float power, AISoundType type)
+        {
+            if (_dispatcher == null || person == null || BossPlayers.Instance == null || Singleton<GameWorld>.Instance == null ||
+                string.IsNullOrEmpty(person.ProfileId) || BossPlayers.IsPlayerBoss(person.ProfileId) ||
+                BossPlayers.IsFollowerProfileId(person.ProfileId)) return;
+
             var followers = BossPlayers.GetFollowers();
             for (int i = 0; i < followers.Count; i++)
             {
-                BotOwner? bot = followers[i]?.GetBot();
-                if (bot == null || bot.IsDead || bot.BotState != EBotState.Active || bot.HearingSensor == null ||
-                    bot.GetPlayer == null || bot.Memory == null || bot.EnemiesController == null || bot.BotsGroup == null)
-                {
-                    continue;
-                }
-
                 try
                 {
-                    ReactToSound(bot.HearingSensor, person, position, power, type);
+                    var bot = followers[i]?.GetBot();
+                    if (bot == null || bot.IsDead || bot.BotState != EBotState.Active || bot.HearingSensor == null ||
+                        bot.GetPlayer == null || bot.Memory == null || bot.EnemiesController == null || bot.BotsGroup == null)
+                        continue;
+
+                    ReactToSound(bot, person, position, power, type);
                 }
                 catch (Exception ex)
                 {
-                    Modules.Logger.LogError($"Follower sound reaction failed for {bot.ProfileId}: {ex}");
+                    Modules.Logger.LogError($"Follower sound reaction failed for follower {i}: {ex}");
                 }
             }
         }
 
-        private static void ReactToSound(BotHearingSensor __instance, IPlayer player, Vector3 position, float power, AISoundType type)
+        private static void ReactToSound(BotOwner bot, IPlayer player, Vector3 position, float power, AISoundType type)
         {
-            BotOwner botOwner_0 = __instance._botOwner;
-            if (BossPlayers.IsFollower(botOwner_0) && FollowerEnemyEnforceSuppression.IsSuppressed(botOwner_0))
-            {
-                return;
-            }
+            if (!BossPlayers.IsFollower(bot) || FollowerEnemyEnforceSuppression.IsSuppressed(bot)) return;
+            if (player.IsAI && player.AIData?.BotOwner is { } source && BossPlayers.IsFollower(source)) return;
+            Player person = Singleton<GameWorld>.Instance.GetAlivePlayerByProfileID(player.ProfileId);
+            if (person == null) return;
+            if (!bot.EnemiesController.IsEnemy(player) && !bot.BotsGroup.IsEnemy(player) &&
+                !FollowerAwareness.IsHostileToBossGroupForReaction(bot, person)) return;
 
-            // check if enemy is trying to sneak up on the bot - only during combat
             if (type == AISoundType.step)
             {
-                if (BossPlayers.IsFollower(botOwner_0) && player != null && !BossPlayers.IsPlayerBoss(player.ProfileId))
-                {
-                    if (player.IsAI && BossPlayers.IsFollower(player.AIData.BotOwner)) return;
-
-                    Player person = Singleton<GameWorld>.Instance.GetAlivePlayerByProfileID(player.ProfileId);
-                    if (person == null) return;
-
-                    bool knownEnemy = botOwner_0.EnemiesController.IsEnemy(player) || botOwner_0.BotsGroup.IsEnemy(player);
-                    bool hostileToBossGroup = FollowerAwareness.IsHostileToBossGroupForReaction(botOwner_0, person);
-                    if (!knownEnemy && !hostileToBossGroup)
-                    {
-                        Trace(botOwner_0, $"Hearing.step ignore notEnemy src={player.ProfileId}");
-                        return;
-                    }
-
-                    if (ReactionRateLimiter.IsSuppressed(botOwner_0.ProfileId, player.ProfileId, 1, StepReactionCooldownSeconds))
-                    {
-                        return;
-                    }
-
-                    if (botOwner_0.Memory.HaveEnemy && botOwner_0.Memory.GoalEnemy != null &&
-                        botOwner_0.Memory.GoalEnemy.IsVisible && botOwner_0.Memory.GoalEnemy.CanShoot)
-                    {
-                        Trace(botOwner_0, $"Hearing.step ignore visibleShootable goal={botOwner_0.Memory.GoalEnemy.ProfileId}");
-                        return;
-                    }
-
-                    bool shouldReact = __instance.IsSoundHeard(position, power, out var distance);
-                    if (!shouldReact)
-                    {
-                        Trace(botOwner_0, $"Hearing.step ignore method6False dist={distance:F1} power={power:F1}");
-                    }
-
-                    if (shouldReact && ShouldSuppressThreatSoundReaction(botOwner_0, position))
-                    {
-                        Trace(botOwner_0, "Hearing.step ignore olderOrWorseSound");
-                        shouldReact = false;
-                    }
-
-                    if (person != null && shouldReact)
-                    {
-                        Trace(botOwner_0, $"Hearing.step pass dist={distance:F1} power={power:F1}");
-                        FollowerAwareness.SoundHeard(botOwner_0, person, position, distance, type);
-                    }
-                }
-
-                return;
+                if (bot.Memory.HaveEnemy && bot.Memory.GoalEnemy != null &&
+                    bot.Memory.GoalEnemy.IsVisible && bot.Memory.GoalEnemy.CanShoot) return;
             }
-            else if (BossPlayers.IsFollower(botOwner_0) && player != null && !BossPlayers.IsPlayerBoss(player.ProfileId))
-            {
-                if (player.IsAI && BossPlayers.IsFollower(player.AIData.BotOwner)) return;
-                Player person = Singleton<GameWorld>.Instance.GetAlivePlayerByProfileID(player.ProfileId);
-                if (person == null) return;
+            else if (ReactionRateLimiter.IsSuppressed(bot.ProfileId, player.ProfileId, 2, SoundReactionCooldownSeconds)) return;
 
-                bool knownEnemy = botOwner_0.EnemiesController.IsEnemy(player) || botOwner_0.BotsGroup.IsEnemy(player);
-                bool hostileToBossGroup = FollowerAwareness.IsHostileToBossGroupForReaction(botOwner_0, person);
-                if (knownEnemy || hostileToBossGroup)
-                {
-                    if (ReactionRateLimiter.IsSuppressed(botOwner_0.ProfileId, player.ProfileId, 2, SoundReactionCooldownSeconds))
-                    {
-                        return;
-                    }
+            if (!bot.HearingSensor.IsSoundHeard(position, power, type, out var distance) ||
+                ShouldSuppressThreatSoundReaction(bot, position)) return;
 
-                    bool shouldReact = __instance.IsSoundHeard(position, power, out var distance);
-                    Vector3 botPosition = botOwner_0.GetPlayer.Transform.position;
-                    if (!shouldReact)
-                    {
-                        Trace(botOwner_0, $"Hearing.{type} ignore method6False dist={distance:F1} power={power:F1}");
-                    }
-                    if (shouldReact && ShouldSuppressThreatSoundReaction(botOwner_0, position))
-                    {
-                        Trace(botOwner_0, $"Hearing.{type} ignore olderOrWorseSound");
-                        shouldReact = false;
-                    }
-
-                    if (shouldReact)
-                    {
-                        Trace(botOwner_0, $"Hearing.{type} pass dist={distance:F1} power={power:F1}");
-                        FollowerAwareness.SoundHeard(botOwner_0, person, position, distance, type);
-                    }
-                }
-            }
+            if (type == AISoundType.step) PublishStep(bot, person, position, distance);
+            else FollowerAwareness.SoundHeard(bot, person, position, distance, type);
         }
 
-        private static void Trace(BotOwner bot, string msg)
+        // PlayStepSound and OnSoundPlayed can describe the same footfall. A
+        // rejected observation must not consume the other path's reaction.
+        internal static void PublishStep(BotOwner bot, Player person, Vector3 position, float distance)
         {
-            if (!EnableReactionTrace || bot == null) return;
-            Modules.Logger.LogInfo($"[ReactTrace] bot={bot.Profile?.Nickname ?? bot.name} {msg}");
+            if (!ReactionRateLimiter.IsSuppressed(bot.ProfileId, person.ProfileId, 1, StepReactionCooldownSeconds))
+                FollowerAwareness.SoundHeard(bot, person, position, distance, AISoundType.step);
         }
 
         private static bool ShouldSuppressThreatSoundReaction(BotOwner bot, Vector3 soundPosition)
@@ -212,17 +179,20 @@ namespace pitTeam.Patches
         }
 
         [PatchPostfix]
-        public static void PatchPostfix(Player __instance, BetterSource ___NestedStepSoundSource)
+        public static void PatchPostfix(Player __instance)
         {
-            float volume = __instance.MovementContext.CovertMovementVolumeBySpeed * __instance.CalculateStepSoundVolumeSpeedFactor();
-            float range = ___NestedStepSoundSource.MaxDistance * 0.85f;
+            if (__instance?.MovementContext == null || BossPlayers.Instance == null ||
+                BossPlayers.IsPlayerBoss(__instance.ProfileId) || BossPlayers.IsFollowerProfileId(__instance.ProfileId)) return;
 
-            if (BossPlayers.IsPlayerBoss(__instance.ProfileId)) return;
+            float volume = __instance.MovementContext.CovertMovementVolumeBySpeed * __instance.CalculateStepSoundVolumeSpeedFactor();
+            float range = (__instance.NestedStepSoundSource?.MaxDistance ?? 0f) * 0.85f;
 
             foreach (var follower in BossPlayers.GetFollowers())
             {
-                BotOwner bot = follower.GetBot();
-                if (bot == null || FollowerEnemyEnforceSuppression.IsSuppressed(bot)) continue;
+                BotOwner bot = follower?.GetBot();
+                if (bot == null || bot.IsDead || bot.BotState != EBotState.Active || bot.GetPlayer == null ||
+                    bot.EnemiesController == null || bot.BotsGroup == null || bot.Memory == null ||
+                    FollowerEnemyEnforceSuppression.IsSuppressed(bot)) continue;
                 if (bot.ProfileId == __instance.ProfileId) continue;
                 bool knownEnemy = bot.EnemiesController.IsEnemy(__instance) || bot.BotsGroup.IsEnemy(__instance);
                 bool hostileToBossGroup = FollowerAwareness.IsHostileToBossGroupForReaction(bot, __instance);
@@ -251,8 +221,8 @@ namespace pitTeam.Patches
                 }
 
                 Trace(bot, $"FootstepPatch pass src={__instance.ProfileId} dist={distance:F1} power={power:F1}");
-                if (!FollowerSoundAwareness.Owns(bot) || bot.HearingSensor?.IsSoundHeard(position, power, out _) == true)
-                    FollowerAwareness.SoundHeard(bot, __instance, position, distance, AISoundType.step);
+                if (!FollowerSoundAwareness.Owns(bot) || bot.HearingSensor?.IsSoundHeard(position, power, AISoundType.step, out _) == true)
+                    FollowerHearing.PublishStep(bot, __instance, position, distance);
 
             }
         }
@@ -331,7 +301,7 @@ namespace pitTeam.Patches
                     return;
                 }
 
-                bool heardVoice = bot.HearingSensor.IsSoundHeard(__instance.Transform.position, VoiceReactDistance, out var distance);
+                bool heardVoice = bot.HearingSensor.IsSoundHeard(__instance.Transform.position, VoiceReactDistance, AISoundType.step, out var distance);
                 if (FollowerSoundAwareness.Owns(bot))
                 {
                     FollowerSoundAwareness.Observe(bot, __instance, __instance.Transform.position, false, heardVoice);

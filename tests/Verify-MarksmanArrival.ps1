@@ -27,7 +27,7 @@ $commonMethods = @(
 ) | ForEach-Object { Get-ArrivalMethod $commonSource $_ }
 $harness = @'
 #nullable enable
-#pragma warning disable CS0649, CS0414
+#pragma warning disable CS0649, CS0414, CS8625, CS8601
 using System;
 using System.Collections.Generic;
 using UnityEngine;
@@ -65,8 +65,8 @@ namespace UnityEngine.AI {
 }
 public enum BotLogicDecision { holdPosition, goToPoint, goToPointTactical, runToCover, attackMoving, attackMovingWithSuppress, suppressFire, shootFromCover, shootFromPlace, dogFight, heal }
 public class CoreActionResultParams {}
-public struct AICoreActionResult<T,P> { public T Action; public string Reason; public AICoreActionResult(T a,string r){Action=a;Reason=r;} }
-public struct AICoreActionEnd { public string Reason; public bool Value; public AICoreActionEnd(string r,bool v){Reason=r;Value=v;} }
+public class AICoreActionResult<T,P> { public T Action; public string Reason; public AICoreActionResult(T a,string r){Action=a;Reason=r;} }
+public class AICoreActionEnd { public string Reason; public bool Value; public AICoreActionEnd(string r,bool v){Reason=r;Value=v;} public AICoreActionEnd(bool v):this("",v){} }
 public class EnemyInfo { public string ProfileId="woods-enemy"; public bool Valid=true; public Vector3 Anchor=new Vector3(100,0,0); }
 public class PointData { public Vector3 Point; public bool Target=true,Come=true; public bool HaveTarget()=>Target; public void SetPoint(Vector3 p){Point=p;Target=true;} public bool IsCome()=>Come; }
 public class BotMemory { public EnemyInfo GoalEnemy=new EnemyInfo(); public bool IsUnderFire; }
@@ -88,7 +88,7 @@ public static class FollowerCombatCommon {
     public static bool IsRecoveryManeuverReason(string r)=>r.StartsWith("recovery.");
     public static bool IsRecoveryNoCoverReason(string r)=>r.StartsWith("recovery.");
     public static bool WasHitRecently(BotOwner b,float seconds)=>false;
-    public static AICoreActionEnd Continue()=>default;
+    __CONTINUE_METHOD__
 }
 namespace Utils { public static class Utils {
     public static bool Complete=true,Lane=true; public static float NavDistance=10f;
@@ -131,8 +131,8 @@ public class ArrivalCommon {
     public void SetCommittedPosition(Vector3 p,Decision d,float duration){CommittedUntil=Time.time+duration;}
     public void HoldFor(float duration){HoldUntil=Time.time+duration;}
     public AICoreActionEnd EndGoToPoint(bool endWhenEnemyVisibleShootable)=>TravelEnd;
-    public AICoreActionEnd EndRecoveryNoCoverSuppress(string r)=>default;
-    public AICoreActionEnd ShallEndCurrentDecision(Decision d){GenericEnds++;return default;}
+    public AICoreActionEnd EndRecoveryNoCoverSuppress(string r)=>FollowerCombatCommon.Continue();
+    public AICoreActionEnd ShallEndCurrentDecision(Decision d){GenericEnds++;return FollowerCombatCommon.Continue();}
     public void HandleSharedDecisionChanged(Decision d){}
     public void HandleCommittedCoverDecisionChanged(Decision d){}
     public void HandleFollowerSuppressDecisionChanged(Decision d){}
@@ -161,10 +161,10 @@ public class ArrivalSniper {
     private void ClearCommittedCoverAndRepositionState(){ClearFiringPositionArrivalCommitments("clear");}
     private bool ShouldBreakMarksmanPositionMoveForVisibleThreat()=>false;
     private AICoreActionEnd EndMarksmanCommittedRunToCover(string r)=>new AICoreActionEnd("arrivedCommittedCover",true);
-    private AICoreActionEnd EndMarksmanCommittedAttackMoving(string r)=>default;
-    private AICoreActionEnd EndMarksmanPositionMove(string r)=>default;
-    private AICoreActionEnd EndMarksmanRecoveryMovement(Decision d){RecoveryMoves++;return default;}
-    private AICoreActionEnd EndHoldPosition(Decision d){GenericHolds++;return default;}
+    private AICoreActionEnd EndMarksmanCommittedAttackMoving(string r)=>FollowerCombatCommon.Continue();
+    private AICoreActionEnd EndMarksmanPositionMove(string r)=>FollowerCombatCommon.Continue();
+    private AICoreActionEnd EndMarksmanRecoveryMovement(Decision d){RecoveryMoves++;return FollowerCombatCommon.Continue();}
+    private AICoreActionEnd EndHoldPosition(Decision d){GenericHolds++;return FollowerCombatCommon.Continue();}
     private bool ShouldBreakForBossUnderAttack(EnemyInfo e)=>BossEmergency;
     private bool TryGetBossUnderAttackDecision(EnemyInfo e,out Decision d){d=new Decision(BotLogicDecision.goToPoint,"supportBoss");return BossEmergency;}
     private bool TryPreparePressureRecoveryBreak(EnemyInfo e,string reason,out AICoreActionEnd end){end=new AICoreActionEnd(reason,true);if(!CombatCommon.Recovery)return false;TryPrepareBreakDecision(new Decision(BotLogicDecision.runToCover,"recovery.cover"),false,false);return true;}
@@ -182,7 +182,7 @@ public static class MarksmanArrivalChecks {
     private static void Check(bool value,string name){if(!value)throw new Exception(name);checks++;}
     private static ArrivalSniper Fresh(){Time.time=100;UnityEngine.Random.Calls=0;UnityEngine.Random.Duration=2;NavMesh.Samples=0;NavMesh.Available=true;NavMesh.PinnedPoint=null;Utils.Utils.Complete=true;Utils.Utils.Lane=true;Utils.Utils.NavDistance=10;return new ArrivalSniper();}
     private static Decision Travel(bool auto=false)=>new Decision(auto?BotLogicDecision.goToPointTactical:BotLogicDecision.runToCover,auto?"sniper.closeSearch":"sniper.reposition.run");
-    private static Decision SelectPrepared(ArrivalSniper h){var d=h.CombatCommon.Next!.Value;h.DecisionChanged(null,d);return d;}
+    private static Decision SelectPrepared(ArrivalSniper h){var d=h.CombatCommon.Next!;h.DecisionChanged(null,d);return d;}
     private static Decision ReachAdjustment(ArrivalSniper h,Decision adjust){h.BotOwner.Position=h.BotOwner.GoToSomePointData.Point;h.End(adjust);return SelectPrepared(h);}
     public static int Run(){
         var h=Fresh();Check(h.End(Travel()).Value,"RepositionArrival_PreparesSuccessor");var adjust=SelectPrepared(h);
@@ -313,12 +313,14 @@ public static class MarksmanArrivalChecks {
         Check(state.WaitUntil==102&&!state.TryRelease(101.99f)&&state.TryRelease(102),"State_WaitCannotRenew_ExactExpiry");
         Check(!state.TryAdjust(new Vector3(9,0,0)),"State_ReleasedCannotReadjust");state.Reset();
         Check(state.Begin(Vector3.zero,"newEnemy","newSource","prefix"),"State_ResetAllowsSeparateArrival");
+        Check(FollowerCombatCommon.Continue() is { Value: false }, "Continue_ProvidesNonNullInteropResult");
         return checks;
     }
 }
 __ARRIVAL_SOURCE__
 '@
-$harness = $harness.Replace('__COMMON_METHODS__', ($commonMethods -join "`n")).Replace('__SNIPER_METHODS__', ($sniperMethods -join "`n")).Replace('__ARRIVAL_SOURCE__', $arrivalSource.Replace('using System;', '').Replace('using UnityEngine;', ''))
+$continueMethod = [regex]::Match($commonSource, 'public static AICoreActionEnd Continue\(\) => [^;]+;').Value
+$harness = $harness.Replace('__CONTINUE_METHOD__', $continueMethod).Replace('__COMMON_METHODS__', ($commonMethods -join "`n")).Replace('__SNIPER_METHODS__', ($sniperMethods -join "`n")).Replace('__ARRIVAL_SOURCE__', $arrivalSource.Replace('using System;', '').Replace('using UnityEngine;', ''))
 Add-Type -TypeDefinition $harness -Language CSharp
 $count = [MarksmanArrivalChecks]::Run()
 Write-Output "Passed $count Marksman arrival boundary checks against production dispatch/state/planner methods. Actual movement and shooting still require a raid test."

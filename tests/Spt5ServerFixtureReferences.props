@@ -1,0 +1,9 @@
+<Project>
+    <PropertyGroup>
+        <SptReferenceRoot Condition="'$(SptReferenceRoot)' == '' and '$(SptGameRoot)' != ''">$(SptGameRoot)/SPT_Runtime</SptReferenceRoot>
+        <SptReferenceRoot Condition="'$(SptReferenceRoot)' == ''">$(MSBuildThisFileDirectory)../server/refs/5.0.0</SptReferenceRoot>
+    </PropertyGroup>
+    <ItemGroup>
+        <Reference Include="$(SptReferenceRoot)/SPTarkov.Server.Core.dll;$(SptReferenceRoot)/SPTarkov.Common.dll;$(SptReferenceRoot)/SPTarkov.DI.dll;$(SptReferenceRoot)/0Harmony.dll" Private="false" />
+    </ItemGroup>
+</Project>

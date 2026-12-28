@@ -1,5 +1,6 @@
 using EFT;
 using pitTeam.Components;
+using pitTeam.Modules;
 using System;
 using System.Collections.Generic;
 using UnityEngine;
@@ -38,7 +39,7 @@ namespace pitTeam.Utils
          */
         public static CustomNavigationPoint GetClosestCoverPoint(BotOwner botOwner, Vector3 centerPosition, float searchRadius, Func<CustomNavigationPoint, bool>? extraChecks = null, CoverSearchType? searchTypeOverride = null)
         {
-            pitAIBossPlayer boss = botOwner.BotFollower.HaveBoss ? botOwner.BotFollower.BossToFollow as pitAIBossPlayer : null;
+            pitAIBossPlayer boss = botOwner.BotFollower.HaveBoss ? BossPlayers.ResolveBoss(botOwner.BotFollower.BossToFollow) : null;
 
             searchRadius = Math.Min(searchRadius, STATIC_DISTANCE);
             List<CustomNavigationPoint> areaCovers = GetVanillaBackedCandidates(botOwner, centerPosition, searchRadius, null, centerPosition, "ClosestCoverPoint", null, searchTypeOverride);
@@ -61,7 +62,7 @@ namespace pitTeam.Utils
          */
         public static CustomNavigationPoint GetClosestCoverPointBetween(BotOwner botOwner, Vector3 pointA, Vector3 pointB, float safeDistance = 5f, Func<GroupPoint, bool>? eligibilityCheck = null, CoverSearchType? searchTypeOverride = null)
         {
-            pitAIBossPlayer boss = botOwner.BotFollower.HaveBoss ? botOwner.BotFollower.BossToFollow as pitAIBossPlayer : null;
+            pitAIBossPlayer boss = botOwner.BotFollower.HaveBoss ? BossPlayers.ResolveBoss(botOwner.BotFollower.BossToFollow) : null;
 
 
             Vector3 centerPosition = (pointA + pointB) / 2f;
@@ -102,7 +103,7 @@ namespace pitTeam.Utils
             float minForwardDot = 0.1f,
             CoverSearchType? searchTypeOverride = null)
         {
-            pitAIBossPlayer? boss = botOwner.BotFollower.HaveBoss ? botOwner.BotFollower.BossToFollow as pitAIBossPlayer : null;
+            pitAIBossPlayer? boss = botOwner.BotFollower.HaveBoss ? BossPlayers.ResolveBoss(botOwner.BotFollower.BossToFollow) : null;
 
             searchRadius = Math.Min(searchRadius, STATIC_DISTANCE);
 
@@ -188,7 +189,7 @@ namespace pitTeam.Utils
 
             if (points.Count > 0)
             {
-                point = points.PickRandom();
+                point = points[UnityEngine.Random.Range(0, points.Count)];
 
             }
 
@@ -233,7 +234,7 @@ namespace pitTeam.Utils
 
             if (!botOwner.Memory.HaveEnemy) return null;
 
-            pitAIBossPlayer boss = botOwner.BotFollower.HaveBoss ? botOwner.BotFollower.BossToFollow as pitAIBossPlayer : null;
+            pitAIBossPlayer boss = botOwner.BotFollower.HaveBoss ? BossPlayers.ResolveBoss(botOwner.BotFollower.BossToFollow) : null;
 
             List<Vector3> friendsPositions = new List<Vector3>((boss?.Followers?.Count ?? 0) + 1);
             if (boss != null)
@@ -241,7 +242,7 @@ namespace pitTeam.Utils
                 friendsPositions.Add(boss.realPlayer.Transform.position);
                 for (int i = 0; i < boss.Followers.Count; i++)
                 {
-                    BotOwner follower = boss.Followers[i];
+                    BotOwner follower = boss.Followers[i] as BotOwner;
                     if (follower != botOwner)
                     {
                         friendsPositions.Add(follower.GetPlayer.Transform.position);
@@ -309,7 +310,7 @@ namespace pitTeam.Utils
             friendsPositions.Add(boss.realPlayer.Transform.position);
             for (int i = 0; i < boss.Followers.Count; i++)
             {
-                BotOwner follower = boss.Followers[i];
+                BotOwner follower = boss.Followers[i] as BotOwner;
                 if (follower != botOwner)
                 {
                     friendsPositions.Add(follower.GetPlayer.Transform.position);

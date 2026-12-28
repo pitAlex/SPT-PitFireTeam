@@ -45,7 +45,7 @@ namespace pitTeam.Modules
                 }
 
                 _marketPricesRequestInFlight = true;
-                session.RagfairGetPrices(new Callback<Dictionary<string, float>>(HandleMarketPricesReceived));
+                session.RagfairGetPrices(new Action<Result<Il2CppSystem.Collections.Generic.Dictionary<string, float>>>(HandleMarketPricesReceived));
             }
             catch (Exception ex)
             {
@@ -114,7 +114,7 @@ namespace pitTeam.Modules
                    GetFreeArea(equipment.GetSlot(EquipmentSlot.Pockets)?.ContainedItem);
         }
 
-        private static void HandleMarketPricesReceived(Result<Dictionary<string, float>> result)
+        private static void HandleMarketPricesReceived(Result<Il2CppSystem.Collections.Generic.Dictionary<string, float>> result)
         {
             _marketPricesRequestInFlight = false;
             if (!result.Succeed || result.Value == null)
@@ -123,7 +123,7 @@ namespace pitTeam.Modules
                 return;
             }
 
-            _marketPrices = new Dictionary<string, float>(result.Value, StringComparer.Ordinal);
+            _marketPrices = result.Value.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
             _marketPricesUpdatedAt = Time.realtimeSinceStartup;
         }
 
@@ -134,9 +134,9 @@ namespace pitTeam.Modules
                 return Enumerable.Empty<Item>();
             }
 
-            List<Item> items = new List<Item>();
-            item.GetAllItemsNonAlloc(items, false, true);
-            return items;
+            var items = new Il2CppSystem.Collections.Generic.List<Item>();
+            item.GetAllItemsNonAlloc<Item>(items, false, true);
+            return items.ToList();
         }
 
         private static bool ShouldIgnorePriceItem(Item item)

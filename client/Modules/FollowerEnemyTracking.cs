@@ -142,15 +142,38 @@ namespace pitTeam.Modules
             if (pitFireTeam.UseSainFollowerCombat(enemy.Owner) && age <= SearchUpperLimit &&
                 SainGoalEnemyBridge.TryGetRetainedSameGoalEnemy(enemy.Owner, enemy, out _)) return true;
             return contact.ObservedAt >= 0f && age <= SearchUpperLimit &&
-                (age <= RememberSeconds || (contact.SearchActive &&
-                    contact.SearchedAt < contact.ObservedAt));
+                (age <= RememberSeconds || (contact.SearchedAt < contact.ObservedAt &&
+                    (contact.SearchActive || IsHoldingSquadSearch(enemy, contact))));
+        }
+
+        // Keep an independent defender's existing target while a squadmate searches
+        // that report. Never renew the report, promote another target or grant sight.
+        private static bool IsHoldingSquadSearch(EnemyInfo enemy, Contact contact)
+        {
+            var owner = enemy.Owner;
+            if (owner.Memory?.GoalEnemy?.ProfileId != enemy.ProfileId || pitFireTeam.UseSainFollowerCombat(owner))
+                return false;
+            var self = BossPlayers.Instance?.GetFollower(owner);
+            if (self?.CombatIndependent != true || self.GetBoss() is not { } boss) return false;
+            foreach (var other in BossPlayers.GetFollowers())
+            {
+                if (other == null || other == self || other.GetBoss() != boss) continue;
+                var bot = other.GetBot();
+                if (bot == null || bot.IsDead || bot.BotState != EBotState.Active ||
+                    bot.Memory?.GoalEnemy?.ProfileId != enemy.ProfileId) continue;
+                if (Contacts.TryGetValue((bot.ProfileId, enemy.ProfileId), out var search) &&
+                    search.SearchActive && search.ObservedAt == contact.ObservedAt &&
+                    search.SearchedAt < search.ObservedAt) return true;
+            }
+            return false;
         }
 
         public static bool IsSearched(EnemyInfo enemy) => IsRealistic(enemy) &&
             Observe(enemy).ObservedAt >= 0f && Get(enemy).SearchedAt >= Get(enemy).ObservedAt;
 
         public static bool ShouldRetainSearch(EnemyInfo enemy) => IsRealistic(enemy) &&
-            Get(enemy).SearchActive && !IsSearched(enemy) && IsEligible(enemy);
+            !IsSearched(enemy) && IsEligible(enemy) &&
+            (Get(enemy).SearchActive || IsHoldingSquadSearch(enemy, Get(enemy)));
 
         // Passive recording must never sample sensors or refresh evidence.
         public static object Snapshot(BotOwner owner, EnemyInfo enemy)

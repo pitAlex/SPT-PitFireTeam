@@ -1,9 +1,9 @@
 using EFT;
 using HarmonyLib;
-using SPT.Reflection.Patching;
+using SPTushonka.Reflection.Patching;
 using System.Collections.Generic;
 using System.Reflection;
-using Systems.Effects;
+using Il2CppSystems.Effects;
 using UnityEngine;
 
 using pitTeam.Modules;
@@ -29,7 +29,8 @@ namespace pitTeam.Patches
         }
         protected override MethodBase GetTargetMethod()
         {
-            return AccessTools.Method(typeof(EffectsCommutator), "PlayHitEffect");
+            return AccessTools.Method(typeof(EffectsCommutator), nameof(EffectsCommutator.PlayHitEffect),
+                new[] { typeof(EFT.Ballistics.Shot), typeof(PlayerHitInfo) });
         }
 
         [PatchPostfix]
@@ -42,7 +43,7 @@ namespace pitTeam.Patches
             {
                 int totalFollowers = 0;
                 int forwarded = 0;
-                string shooterProfileId = info.PlayerProfileID;
+                string shooterProfileId = info.Player?.iPlayer?.ProfileId;
                 var followers = BossPlayers.GetFollowers();
                 foreach (var follower in followers)
                 {
@@ -65,7 +66,7 @@ namespace pitTeam.Patches
                 }
                 if (EnableReactionTrace)
                 {
-                    Modules.Logger.LogInfo($"[ReactTrace] BulletImpact shooter={info.PlayerProfileID} processed={processed} followers={totalFollowers} forwarded={forwarded} hit={info.HitPoint}");
+                    Modules.Logger.LogInfo($"[ReactTrace] BulletImpact shooter={shooterProfileId} processed={processed} followers={totalFollowers} forwarded={forwarded} hit={info.HitPoint}");
                 }
             }
         }

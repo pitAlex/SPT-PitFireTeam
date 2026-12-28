@@ -4,7 +4,7 @@ using pitTeam.BigBrain;
 using pitTeam.Components;
 using pitTeam.Modules;
 using HarmonyLib;
-using SPT.Reflection.Patching;
+using SPTushonka.Reflection.Patching;
 using System;
 using System.Collections.Generic;
 using System.Reflection;
@@ -427,7 +427,7 @@ namespace pitTeam.Patches
             if (requesterPlayer == null) return false;
 
             const float sphereRadius = 0.4f;
-            RaycastHit[] hits = new RaycastHit[10];
+            var hits = new Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray<RaycastHit>(10);
             Ray ray = requesterPlayer.InteractionRay;
             int hitCount = Physics.SphereCastNonAlloc(ray, sphereRadius, hits, distance, LayersMaskController.PlayerMask);
             if (hitCount <= 0) return false;
@@ -455,11 +455,11 @@ namespace pitTeam.Patches
             return AccessTools.Method(
                 typeof(BotGroupRequestController),
                 "TryActivateOpenDoorRequest",
-                new[] { typeof(IPlayer), typeof(Door), typeof(Action) });
+                new[] { typeof(IPlayer), typeof(Door), typeof(Il2CppSystem.Action) });
         }
 
         [PatchPrefix]
-        private static bool PatchPrefix(ref bool __result, IPlayer requester, Door door, Action completeCallback)
+        private static bool PatchPrefix(ref bool __result, IPlayer requester)
         {
             // Keep player-issued command behavior; block only autonomous AI follower door requests.
             BotOwner requesterBot = requester?.AIData?.BotOwner;

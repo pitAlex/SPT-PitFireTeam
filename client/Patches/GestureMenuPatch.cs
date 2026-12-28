@@ -2,7 +2,8 @@ using EFT.UI.Gestures;
 using EFT;
 using EFT.UI;
 using HarmonyLib;
-using SPT.Reflection.Patching;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
+using SPTushonka.Reflection.Patching;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -13,7 +14,6 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 using GestureAction = EFT.UI.Gestures.GestureBaseItem.PointerClick;
-using GestureMenuItem = EFT.UI.Gestures.GesturesMenu.CG_CreatePhraseGroup;
 
 namespace pitTeam.Patches
 {
@@ -77,8 +77,8 @@ namespace pitTeam.Patches
         [PatchPostfix]
         private static void PatchPostfix(GesturesMenu __instance)
         {
-            var list_0 = (List<GesturesAudioItem>)AccessTools.Field(typeof(GesturesMenu), "_audioItems").GetValue(__instance);
-            var list_1 = (List<GestureBaseItem>)AccessTools.Field(typeof(GesturesMenu), "_allItems").GetValue(__instance);
+            var list_0 = __instance._audioItems;
+            var list_1 = __instance._allItems;
 
             if (!GestureMenuUnsupportedCommandVisibility.ShouldFilter(__instance)) list_0.ForEach(item =>
             {
@@ -91,11 +91,8 @@ namespace pitTeam.Patches
 
                     enemyPhrases.ForEach(phrase =>
                     {
-                        GestureMenuItem @class = new GestureMenuItem();
-                        @class.gesturesMenu_0 = __instance;
-                        @class.isSituational = false;
                         GestureBaseItem gestureBaseItem = item.CreateNewPhrase(phrase, false);
-                        gestureBaseItem.OnPointerClicked.Subscribe(new Action<GestureAction>(@class.method_0));
+                        gestureBaseItem.OnPointerClicked.Subscribe(new Action<GestureAction>(click => __instance.PointerClickedHandler(click, false)));
                         list_1.Add(gestureBaseItem);
                     });
                 }
@@ -108,11 +105,8 @@ namespace pitTeam.Patches
 
                     customPhrases.ForEach(phrase =>
                     {
-                        GestureMenuItem @class = new GestureMenuItem();
-                        @class.gesturesMenu_0 = __instance;
-                        @class.isSituational = false;
                         GestureBaseItem gestureBaseItem = item.CreateNewPhrase((EPhraseTrigger)phrase, false);
-                        gestureBaseItem.OnPointerClicked.Subscribe(new Action<GestureAction>(@class.method_0));
+                        gestureBaseItem.OnPointerClicked.Subscribe(new Action<GestureAction>(click => __instance.PointerClickedHandler(click, false)));
                         list_1.Add(gestureBaseItem);
                     });
 
@@ -126,10 +120,23 @@ namespace pitTeam.Patches
     {
         protected override MethodBase GetTargetMethod()
         {
-            return AccessTools.Method(typeof(GesturesMenu), "CreatePhraseGroup");
+            return AccessTools.Method(typeof(GesturesMenu), nameof(GesturesMenu.CreatePhraseGroup),
+                new[] { typeof(string), typeof(GesturesAudioItem), typeof(Il2CppStructArray<EPhraseTrigger>) });
         }
         [PatchPrefix]
-        private static bool PatchPrefix(GesturesMenu __instance, string localizationKey, GesturesAudioItem groupTemplate, ref EPhraseTrigger[] phrases)
+        private static bool PatchPrefix(GesturesMenu __instance, string localizationKey, ref Il2CppStructArray<EPhraseTrigger> phrases)
+        {
+            EPhraseTrigger[] original = phrases?.ToArray();
+            EPhraseTrigger[] filtered = original;
+            if (!FilterPhraseGroup(__instance, localizationKey, ref filtered))
+                return false;
+
+            if (!ReferenceEquals(original, filtered))
+                phrases = filtered;
+            return true;
+        }
+
+        private static bool FilterPhraseGroup(GesturesMenu __instance, string localizationKey, ref EPhraseTrigger[] phrases)
         {
             if (GestureMenuUnsupportedCommandVisibility.ShouldFilter(__instance))
             {
@@ -232,10 +239,13 @@ namespace pitTeam.Patches
         private static void PatchPostfix(GesturesMenu __instance)
         {
             EInteraction gesture = (EInteraction)CustomGestures.OverThere;
-            GesturesMenuItem gestureItemTemplate = (GesturesMenuItem)AccessTools.Field(typeof(GesturesMenu), "_gestureItemTemplate").GetValue(__instance);
-            BaseTransformSolver gestureContainer = (BaseTransformSolver)AccessTools.Field(typeof(GesturesMenu), "_gestureContainer").GetValue(__instance);
-            List<GesturesMenuItem> gestureItems = (List<GesturesMenuItem>)AccessTools.Field(typeof(GesturesMenu), "_gestureItems").GetValue(__instance);
-            List<GestureBaseItem> list_2 = (List<GestureBaseItem>)AccessTools.Field(typeof(GesturesMenu), "_allItems").GetValue(__instance);
+            // Both native IsPlayerGesture overloads consult this set. The game
+            // also inlines the membership check when handling an interaction.
+            GestureCommands._availablePlayerGestures.Add(gesture);
+            GesturesMenuItem gestureItemTemplate = __instance._gestureItemTemplate;
+            BaseTransformSolver gestureContainer = __instance._gestureContainer;
+            var gestureItems = __instance._gestureItems;
+            var list_2 = __instance._allItems;
 
             GesturesMenuItem gesturesMenuItem = global::UnityEngine.Object.Instantiate<GesturesMenuItem>(gestureItemTemplate, gestureContainer.transform);
             gestureContainer.SetChild(gesturesMenuItem.transform);
@@ -252,7 +262,7 @@ namespace pitTeam.Patches
             gesturesMenuItem.gameObject.SetActive(true);
             gestureItems.Add(gesturesMenuItem);
             list_2.Add(gesturesMenuItem);
-            gesturesMenuItem.OnPointerClicked.Subscribe(new Action<GestureBaseItem.PointerClick>(__instance.CG_CreateGesture));
+            gesturesMenuItem.OnPointerClicked.Subscribe(new Action<GestureBaseItem.PointerClick>(__instance._CreateGesture_b__44_0));
         }
 
         private static void PlaceOverThereWhenRaidLayoutIsFull(BaseTransformSolver container, GesturesMenuItem item, int nativeCount)
@@ -330,12 +340,13 @@ namespace pitTeam.Patches
         private static void PatchPostfix(GesturesMenu __instance)
         {
             GestureMenuUnsupportedCommandVisibility.Track(__instance);
-            var hashSet_1 = (HashSet<EPhraseTrigger>)AccessTools.Field(typeof(GesturesMenu), "_availablePhrases").GetValue(__instance);
-            hashSet_1.Add(EPhraseTrigger.Cooperation);
-            hashSet_1.Add((EPhraseTrigger)CustomPhrases.TeamStatus);
-            hashSet_1.Add((EPhraseTrigger)CustomPhrases.ViewBackpack);
-            hashSet_1.Add((EPhraseTrigger)CustomPhrases.SwapGear);
-            hashSet_1.Add((EPhraseTrigger)CustomPhrases.GiveGear);
+            var phrases = __instance._availablePhrases;
+            if (phrases == null) return;
+            phrases.Add(EPhraseTrigger.Cooperation);
+            phrases.Add((EPhraseTrigger)CustomPhrases.TeamStatus);
+            phrases.Add((EPhraseTrigger)CustomPhrases.ViewBackpack);
+            phrases.Add((EPhraseTrigger)CustomPhrases.SwapGear);
+            phrases.Add((EPhraseTrigger)CustomPhrases.GiveGear);
         }
     }
 
@@ -374,14 +385,11 @@ namespace pitTeam.Patches
 
     internal static class GestureMenuUnsupportedCommandVisibility
     {
-        private static readonly FieldInfo SideField = AccessTools.Field(typeof(GesturesMenu), "_side");
-        private static readonly FieldInfo AudioGroupsField = AccessTools.Field(typeof(GesturesMenu), "_audioItems");
-        private static readonly FieldInfo AllItemsField = AccessTools.Field(typeof(GesturesMenu), "_allItems");
         private static readonly List<WeakReference<GesturesMenu>> TrackedMenus = new List<WeakReference<GesturesMenu>>();
 
         internal static bool ShouldFilter(GesturesMenu menu)
         {
-            return menu != null && ShouldFilterSide((EPlayerSide)SideField.GetValue(menu));
+            return menu != null && ShouldFilterSide(menu._side);
         }
 
         private static bool ShouldFilterSide(EPlayerSide side)
@@ -412,7 +420,7 @@ namespace pitTeam.Patches
                     continue;
                 }
 
-                if (ReferenceEquals(tracked, menu))
+                if (tracked == menu)
                 {
                     return;
                 }
@@ -466,7 +474,7 @@ namespace pitTeam.Patches
 
         private static void ClearPhraseGroups(GesturesMenu menu)
         {
-            if (AudioGroupsField.GetValue(menu) is List<GesturesAudioItem> audioGroups)
+            if (menu._audioItems is { } audioGroups)
             {
                 for (int index = audioGroups.Count - 1; index >= 0; index--)
                 {
@@ -481,17 +489,18 @@ namespace pitTeam.Patches
                 audioGroups.Clear();
             }
 
-            if (AllItemsField.GetValue(menu) is List<GestureBaseItem> allItems)
+            var allItems = menu._allItems;
+            if (allItems == null) return;
+            for (int i = allItems.Count - 1; i >= 0; i--)
             {
-                allItems.RemoveAll(item => item == null || item is GesturesAudioSubItem);
+                var item = allItems[i];
+                if (item == null || item.TryCast<GesturesAudioSubItem>() != null) allItems.RemoveAt(i);
             }
         }
     }
 
     internal class ViewBackpackQuickPanelTextPatch : ModulePatch
     {
-        private static readonly FieldInfo TextField = AccessTools.Field(typeof(GesturesQuickPanel), "_textField");
-        private static readonly FieldInfo QuickCommandObjectField = AccessTools.Field(typeof(GesturesQuickPanel), "_quickCommandObject");
 
         protected override MethodBase GetTargetMethod()
         {
@@ -506,17 +515,16 @@ namespace pitTeam.Patches
                 return;
             }
 
-            if (TextField.GetValue(__instance) is CustomTextMeshProUGUI textField)
+            if (__instance._textField is { } textField)
             {
                 textField.text = CustomGestureText.FollowerInteractionTextUpper(__instance.PrioritizedCommand);
-                CustomGestureText.FitViewBackpackQuickText(textField, QuickCommandObjectField.GetValue(__instance) as GameObject);
+                CustomGestureText.FitViewBackpackQuickText(textField, __instance._quickCommandObject);
             }
         }
     }
 
     internal class ViewBackpackQuickPanelItemTextPatch : ModulePatch
     {
-        private static readonly FieldInfo LabelField = AccessTools.Field(typeof(GesturesQuickPanelItem), "_label");
 
         protected override MethodBase GetTargetMethod()
         {
@@ -531,7 +539,7 @@ namespace pitTeam.Patches
                 return;
             }
 
-            if (LabelField.GetValue(__instance) is CustomTextMeshProUGUI label)
+            if (__instance._label is { } label)
             {
                 label.text = CustomGestureText.FollowerInteractionTextUpper(trigger);
                 CustomGestureText.FitViewBackpackQuickText(label, __instance.gameObject);
@@ -539,160 +547,45 @@ namespace pitTeam.Patches
         }
     }
 
-    internal class CustomPlayerGestureIntPatch : ModulePatch
-    {
-        protected override MethodBase GetTargetMethod()
-        {
-            return AccessTools.Method(typeof(EFT.UI.Gestures.GestureCommands), nameof(EFT.UI.Gestures.GestureCommands.IsPlayerGesture), new[] { typeof(int) });
-        }
-
-        [PatchPrefix]
-        private static bool PatchPrefix(int index, ref bool __result)
-        {
-            if (index != (int)(EInteraction)CustomGestures.OverThere)
-            {
-                return true;
-            }
-
-            __result = true;
-            return false;
-        }
-    }
-
-    internal class CustomPlayerGestureInteractionPatch : ModulePatch
-    {
-        protected override MethodBase GetTargetMethod()
-        {
-            return AccessTools.Method(typeof(EFT.UI.Gestures.GestureCommands), nameof(EFT.UI.Gestures.GestureCommands.IsPlayerGesture), new[] { typeof(EInteraction) });
-        }
-
-        [PatchPrefix]
-        private static bool PatchPrefix(EInteraction gesture, ref bool __result)
-        {
-            if (gesture != (EInteraction)CustomGestures.OverThere)
-            {
-                return true;
-            }
-
-            __result = true;
-            return false;
-        }
-    }
-
     internal class GestureCommandNamePatch : ModulePatch
     {
-        protected override MethodBase GetTargetMethod()
-        {
-            return AccessTools.Method(typeof(EFT.UI.Gestures.GestureCommands), nameof(EFT.UI.Gestures.GestureCommands.GetCommandName), new[] { typeof(int) });
-        }
+        protected override MethodBase GetTargetMethod() =>
+            AccessTools.Method(typeof(GestureCommands), nameof(GestureCommands.GetCommandName), new[] { typeof(int) });
 
         [PatchPrefix]
-        private static bool PatchPrefix(int index, ref string __result)
+        private static bool PatchPrefix(int __0, ref string __result)
         {
-            if (index == (int)EPhraseTrigger.OnRepeatedContact)
-            {
-                __result = GetGestureText("OnRepeatedContact");
-                return false;
-            }
-
-            if (index == (int)CustomPhrases.TeamSplit || index == (int)CustomPhrases.TeamCombine)
-            {
-                __result = GetGestureText(index == (int)CustomPhrases.TeamSplit ? "TeamSplit" : "TeamCombine");
-                return false;
-            }
-
-            if (index == (int)(EPhraseTrigger)CustomPhrases.TeamStatus)
-            {
-                __result = GetGestureText("TeamStatus");
-                return false;
-            }
-
-            if (index == (int)(EPhraseTrigger)CustomPhrases.ViewBackpack)
-            {
-                __result = GetGestureText("ViewBackpack");
-                return false;
-            }
-
-            if (index == (int)(EPhraseTrigger)CustomPhrases.SwapGear)
-            {
-                __result = GetGestureText("SwapGear");
-                return false;
-            }
-
-            if (index == (int)(EPhraseTrigger)CustomPhrases.GiveGear)
-            {
-                __result = GetGestureText("GiveGear");
-                return false;
-            }
-
-            if (index == (int)(EInteraction)CustomGestures.OverThere)
-            {
-                __result = GetGestureText("OverThere");
-                return false;
-            }
-
-            return true;
+            string key = __0 == (int)CustomGestures.OverThere ? "OverThere" : PhraseKey((EPhraseTrigger)__0);
+            if (key == null) return true;
+            __result = pitFireTeam.GetGestureText(key);
+            return false;
         }
 
-        private static string GetGestureText(string key)
+        internal static string? PhraseKey(EPhraseTrigger trigger) => trigger switch
         {
-            return pitFireTeam.GetGestureText(key);
-        }
+            EPhraseTrigger.OnRepeatedContact => "OnRepeatedContact",
+            (EPhraseTrigger)CustomPhrases.TeamStatus => "TeamStatus",
+            (EPhraseTrigger)CustomPhrases.TeamSplit => "TeamSplit",
+            (EPhraseTrigger)CustomPhrases.TeamCombine => "TeamCombine",
+            (EPhraseTrigger)CustomPhrases.ViewBackpack => "ViewBackpack",
+            (EPhraseTrigger)CustomPhrases.SwapGear => "SwapGear",
+            (EPhraseTrigger)CustomPhrases.GiveGear => "GiveGear",
+            _ => null
+        };
     }
 
-    // patch to return friendly name for the new phrases
-    internal class EPhraseTriggerPatch : ModulePatch
+    // The native menu formats its own enum text independently of bound commands.
+    internal class GesturePhraseLabelPatch : ModulePatch
     {
-        protected override MethodBase GetTargetMethod()
-        {
-            return AccessTools.Method(typeof(Enum), "ToString", new Type[] { });
-        }
-        [PatchPrefix]
-        private static bool PatchPrefix(Enum __instance, ref string __result)
-        {
-            if (__instance is EPhraseTrigger trigger)
-            {
-                if (trigger == EPhraseTrigger.OnRepeatedContact)
-                {
-                    __result = pitFireTeam.GetGestureText("OnRepeatedContact");
-                    return false;
-                }
-                else if (trigger == (EPhraseTrigger)CustomPhrases.TeamSplit || trigger == (EPhraseTrigger)CustomPhrases.TeamCombine)
-                {
-                    __result = pitFireTeam.GetGestureText(trigger == (EPhraseTrigger)CustomPhrases.TeamSplit ? "TeamSplit" : "TeamCombine");
-                    return false;
-                }
-                else if (trigger == (EPhraseTrigger)CustomPhrases.TeamStatus)
-                {
-                    __result = pitFireTeam.GetGestureText("TeamStatus");
-                    return false;
-                }
-                else if (trigger == (EPhraseTrigger)CustomPhrases.ViewBackpack)
-                {
-                    __result = pitFireTeam.GetGestureText("ViewBackpack");
-                    return false;
-                }
-                else if (trigger == (EPhraseTrigger)CustomPhrases.SwapGear)
-                {
-                    __result = pitFireTeam.GetGestureText("SwapGear");
-                    return false;
-                }
-                else if (trigger == (EPhraseTrigger)CustomPhrases.GiveGear)
-                {
-                    __result = pitFireTeam.GetGestureText("GiveGear");
-                    return false;
-                }
-            }
-            else if (__instance is EInteraction trigger2)
-            {
-                if (trigger2 == (EInteraction)CustomGestures.OverThere)
-                {
-                    __result = pitFireTeam.GetGestureText("OverThere");
-                    return false;
-                }
-            }
+        protected override MethodBase GetTargetMethod() =>
+            AccessTools.Method(typeof(GesturesAudioSubItem), nameof(GesturesAudioSubItem.Show));
 
-            return true;
+        [PatchPostfix]
+        private static void PatchPostfix(GesturesAudioSubItem __instance)
+        {
+            string key = GestureCommandNamePatch.PhraseKey(__instance.PhraseTrigger);
+            if (key != null && __instance._textField != null)
+                __instance._textField.text = pitFireTeam.GetGestureText(key);
         }
     }
 }

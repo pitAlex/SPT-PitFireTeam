@@ -1,7 +1,9 @@
 using EFT;
 using EFT.InventoryLogic;
+using Diz.LanguageExtensions;
 using HarmonyLib;
-using SPT.Reflection.Patching;
+using pitTeam.Modules;
+using SPTushonka.Reflection.Patching;
 using System;
 using System.Reflection;
 
@@ -13,7 +15,7 @@ namespace pitTeam.Patches
         {
             try
             {
-                if (item == null || item.GetItemComponent<DogtagComponent>() == null)
+                if (BossPlayers.Instance == null || item?.TryCast<Dogtag>() == null)
                 {
                     return false;
                 }
@@ -21,7 +23,7 @@ namespace pitTeam.Patches
                 Slot sourceSlot = item.CurrentAddress?.Container as Slot;
                 if (sourceSlot == null ||
                     sourceSlot.ParentItem is not InventoryEquipment corpseEquipment ||
-                    !ReferenceEquals(sourceSlot.ContainedItem, item) ||
+                    sourceSlot.ContainedItem?.Pointer != item.Pointer ||
                     !string.Equals(sourceSlot.ID, EquipmentSlot.Dogtag.ToString(), StringComparison.Ordinal))
                 {
                     return false;
@@ -42,18 +44,27 @@ namespace pitTeam.Patches
     {
         protected override MethodBase GetTargetMethod()
         {
-            return AccessTools.Method(typeof(EFT.InventoryLogic.ItemController), nameof(EFT.InventoryLogic.ItemController.CanMoveDogtag));
+            // CanMoveDogtag shares a native address with unrelated methods on EFT 48982.
+            return AccessTools.Method(typeof(ItemManipulator), nameof(ItemManipulator.Move),
+                new[] { typeof(Item), typeof(ItemAddress), typeof(ItemController), typeof(bool) });
         }
 
         [PatchPrefix]
-        private static bool PatchPrefix(Item item, ref bool __result)
+        private static bool PatchPrefix(Item item, ref OperationResult<MoveResult> __result)
         {
+            // Move reads item.Parent before validation. A detached item has no
+            // source address and the native getter throws through the IL2CPP hook.
+            if (item != null && item.CurrentAddress == null)
+            {
+                __result = new GameWorld.ItemNotFoundError(item.Id);
+                return false;
+            }
             if (!TeammateCorpseDogtagGuard.IsTeammateCorpseDogtag(item))
             {
                 return true;
             }
 
-            __result = false;
+            __result = new ItemManipulator.ItemManuallyLockedError(item);
             return false;
         }
     }

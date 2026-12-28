@@ -1,4 +1,4 @@
-using BepInEx.Bootstrap;
+using BepInEx.Unity.IL2CPP;
 using Comfort.Common;
 using EFT;
 using EFT.Interactive;
@@ -67,7 +67,7 @@ namespace pitTeam.Modules
             }
 
             patchAttempted = true;
-            if (!Chainloader.PluginInfos.ContainsKey(OrbitPluginId))
+            if (!IL2CPPChainloader.Instance.Plugins.ContainsKey(OrbitPluginId))
             {
                 return;
             }
@@ -119,7 +119,7 @@ namespace pitTeam.Modules
         public static void ClaimFollower(BotOwner bot)
         {
             if (!pitFireTeam.LegacyOptionalModHooksEnabled || bot == null ||
-                !Chainloader.PluginInfos.ContainsKey(OrbitPluginId))
+                !IL2CPPChainloader.Instance.Plugins.ContainsKey(OrbitPluginId))
             {
                 return;
             }

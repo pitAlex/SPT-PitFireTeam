@@ -18,6 +18,15 @@ namespace pitTeam.Patches
         private static readonly ConditionalWeakTable<BotsGroup, GroupState> Groups = new();
         [ThreadStatic] private static Scope current;
 
+        private static bool installed;
+
+        internal static void EnsureInstalled()
+        {
+            if (installed) return;
+            installed = true;
+            Apply(new Harmony("xyz.pit.fireteam"));
+        }
+
         internal static void Apply(Harmony harmony)
         {
             try
@@ -37,7 +46,7 @@ namespace pitTeam.Patches
         private static void Report(BotsGroup __instance, IPlayer enemy, BotOwner reporter, out Scope __state)
         {
             __state = null;
-            if (!BattleRecorder.IsRecordingEnabled || __instance is not BotsGroupPlayer) return;
+            if (!BattleRecorder.IsRecordingEnabled || GroupRelations.Owner(__instance) == null) return;
             try
             {
                 __state = new Scope { Previous = current, Enemy = enemy?.ProfileId, Reporter = reporter?.ProfileId };
@@ -48,7 +57,7 @@ namespace pitTeam.Patches
         private static void Position(BotGroupEnemyInfo __instance, out Scope __state)
         {
             __state = null;
-            if (!BattleRecorder.IsRecordingEnabled || __instance._botGroup is not BotsGroupPlayer) return;
+            if (!BattleRecorder.IsRecordingEnabled || GroupRelations.Owner(__instance._botGroup) == null) return;
             try
             {
                 __state = new Scope { Previous = current, Enemy = __instance.Player?.ProfileId, Reporter = current?.Reporter };
@@ -62,17 +71,17 @@ namespace pitTeam.Patches
             return __exception;
         }
         private static void BeforeWrite(BotsGroup __instance, out float __state) => __state =
-            BattleRecorder.IsRecordingEnabled && __instance is BotsGroupPlayer ? __instance.EnemyLastSeenTimeReal : 0f;
+            BattleRecorder.IsRecordingEnabled && GroupRelations.Owner(__instance) != null ? __instance.EnemyLastSeenTimeReal : 0f;
         private static void AfterWrite(BotsGroup __instance, float __state)
         {
-            if (!BattleRecorder.IsRecordingEnabled || __instance is not BotsGroupPlayer group) return;
+            if (!BattleRecorder.IsRecordingEnabled || GroupRelations.Owner(__instance) is not { } boss) return;
             try
             {
                 BotOwner follower = null;
-                foreach (var candidate in group.Boss.Followers)
-                    if (candidate?.BotsGroup == group && BattleRecorder.IsRecordingFor(candidate)) { follower = candidate; break; }
+                foreach (var candidate in boss.FollowerBots)
+                    if (candidate?.BotsGroup == __instance && BattleRecorder.IsRecordingFor(candidate)) { follower = candidate; break; }
                 if (follower == null) return;
-                var state = Groups.GetOrCreateValue(group);
+                var state = Groups.GetOrCreateValue(__instance);
                 string key = (current?.Enemy ?? "unknown") + ":" + (current?.Reporter ?? "unknown");
                 if (!state.Buckets.TryGetValue(key, out var bucket))
                 {
@@ -82,7 +91,7 @@ namespace pitTeam.Patches
                 if (Time.time < bucket.Next) { bucket.Suppressed++; return; }
                 bucket.Next = Time.time + 2f;
                 BattleRecorder.RecordGroupSightWrite(follower, current?.Enemy, current?.Reporter,
-                    __state, group.EnemyLastSeenTimeReal, Environment.StackTrace, bucket.Suppressed);
+                    __state, __instance.EnemyLastSeenTimeReal, Environment.StackTrace, bucket.Suppressed);
                 bucket.Suppressed = 0;
             }
             catch { /* Recorder instrumentation cannot change native reporting. */ }

@@ -1,3 +1,5 @@
+using Il2CppInterop.Runtime;
+using NativeJson = Newtonsoft.Json.Linq;
 using Arena.UI;
 using Comfort.Common;
 using EFT;
@@ -7,9 +9,10 @@ using EFT.InventoryLogic;
 using EFT.UI;
 using EFT.UI.DragAndDrop;
 using pitTeam.Modules;
-using SPT.Common.Http;
+using SPTushonka.Common.Http;
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using TMPro;
@@ -23,14 +26,16 @@ namespace pitTeam.Patches
 {
     internal partial class OtherPlayerProfileScreenPatch
     {
-        // A repair can be saved server-side even when the live stash cannot be refreshed.
-        // In that case prevent another paid service or staged commit until restart.
-        private static bool RepairStashRefreshRequired;
+        // A lost response or failed refresh can leave the live stash behind the server.
+        internal static bool LoadoutStashRefreshRequired { get; private set; }
+        internal static void RequireStashRefresh() => LoadoutStashRefreshRequired = true;
+        private static bool LoadoutRequestPending;
+        private static bool EditorPanelsReady => LoadoutEditorStashPanel != null && LoadoutEditorEquipmentPanel != null;
 
         private static void ShowLoadoutEditorOverlay(OtherPlayerProfileScreen screen, ResultProfile profile)
         {
             CloseLoadoutEditorOverlay();
-            if (RepairStashRefreshRequired)
+            if (LoadoutStashRefreshRequired)
             {
                 EFT.Communications.NotificationManager.DisplayWarningNotification(
                     GetSocialUiText("LiveStashRefreshFailed"), ENotificationDurationType.Default);
@@ -49,7 +54,7 @@ namespace pitTeam.Patches
                 return;
             }
 
-            GameObject overlayRoot = new GameObject("pitFireTeam_LoadoutEditorOverlay", typeof(RectTransform), typeof(Image));
+            GameObject overlayRoot = new GameObject("pitFireTeam_LoadoutEditorOverlay", Il2CppType.Of<RectTransform>(), Il2CppType.Of<Image>());
             overlayRoot.transform.SetParent(screen.transform, false);
             RectTransform overlayRect = overlayRoot.GetComponent<RectTransform>();
             overlayRect.anchorMin = Vector2.zero;
@@ -63,7 +68,7 @@ namespace pitTeam.Patches
             backdrop.color = new Color(0f, 0f, 0f, 0.55f);
             backdrop.raycastTarget = true;
 
-            GameObject panel = new GameObject("pitFireTeam_LoadoutEditorPanel", typeof(RectTransform), typeof(Image));
+            GameObject panel = new GameObject("pitFireTeam_LoadoutEditorPanel", Il2CppType.Of<RectTransform>(), Il2CppType.Of<Image>());
             panel.transform.SetParent(overlayRoot.transform, false);
             RectTransform panelRect = panel.GetComponent<RectTransform>();
             panelRect.anchorMin = Vector2.zero;
@@ -77,7 +82,7 @@ namespace pitTeam.Patches
             panelImage.color = new Color(0f, 0f, 0f, 0.86f);
             panelImage.raycastTarget = true;
 
-            GameObject header = new GameObject("pitFireTeam_LoadoutEditorHeader", typeof(RectTransform), typeof(Image));
+            GameObject header = new GameObject("pitFireTeam_LoadoutEditorHeader", Il2CppType.Of<RectTransform>(), Il2CppType.Of<Image>());
             header.transform.SetParent(panel.transform, false);
             RectTransform headerRect = header.GetComponent<RectTransform>();
             headerRect.anchorMin = new Vector2(0f, 1f);
@@ -114,7 +119,7 @@ namespace pitTeam.Patches
                 closeRect.anchoredPosition = new Vector2(-6f, 0f);
             }
 
-            closeButton.onClick.AddListener(new UnityAction(CloseLoadoutEditorOverlay));
+            closeButton.onClick.AddListener(new Action(CloseLoadoutEditorOverlay));
 
             CreateOverlayText(
                 "pitFireTeam_LoadoutEditorSubtitle",
@@ -146,7 +151,19 @@ namespace pitTeam.Patches
                 new Vector2(0f, 64f),
                 new Vector2(-10f, -104f));
 
-            TryBuildLoadoutEditorPanels(profile, leftSection, rightSection);
+            try
+            {
+                TryBuildLoadoutEditorPanels(profile, leftSection, rightSection);
+            }
+            catch (Exception ex)
+            {
+                pitFireTeam.Log.LogError($"[UI] Failed to initialize the loadout editor: {ex}");
+                LoadoutEditorOverlayRoot = overlayRoot;
+                CloseLoadoutEditorOverlay();
+                EFT.Communications.NotificationManager.DisplayWarningNotification(
+                    GetSocialUiText("LoadoutEditorSaveFailed"), ENotificationDurationType.Default);
+                return;
+            }
 
             DefaultUIButton cancelButton = CreateOverlayButton(buttonTemplate, panel.transform, Vector2.zero, new Vector2(180f, 36f));
             cancelButton.name = "pitFireTeam_LoadoutEditorCancelButton";
@@ -164,6 +181,7 @@ namespace pitTeam.Patches
 
             DefaultUIButton doneButton = CreateOverlayButton(buttonTemplate, panel.transform, Vector2.zero, new Vector2(180f, 36f));
             doneButton.name = "pitFireTeam_LoadoutEditorDoneButton";
+            doneButton.Interactable = EditorPanelsReady;
             doneButton.SetRawText(GetSocialUiText("Save"), 20);
             doneButton.OnClick.RemoveAllListeners();
             doneButton.OnClick.AddListener(async () =>
@@ -191,7 +209,7 @@ namespace pitTeam.Patches
             Vector2 offsetMin,
             Vector2 offsetMax)
         {
-            GameObject section = new GameObject(name, typeof(RectTransform), typeof(Image));
+            GameObject section = new GameObject(name, Il2CppType.Of<RectTransform>(), Il2CppType.Of<Image>());
             section.transform.SetParent(parent, false);
             RectTransform sectionRect = section.GetComponent<RectTransform>();
             sectionRect.anchorMin = anchorMin;
@@ -204,7 +222,7 @@ namespace pitTeam.Patches
             sectionImage.color = new Color(0f, 0f, 0f, 0.46f);
             sectionImage.raycastTarget = true;
 
-            GameObject contentRoot = new GameObject($"{name}_Content", typeof(RectTransform));
+            GameObject contentRoot = new GameObject($"{name}_Content", Il2CppType.Of<RectTransform>());
             contentRoot.transform.SetParent(section.transform, false);
             RectTransform contentRect = contentRoot.GetComponent<RectTransform>();
             contentRect.anchorMin = Vector2.zero;
@@ -223,7 +241,7 @@ namespace pitTeam.Patches
             Vector2 offsetMin,
             Vector2 offsetMax)
         {
-            GameObject dividerObject = new GameObject(name, typeof(RectTransform), typeof(Image));
+            GameObject dividerObject = new GameObject(name, Il2CppType.Of<RectTransform>(), Il2CppType.Of<Image>());
             dividerObject.transform.SetParent(parent, false);
             RectTransform rect = dividerObject.GetComponent<RectTransform>();
             rect.anchorMin = anchorMin;
@@ -317,6 +335,8 @@ namespace pitTeam.Patches
 
             OpenLoadoutEditorInsurance(profile.AccountId);
 
+            // EFT checks the repair controller separately from menu visibility.
+            // Reserve kit charges against the staged stash until the server confirms the repair.
             itemUiContext.Configure(
                 editorInventoryController,
                 editorProfile,
@@ -329,7 +349,8 @@ namespace pitTeam.Patches
                 ECursorResult.ShowCursor,
                 null,
                 editorProfile.Inventory.Equipment,
-                null);
+                null,
+                repairController: new EFT.Repairing.RepairController(editorProfile, ActiveProfileSession));
 
             TryBuildLoadoutEditorStashPanel(leftSection, editorProfile, editorInventoryController);
             TryBuildLoadoutEditorFollowerPanel(profile, rightSection, itemUiContext, editorProfile, editorInventoryController);
@@ -470,7 +491,6 @@ namespace pitTeam.Patches
                     fakeStash,
                     editorInventoryController,
                     stashContext,
-                    false,
                     null,
                     SimpleStashPanel.EStashSearchAvailability.Unavailable,
                     null,
@@ -516,7 +536,9 @@ namespace pitTeam.Patches
                     throw new InvalidOperationException($"equipmentTemplate={(equipmentTemplate != null)}, equipmentView={(equipmentView != null)}, followerController={(editorInventoryController != null)}");
                 }
 
-                EFT.InventoryLogic.ItemContext equipmentContext = new LoadoutEditorEquipmentRootContext(EItemViewType.InventoryDuringMatching);
+                // Native DefaultItemContext.CreateChild retains Source. A managed override
+                // of EmptyItemContext is bypassed when the native slot views create children.
+                var equipmentContext = new DefaultItemContext(equipmentView, EItemViewType.InventoryDuringMatching);
                 LoadoutEditorEquipmentContext = equipmentContext;
 
                 ComplexStashPanel equipmentPanelRoot = GameObject.Instantiate(equipmentTemplate, rightSection, false);
@@ -612,35 +634,15 @@ namespace pitTeam.Patches
 
         private static void HideLoadoutEditorContainerSlot(ComplexStashPanel panelRoot, EquipmentSlot slot)
         {
-            if (panelRoot == null)
-            {
-                return;
-            }
+            // The interop dictionary does not implement System.Collections.Generic.IDictionary.
+            var views = panelRoot._containersPanel?._slotViews
+                ?? throw new InvalidOperationException("Missing native equipment slots.");
+            if (!views.TryGetValue(slot, out var view) || view == null) return;
 
-            try
-            {
-                ContainersPanel containersPanel = ComplexStashPanelContainersPanelField?.GetValue(panelRoot) as ContainersPanel;
-                if (containersPanel == null)
-                {
-                    return;
-                }
-
-                IDictionary<EquipmentSlot, SlotView> slotViews =
-                    ContainersPanelDictionaryField?.GetValue(containersPanel) as IDictionary<EquipmentSlot, SlotView>;
-                if (slotViews == null || !slotViews.TryGetValue(slot, out SlotView slotView) || slotView == null)
-                {
-                    return;
-                }
-
-                slotView.Close();
-                GameObject.Destroy(slotView.gameObject);
-                slotViews.Remove(slot);
-            }
-            catch (Exception ex)
-            {
-                pitFireTeam.Log.LogError($"[UI] Failed to hide loadout editor container slot '{slot}'.");
-                pitFireTeam.Log.LogError(ex);
-            }
+            view.gameObject.SetActive(false);
+            view.Close();
+            views.Remove(slot);
+            GameObject.Destroy(view.gameObject);
         }
 
         private static void SetLoadoutEditorEquipmentHeader(Transform panelRoot, string headerTitle)
@@ -766,7 +768,7 @@ namespace pitTeam.Patches
             float fontSize,
             Color color)
         {
-            GameObject textObject = new GameObject(name, typeof(RectTransform), typeof(CustomTextMeshProUGUI));
+            GameObject textObject = new GameObject(name, Il2CppType.Of<RectTransform>(), Il2CppType.Of<CustomTextMeshProUGUI>());
             textObject.transform.SetParent(parent, false);
             RectTransform textRect = textObject.GetComponent<RectTransform>();
             textRect.anchorMin = Vector2.zero;
@@ -786,6 +788,9 @@ namespace pitTeam.Patches
 
         internal static void CloseLoadoutEditorOverlay()
         {
+            if (LoadoutEditorOverlayRoot == null && LoadoutEditorProfile == null
+                && LoadoutEditorEquipmentPanel == null && LoadoutEditorStashPanel == null) return;
+
             CloseLoadoutEditorChildWindows();
 
             if (LoadoutEditorEquipmentPanel != null)
@@ -842,7 +847,7 @@ namespace pitTeam.Patches
                 return;
             }
 
-            GameObject overlayRoot = new GameObject("pitFireTeam_ProfileRecoveryOverlay", typeof(RectTransform), typeof(Image));
+            GameObject overlayRoot = new GameObject("pitFireTeam_ProfileRecoveryOverlay", Il2CppType.Of<RectTransform>(), Il2CppType.Of<Image>());
             overlayRoot.transform.SetParent(screen.transform, false);
             RectTransform overlayRect = overlayRoot.GetComponent<RectTransform>();
             overlayRect.anchorMin = Vector2.zero;
@@ -856,7 +861,7 @@ namespace pitTeam.Patches
             backdrop.color = new Color(0f, 0f, 0f, 0.58f);
             backdrop.raycastTarget = true;
 
-            GameObject panel = new GameObject("pitFireTeam_ProfileRecoveryPanel", typeof(RectTransform), typeof(Image));
+            GameObject panel = new GameObject("pitFireTeam_ProfileRecoveryPanel", Il2CppType.Of<RectTransform>(), Il2CppType.Of<Image>());
             panel.transform.SetParent(overlayRoot.transform, false);
             RectTransform panelRect = panel.GetComponent<RectTransform>();
             panelRect.anchorMin = new Vector2(0.5f, 0.5f);
@@ -869,7 +874,7 @@ namespace pitTeam.Patches
             panelImage.color = new Color(0.02f, 0.02f, 0.02f, 0.98f);
             panelImage.raycastTarget = true;
 
-            GameObject header = new GameObject("pitFireTeam_ProfileRecoveryHeader", typeof(RectTransform), typeof(Image));
+            GameObject header = new GameObject("pitFireTeam_ProfileRecoveryHeader", Il2CppType.Of<RectTransform>(), Il2CppType.Of<Image>());
             header.transform.SetParent(panel.transform, false);
             RectTransform headerRect = header.GetComponent<RectTransform>();
             headerRect.anchorMin = new Vector2(0f, 1f);
@@ -901,7 +906,7 @@ namespace pitTeam.Patches
                 closeRect.anchoredPosition = new Vector2(-6f, 0f);
             }
 
-            closeButton.onClick.AddListener(new UnityAction(CloseProfileRecoveryOverlay));
+            closeButton.onClick.AddListener(new Action(CloseProfileRecoveryOverlay));
 
             string body = string.IsNullOrWhiteSpace(notice.Message)
                 ? GetSocialUiText("ProfileRecoveredBody")
@@ -1015,7 +1020,7 @@ namespace pitTeam.Patches
 
         private static async Task SaveLoadoutEditorAsync(ResultProfile profile)
         {
-            if (profile == null
+            if (!EditorPanelsReady || profile == null
                 || LoadoutEditorProfile?.Inventory?.Equipment == null
                 || ItemUiContext.Instance == null)
             {
@@ -1034,7 +1039,7 @@ namespace pitTeam.Patches
 
             try
             {
-                EnsureRepairStashRefreshReady();
+                EnsureLoadoutStashReady();
                 JsonType.FlatItem[] serializedEquipment = Singleton<EFT.ItemFactory>.Instance.TreeToFlatItems(
                     new Item[] { CreateSanitizedLoadoutEditorSaveEquipment() });
                 if (serializedEquipment == null || serializedEquipment.Length == 0)
@@ -1049,34 +1054,19 @@ namespace pitTeam.Patches
                 {
                     Modules.Logger.LogInfo("[UI] No real loadout editor changes detected; closing without teammate default commit.");
                     CloseLoadoutEditorOverlay();
-                    RefreshCurrentTeammateLoadoutSelector(profile);
+                    RefreshCurrentTeammateLoadoutPreview(profile);
                     return;
                 }
 
                 Modules.Logger.LogInfo("[UI] Prepared server-authoritative real loadout commit.");
 
-                string responseJson = await Task.Run(() => RequestHandler.PostJson(
-                    DefaultEquipmentRoute,
-                    SerializeBody(new FriendlyTeammateDefaultEquipmentRequest
-                    {
-                        aid = profile.AccountId,
-                        items = serializedEquipment,
-                        playerStashItems = serializedPlayerStash,
-                        realItemCommit = true
-                    })));
-
-                FriendlyTeammateBodyResponse<FriendlyTeammateDefaultEquipmentResponse> response =
-                    DeserializeBodySuccess<FriendlyTeammateDefaultEquipmentResponse>(responseJson);
-
-                // The server save is authoritative. This reconciles the currently open client
-                // profile with the server-saved stash snapshot so a restart is not needed.
-                ApplyServerDefaultEquipmentPlayerStashChanges(response?.data);
+                await CommitDefaultEquipmentAsync(profile.AccountId, serializedEquipment, serializedPlayerStash);
 
                 ActiveTeammateLoadoutId = DefaultLoadoutId;
                 ActiveTeammateLoadoutName = DefaultLoadoutName;
 
                 CloseLoadoutEditorOverlay();
-                RefreshCurrentTeammateLoadoutSelector(profile);
+                RefreshCurrentTeammateLoadoutPreview(profile);
                 MarkSquadRosterDirty(profile.AccountId);
 
             }
@@ -1086,8 +1076,11 @@ namespace pitTeam.Patches
             }
         }
 
+        private static bool LoadoutEditorBusy;
+
         private static void SetLoadoutEditorBusy(bool busy)
         {
+            LoadoutEditorBusy = busy;
             try
             {
                 if (LoadoutEditorOverlayRoot != null)
@@ -1124,10 +1117,53 @@ namespace pitTeam.Patches
                 savedStashItems);
         }
 
-        private static void EnsureRepairStashRefreshReady()
+        private static void EnsureLoadoutStashReady()
         {
-            if (RepairStashRefreshRequired)
-                throw CreateLiveStashRefreshException("A previous teammate repair stash refresh failed; restart the game before further loadout changes.");
+            if (LoadoutStashRefreshRequired)
+                throw CreateLiveStashRefreshException("A previous inventory change could not be reconciled.");
+            if (LoadoutRequestPending)
+                throw new InvalidOperationException(GetSocialUiText("LoadoutEditorSaveFailed"));
+        }
+
+        // A definite rejection leaves the draft editable. After an ambiguous response
+        // or a failed local refresh the server may already have moved the items.
+        internal static async Task PostLoadoutChangeAsync<T>(string route, object request, Action<T> apply) where T : class
+        {
+            EnsureLoadoutStashReady();
+            LoadoutRequestPending = true;
+            bool awaitingConfirmation = false;
+            try
+            {
+                string body = await Task.Run(() => SerializeBody(request));
+                awaitingConfirmation = true;
+                string json = await Task.Run(() => RequestHandler.PostJson(route, body));
+                var response = Utils.GameJson.Deserialize<FriendlyTeammateBodyResponse<T>>(json)
+                    ?? throw new InvalidDataException("Empty loadout response.");
+                if (response.err != 0)
+                {
+                    awaitingConfirmation = false;
+                    throw new InvalidOperationException(response.errmsg ?? GetSocialUiText("LoadoutEditorSaveFailed"));
+                }
+
+                apply(response.data ?? throw new InvalidDataException("Missing loadout response data."));
+            }
+            catch (Exception ex) when (awaitingConfirmation)
+            {
+                LoadoutStashRefreshRequired = true;
+                pitFireTeam.Log.LogError($"[UI] Cannot confirm loadout change on '{route}': {ex}");
+                throw new InvalidOperationException(GetSocialUiText("LiveStashRefreshFailed"), ex);
+            }
+            finally
+            {
+                LoadoutRequestPending = false;
+            }
+        }
+
+        private static void ApplyInventoryChanges(EFT.ProfileUpdatesHandler updater, EFT.StashChangesResponse delta)
+        {
+            // The full SPT 5 profile update also runs AddNewQuestNotes. These
+            // responses only describe inventory and have no quest controller.
+            updater.ApplyStashChanges(delta, new Il2CppSystem.Collections.Generic.Dictionary<EAreaType, HideoutAreaStashInfo>());
         }
 
         internal static void ApplyServerSavedPlayerStash(
@@ -1154,7 +1190,7 @@ namespace pitTeam.Patches
                 throw new InvalidOperationException("Active player stash was unavailable for live refresh.");
             }
 
-            if (activeInventoryController is EFT.InventoryLogic.OfflineInventoryController profileInventoryController)
+            if (activeInventoryController?.TryCast<EFT.InventoryLogic.OfflineInventoryController>() is { } profileInventoryController)
             {
                 try
                 {
@@ -1172,8 +1208,9 @@ namespace pitTeam.Patches
                         activeProfile,
                         profileInventoryController,
                         null,
+                        null,
                         ragFair);
-                    ((EFT.IProfileUpdatesHandler)updater).UpdateProfile(new EFT.ProfileChanges { Stash = delta });
+                    ApplyInventoryChanges(updater, delta);
                     if (!PlayerStashMatchesSavedSnapshot(activeProfile, savedStashItems))
                     {
                         throw CreateLiveStashRefreshException(
@@ -1214,7 +1251,7 @@ namespace pitTeam.Patches
             InventoryController activeInventoryController,
             JsonType.FlatItem[] savedStashItems)
         {
-            EFT.ItemFactory.FlatItemsToResultTree tree = Singleton<EFT.ItemFactory>.Instance.FlatItemsToTree(savedStashItems, false, null);
+            EFT.ItemFactory.FlatItemsToTreeResult tree = Singleton<EFT.ItemFactory>.Instance.FlatItemsToTree(savedStashItems, false, null);
             if (tree.DeserializationErrors != null && tree.DeserializationErrors.Count > 0)
             {
                 foreach (var error in tree.DeserializationErrors)
@@ -1238,16 +1275,21 @@ namespace pitTeam.Patches
             Inventory activeInventory = activeProfile.Inventory;
             activeInventory.Stash = savedStash;
             activeInventoryController.ReplaceInventory(activeInventory);
-            if (!ReferenceEquals(activeInventoryController.Inventory?.Stash, savedStash)
-                || savedStash.Parent?.GetOwner() != activeInventoryController)
+            if (activeInventoryController.Inventory?.Stash != savedStash
+                || savedStash.Parent?.GetOwner()?.Pointer != activeInventoryController.Pointer)
             {
                 throw CreateLiveStashRefreshException(
                     "Server-saved player stash could not be attached to the active inventory controller.");
             }
 
+            if (!PlayerStashMatchesSavedSnapshot(activeProfile, savedStashItems))
+                throw CreateLiveStashRefreshException("Rebuilt stash does not match the saved inventory.");
+
             if (Singleton<EFT.Hideout.HideoutRepresentation>.Instantiated)
             {
-                Singleton<EFT.Hideout.HideoutRepresentation>.Instance.method_24();
+                var hideout = Singleton<EFT.Hideout.HideoutRepresentation>.Instance;
+                hideout.RecalculatePlayerItems();
+                hideout.CalculateTraderRequirements(true);
             }
 
             foreach (Item item in EnumerateLoadoutEditorItemTree(savedStash))
@@ -1260,9 +1302,9 @@ namespace pitTeam.Patches
 
         private static void RememberActiveBackendInventoryController(EFT.IEftSession session, InventoryController inventoryController)
         {
-            if (inventoryController is EFT.InventoryLogic.OfflineInventoryController backendController
+            if (inventoryController?.TryCast<EFT.InventoryLogic.OfflineInventoryController>() is { } backendController
                 && session?.Profile != null
-                && ReferenceEquals(backendController.Profile, session.Profile))
+                && backendController.Profile?.Pointer == session.Profile.Pointer)
             {
                 ActiveProfileBackendInventoryController = backendController;
             }
@@ -1272,14 +1314,15 @@ namespace pitTeam.Patches
             Profile activeProfile,
             InventoryController preferredController)
         {
-            if (preferredController is EFT.InventoryLogic.OfflineInventoryController)
+            var offline = preferredController?.TryCast<EFT.InventoryLogic.OfflineInventoryController>();
+            if (offline != null)
             {
-                return preferredController;
+                return offline;
             }
 
             if (activeProfile != null
                 && ActiveProfileBackendInventoryController?.Profile != null
-                && ReferenceEquals(ActiveProfileBackendInventoryController.Profile, activeProfile))
+                && ActiveProfileBackendInventoryController.Profile.Pointer == activeProfile.Pointer)
             {
                 return ActiveProfileBackendInventoryController;
             }
@@ -1338,30 +1381,12 @@ namespace pitTeam.Patches
                     return new FailedResult("This teammate loadout item must remain on teammate equipment to be repaired", 0);
                 }
 
-                string responseJson = await Task.Run(() => RequestHandler.PostJson(
-                    RepairEquipmentRoute,
-                    SerializeBody(new FriendlyTeammateRepairEquipmentRequest
-                    {
-                        aid = ViewedProfile.AccountId,
-                        target = itemToRepair.Id,
-                        repairKitsInfo = repairKitsInfo
-                    })));
-
-                FriendlyTeammateBodyResponse<FriendlyTeammateRepairEquipmentResponse> response =
-                    DeserializeBodySuccess<FriendlyTeammateRepairEquipmentResponse>(responseJson);
-                FriendlyTeammateRepairEquipmentResponse data = response?.data;
-                if (data == null)
+                await SubmitLoadoutRepairAsync(itemToRepair, new FriendlyTeammateRepairEquipmentRequest
                 {
-                    return new FailedResult("The teammate repair response was empty", 0);
-                }
-
-                ApplyLoadoutEditorRepairResult(itemToRepair, data);
-                ApplyServerRepairPlayerStashChanges(data, repairKitsInfo);
-                ApplyServerRepairLoadoutEditorStashChanges(data);
-                SyncLoadoutEditorRepairKitsFromActiveProfile(repairKitsInfo);
-                // Kit resource synchronization can change the staged stash after its delta is applied.
-                // Capture the final state so the next repair does not re-commit unchanged equipment.
-                CaptureLoadoutEditorInitialState(LoadoutEditorProfile);
+                    aid = ViewedProfile.AccountId,
+                    target = itemToRepair.Id,
+                    repairKitsInfo = repairKitsInfo
+                });
                 MarkSquadRosterDirty(ViewedProfile.AccountId);
                 return SuccessfulResult.New;
             }
@@ -1369,7 +1394,7 @@ namespace pitTeam.Patches
             {
                 pitFireTeam.Log.LogError("[UI] Failed to repair teammate loadout equipment.");
                 pitFireTeam.Log.LogError(ex);
-                return new FailedResult("Failed to repair teammate loadout item", 0);
+                return new FailedResult(LoadoutStashRefreshRequired ? GetSocialUiText("LiveStashRefreshFailed") : "Failed to repair teammate loadout item", 0);
             }
             finally
             {
@@ -1387,7 +1412,7 @@ namespace pitTeam.Patches
             SetLoadoutEditorBusy(true);
             try
             {
-                EnsureRepairStashRefreshReady();
+                EnsureLoadoutStashReady();
                 IResult prepareResult = await PrepareLoadoutEditorRepairTargetAsync(itemToRepair.Id);
                 if (prepareResult.Failed)
                 {
@@ -1399,28 +1424,13 @@ namespace pitTeam.Patches
                     return new FailedResult("This teammate loadout item must remain on teammate equipment to be repaired", 0);
                 }
 
-                string responseJson = await Task.Run(() => RequestHandler.PostJson(
-                    RepairEquipmentRoute,
-                    SerializeBody(new FriendlyTeammateRepairEquipmentRequest
-                    {
-                        aid = ViewedProfile.AccountId,
-                        target = itemToRepair.Id,
-                        traderId = traderId,
-                        repairCount = repairItem.Count
-                    })));
-
-                FriendlyTeammateBodyResponse<FriendlyTeammateRepairEquipmentResponse> response =
-                    DeserializeBodySuccess<FriendlyTeammateRepairEquipmentResponse>(responseJson);
-                FriendlyTeammateRepairEquipmentResponse data = response?.data;
-                if (data == null)
+                await SubmitLoadoutRepairAsync(itemToRepair, new FriendlyTeammateRepairEquipmentRequest
                 {
-                    return new FailedResult("The teammate trader repair response was empty", 0);
-                }
-
-                ApplyLoadoutEditorRepairResult(itemToRepair, data);
-                ApplyServerRepairPlayerStashChanges(data);
-                ApplyServerRepairLoadoutEditorStashChanges(data);
-                CaptureLoadoutEditorInitialState(LoadoutEditorProfile);
+                    aid = ViewedProfile.AccountId,
+                    target = itemToRepair.Id,
+                    traderId = traderId,
+                    repairCount = repairItem.Count
+                });
                 MarkSquadRosterDirty(ViewedProfile.AccountId);
                 return SuccessfulResult.New;
             }
@@ -1428,7 +1438,7 @@ namespace pitTeam.Patches
             {
                 pitFireTeam.Log.LogError("[UI] Failed to repair teammate loadout equipment with trader.");
                 pitFireTeam.Log.LogError(ex);
-                return new FailedResult("Failed to repair teammate loadout item", 0);
+                return new FailedResult(LoadoutStashRefreshRequired ? GetSocialUiText("LiveStashRefreshFailed") : "Failed to repair teammate loadout item", 0);
             }
             finally
             {
@@ -1438,7 +1448,8 @@ namespace pitTeam.Patches
 
         private static async Task<IResult> PrepareLoadoutEditorRepairTargetAsync(string targetItemId, RepairItem[] repairKitsInfo = null)
         {
-            if (RepairStashRefreshRequired)
+            if (!EditorPanelsReady) return new FailedResult(GetSocialUiText("LoadoutEditorSaveFailed"), 0);
+            if (LoadoutStashRefreshRequired)
                 return new FailedResult(GetSocialUiText("LiveStashRefreshFailed"), 0);
             if (InsurancePurchaseBusy || InsuranceRefreshRequiredForAid != null)
                 return new FailedResult(GetSocialUiText("FollowerInsuranceRefreshRequired"), 0);
@@ -1484,7 +1495,7 @@ namespace pitTeam.Patches
 
             try
             {
-                EnsureRepairStashRefreshReady();
+                EnsureLoadoutStashReady();
                 JsonType.FlatItem[] serializedEquipment = Singleton<EFT.ItemFactory>.Instance.TreeToFlatItems(
                     new Item[] { CreateSanitizedLoadoutEditorSaveEquipment() });
                 if (serializedEquipment == null || serializedEquipment.Length == 0)
@@ -1496,41 +1507,34 @@ namespace pitTeam.Patches
                 RestoreNativeRepairKitReservationForCommit(serializedPlayerStash, repairKitsInfo);
 
                 Modules.Logger.LogInfo("[UI] Saving pending teammate loadout editor changes before a paid service.");
-                string responseJson = await Task.Run(() => RequestHandler.PostJson(
-                    DefaultEquipmentRoute,
-                    SerializeBody(new FriendlyTeammateDefaultEquipmentRequest
-                    {
-                        aid = profile.AccountId,
-                        items = serializedEquipment,
-                        playerStashItems = serializedPlayerStash,
-                        realItemCommit = true
-                    })));
-
-                FriendlyTeammateBodyResponse<FriendlyTeammateDefaultEquipmentResponse> response =
-                    DeserializeBodySuccess<FriendlyTeammateDefaultEquipmentResponse>(responseJson);
-
-                bool appliedDelta = ApplyServerDefaultEquipmentPlayerStashChanges(response?.data);
-                if (appliedDelta)
-                {
-                    CaptureLoadoutEditorInitialState(LoadoutEditorProfile);
-                }
-                else
-                {
-                    ApplyServerSavedLoadoutEditorStash(response?.data?.playerStashItems);
-                }
+                await CommitDefaultEquipmentAsync(profile.AccountId, serializedEquipment, serializedPlayerStash);
+                CaptureLoadoutEditorInitialState(LoadoutEditorProfile);
 
                 ActiveTeammateLoadoutId = DefaultLoadoutId;
                 ActiveTeammateLoadoutName = DefaultLoadoutName;
-                RefreshCurrentTeammateLoadoutSelector(profile);
+                RefreshCurrentTeammateLoadoutPreview(profile);
                 MarkSquadRosterDirty(profile.AccountId);
                 return SuccessfulResult.New;
             }
             catch (Exception ex)
             {
-                pitFireTeam.Log.LogError("[UI] Failed to save pending teammate loadout editor changes before a paid service.");
-                pitFireTeam.Log.LogError(ex);
+                pitFireTeam.Log.LogError($"[UI] Failed to save pending changes before a paid service: {ex}");
                 return new FailedResult(ex.Message ?? GetSocialUiText("LoadoutEditorSaveFailed"), 0);
             }
+        }
+
+        private static Task SubmitLoadoutRepairAsync(Item item, FriendlyTeammateRepairEquipmentRequest request)
+        {
+            return PostLoadoutChangeAsync<FriendlyTeammateRepairEquipmentResponse>(RepairEquipmentRoute, request, data =>
+            {
+                if (data.itemId != request.target || !data.durability.HasValue || !data.maxDurability.HasValue)
+                    throw new InvalidDataException("Missing or mismatched teammate repair result.");
+                ApplyLoadoutEditorRepairResult(item, data);
+                ApplyServerRepairPlayerStashChanges(data, request.repairKitsInfo);
+                ApplyServerRepairLoadoutEditorStashChanges(data);
+                SyncLoadoutEditorRepairKitsFromActiveProfile(request.repairKitsInfo);
+                CaptureLoadoutEditorInitialState(LoadoutEditorProfile);
+            });
         }
 
         private static void ApplyLoadoutEditorRepairResult(Item itemToRepair, FriendlyTeammateRepairEquipmentResponse response)
@@ -1547,28 +1551,23 @@ namespace pitTeam.Patches
             itemToRepair.RaiseRefreshEvent(true, true);
         }
 
-        private static bool ApplyServerDefaultEquipmentPlayerStashChanges(FriendlyTeammateDefaultEquipmentResponse response)
+        private static Task CommitDefaultEquipmentAsync(string accountId, JsonType.FlatItem[] equipment, JsonType.FlatItem[] stash)
         {
-            if (response?.playerStashItems != null && response.playerStashItems.Length > 0)
-            {
-                ApplyServerSavedPlayerStash(response.playerStashItems);
-                ApplyCommittedInsurance(response);
-                return true;
-            }
-
-            // Compatibility fallback for older servers that only returned item-granular changes.
-            EnsureRepairStashRefreshReady();
-            if (TryApplyPlayerStashDelta(
-                    response?.playerNewStashItems,
-                    response?.playerChangedStashItems,
-                    response?.playerDeletedStashItemIds,
-                    "real loadout commit"))
-            {
-                ApplyCommittedInsurance(response);
-                return true;
-            }
-
-            return false;
+            return PostLoadoutChangeAsync<FriendlyTeammateDefaultEquipmentResponse>(
+                DefaultEquipmentRoute, new FriendlyTeammateDefaultEquipmentRequest
+                {
+                    aid = accountId,
+                    items = equipment,
+                    playerStashItems = stash,
+                    realItemCommit = true
+                }, response =>
+                {
+                    if (!response.realItemCommit || response.playerStashItems == null || response.playerStashItems.Length == 0)
+                        throw new InvalidDataException("Missing confirmed default equipment commit or saved stash.");
+                    ApplyServerSavedPlayerStash(response.playerStashItems);
+                    ApplyCommittedInsurance(response);
+                    Modules.Logger.LogInfo("[UI] Teammate loadout saved and live stash synchronized.");
+                });
         }
 
         private static void ApplyServerRepairPlayerStashChanges(
@@ -1597,7 +1596,7 @@ namespace pitTeam.Patches
             {
                 // The repair already committed server-side. Never permit another paid service
                 // or staged save against a client stash that could not be refreshed.
-                RepairStashRefreshRequired = true;
+                LoadoutStashRefreshRequired = true;
                 throw;
             }
         }
@@ -1620,9 +1619,9 @@ namespace pitTeam.Patches
             {
                 string itemId = changedItem?._id.ToString();
                 if (string.IsNullOrWhiteSpace(itemId) || !selectedIds.Contains(itemId) || !seenIds.Add(itemId)
-                    || !(changedItem.upd?.JToken?["RepairKit"]?["Resource"] is Newtonsoft.Json.Linq.JToken resourceToken)
-                    || (resourceToken.Type != Newtonsoft.Json.Linq.JTokenType.Float
-                        && resourceToken.Type != Newtonsoft.Json.Linq.JTokenType.Integer))
+                    || !(changedItem.upd?.JToken?["RepairKit"]?["Resource"] is NativeJson.JToken resourceToken)
+                    || (resourceToken.Type != NativeJson.JTokenType.Float
+                        && resourceToken.Type != NativeJson.JTokenType.Integer))
                 {
                     return false;
                 }
@@ -1703,15 +1702,13 @@ namespace pitTeam.Patches
                     activeProfile,
                     profileInventoryController,
                     null,
+                    null,
                     ActiveProfileSession?.RagFair);
-                ((EFT.IProfileUpdatesHandler)updater).UpdateProfile(new EFT.ProfileChanges
+                ApplyInventoryChanges(updater, new EFT.StashChangesResponse
                 {
-                    Stash = new EFT.StashChangesResponse
-                    {
-                        @new = newItems,
-                        change = changedItems,
-                        del = deletedItems
-                    }
+                    @new = newItems,
+                    change = changedItems,
+                    del = deletedItems
                 });
 
                 return true;
@@ -1788,7 +1785,7 @@ namespace pitTeam.Patches
                         continue;
                     }
 
-                    changedItem.upd.ParseJsonTo(typeof(Item), editorItem, Array.Empty<Newtonsoft.Json.JsonConverter>());
+                    changedItem.upd.ParseJsonTo(Il2CppType.Of<Item>(), editorItem, Array.Empty<Newtonsoft.Json.JsonConverter>());
                     editorItem.RaiseRefreshEvent(false, true);
                 }
 
@@ -1843,7 +1840,7 @@ namespace pitTeam.Patches
             {
                 savedStashItems = NormalizePlayerStashSnapshot(savedStashItems, LoadoutEditorProfile.Inventory.Stash.Id);
                 JsonType.FlatItem[] editorStashItems = RemoveLoadoutEditorEquipmentItemsFromSavedStash(savedStashItems);
-                EFT.ItemFactory.FlatItemsToResultTree tree = Singleton<EFT.ItemFactory>.Instance.FlatItemsToTree(editorStashItems, false, null);
+                EFT.ItemFactory.FlatItemsToTreeResult tree = Singleton<EFT.ItemFactory>.Instance.FlatItemsToTree(editorStashItems, false, null);
                 string stashRootId = editorStashItems[0]._id.ToString();
                 if (!tree.Items.TryGetValue(stashRootId, out Item savedRoot) || !(savedRoot is EFT.InventoryLogic.Stash savedStash))
                 {
@@ -1957,7 +1954,7 @@ namespace pitTeam.Patches
                     continue;
                 }
 
-                if (PlacementChanged(entry.Value, savedItem))
+                if (PlacementMismatch(entry.Value, savedItem) != null)
                 {
                     deleteCandidates.Add(entry.Key);
                     addCandidates.Add(entry.Key);
@@ -2185,12 +2182,47 @@ namespace pitTeam.Patches
             }
         }
 
-        private static bool PlacementChanged(JsonType.FlatItem current, JsonType.FlatItem saved)
+        private static string PlacementMismatch(JsonType.FlatItem current, JsonType.FlatItem saved)
         {
-            return !string.Equals(current._tpl.ToString(), saved._tpl.ToString(), StringComparison.OrdinalIgnoreCase)
-                || !string.Equals(GetParentId(current), GetParentId(saved), StringComparison.OrdinalIgnoreCase)
-                || !string.Equals(current.slotId, saved.slotId, StringComparison.Ordinal)
-                || !JsonTokenEquals(current.location, saved.location);
+            if (!string.Equals(current._tpl.ToString(), saved._tpl.ToString(), StringComparison.OrdinalIgnoreCase))
+                return $"template live={current._tpl}, saved={saved._tpl}";
+            if (!string.Equals(GetParentId(current), GetParentId(saved), StringComparison.OrdinalIgnoreCase))
+                return $"parent live={GetParentId(current)}, saved={GetParentId(saved)}";
+            if (!string.Equals(current.slotId, saved.slotId, StringComparison.Ordinal))
+                return $"slot live={current.slotId}, saved={saved.slotId}";
+            if (!JsonTokenEquals(current.location, saved.location, gridLocation: true))
+                return $"location live={current.location?.JToken?.ToString(Newtonsoft.Json.Formatting.None)}, saved={saved.location?.JToken?.ToString(Newtonsoft.Json.Formatting.None)}";
+            return null;
+        }
+
+        // EFT's grid serializer writes ItemRotation names. SPT's ItemLocation
+        // writes the corresponding numbers. Work on a copy, never on a live
+        // item or the snapshot used to rebuild a stash.
+        private static System.Text.Json.Nodes.JsonNode ComparableGridLocation(NativeJson.JToken location)
+        {
+            var node = System.Text.Json.Nodes.JsonNode.Parse(location.ToString(Newtonsoft.Json.Formatting.None));
+            if (node is not System.Text.Json.Nodes.JsonObject grid || grid["x"] == null || grid["y"] == null)
+                return node;
+
+            if (grid["r"] is System.Text.Json.Nodes.JsonValue rotation && rotation.TryGetValue<string>(out string name))
+            {
+                if (name == nameof(ItemRotation.Horizontal)) grid["r"] = (int)ItemRotation.Horizontal;
+                else if (name == nameof(ItemRotation.Vertical)) grid["r"] = (int)ItemRotation.Vertical;
+            }
+
+            // SPT may also send the same orientation as a boolean. Only
+            // discard it when both fields express the same known value.
+            if (grid["rotation"] is System.Text.Json.Nodes.JsonValue flag && flag.TryGetValue<bool>(out bool vertical) &&
+                grid["r"] is System.Text.Json.Nodes.JsonValue value && value.TryGetValue<int>(out int orientation) &&
+                orientation == (int)(vertical ? ItemRotation.Vertical : ItemRotation.Horizontal))
+                grid.Remove("rotation");
+
+            // Initial server stashes may mark a cell as searched. EFT's
+            // LocationInGrid has only x, y and r. Preserve an explicit false.
+            if (grid["isSearched"] is System.Text.Json.Nodes.JsonValue searched &&
+                searched.TryGetValue<bool>(out bool known) && known)
+                grid.Remove("isSearched");
+            return grid;
         }
 
         private static string GetParentId(JsonType.FlatItem item)
@@ -2198,16 +2230,30 @@ namespace pitTeam.Patches
             return item?.parentId?.ToString();
         }
 
-        private static bool JsonTokenEquals(UnparsedData left, UnparsedData right)
+        private static bool JsonTokenEquals(UnparsedData left, UnparsedData right, bool gridLocation = false)
         {
-            Newtonsoft.Json.Linq.JToken leftToken = left?.JToken;
-            Newtonsoft.Json.Linq.JToken rightToken = right?.JToken;
+            NativeJson.JToken leftToken = left?.JToken;
+            NativeJson.JToken rightToken = right?.JToken;
             if (IsNullOrEmptyJson(leftToken) && IsNullOrEmptyJson(rightToken))
             {
                 return true;
             }
 
-            return Newtonsoft.Json.Linq.JToken.DeepEquals(leftToken, rightToken);
+            if (NativeJson.JToken.DeepEquals(leftToken, rightToken)) return true;
+
+            // EFT writes resource values as floats. The server may serialize the
+            // same value as an integer. Compare exact JSON values, without an
+            // epsilon or coercing strings, missing fields or changed quantities.
+            if (leftToken == null || rightToken == null || leftToken.Type != rightToken.Type ||
+                (leftToken.Type != NativeJson.JTokenType.Object && leftToken.Type != NativeJson.JTokenType.Array))
+                return false;
+
+            if (gridLocation && leftToken.Type == NativeJson.JTokenType.Object)
+                return System.Text.Json.Nodes.JsonNode.DeepEquals(ComparableGridLocation(leftToken), ComparableGridLocation(rightToken));
+
+            using var live = System.Text.Json.JsonDocument.Parse(leftToken.ToString(Newtonsoft.Json.Formatting.None));
+            using var saved = System.Text.Json.JsonDocument.Parse(rightToken.ToString(Newtonsoft.Json.Formatting.None));
+            return System.Text.Json.JsonElement.DeepEquals(live.RootElement, saved.RootElement);
         }
 
         private static bool PlayerStashMatchesSavedSnapshot(
@@ -2220,27 +2266,42 @@ namespace pitTeam.Patches
 
             JsonType.FlatItem[] liveItems = Singleton<EFT.ItemFactory>.Instance.TreeToFlatItems(
                 new Item[] { activeProfile.Inventory.Stash });
+            return StashItemsMatch(liveItems, savedStashItems, kitUpdExceptions);
+        }
+
+        private static bool StashItemsMatch(
+            JsonType.FlatItem[] liveItems, JsonType.FlatItem[] savedStashItems, HashSet<string> kitUpdExceptions = null)
+        {
             if (liveItems == null || liveItems.Length != savedStashItems.Length)
             {
+                pitFireTeam.Log.LogWarning($"[UI] Stash item count differs: live={liveItems?.Length}, saved={savedStashItems.Length}.");
                 return false;
             }
 
             Dictionary<string, JsonType.FlatItem> liveById = ToFlatItemDictionary(liveItems);
             Dictionary<string, JsonType.FlatItem> savedById = ToFlatItemDictionary(savedStashItems);
-            if (liveById.Count != savedById.Count)
+            if (liveById.Count != liveItems.Length || savedById.Count != savedStashItems.Length)
             {
+                pitFireTeam.Log.LogWarning("[UI] Stash snapshot contains a missing or duplicate item ID.");
                 return false;
             }
 
             foreach (KeyValuePair<string, JsonType.FlatItem> savedEntry in savedById)
             {
-                if (!liveById.TryGetValue(savedEntry.Key, out JsonType.FlatItem liveItem)
-                    || PlacementChanged(liveItem, savedEntry.Value)
-                    || (kitUpdExceptions?.Contains(savedEntry.Key) != true
-                        && !JsonTokenEquals(liveItem.upd, savedEntry.Value.upd)))
+                string mismatch;
+                if (!liveById.TryGetValue(savedEntry.Key, out JsonType.FlatItem liveItem))
+                    mismatch = "missing item";
+                else
                 {
-                    return false;
+                    mismatch = PlacementMismatch(liveItem, savedEntry.Value);
+                    if (mismatch == null && kitUpdExceptions?.Contains(savedEntry.Key) != true &&
+                        !JsonTokenEquals(liveItem.upd, savedEntry.Value.upd))
+                        mismatch = "item properties";
+                    if (mismatch == null) continue;
                 }
+
+                pitFireTeam.Log.LogWarning($"[UI] Stash mismatch for {savedEntry.Key} ({savedEntry.Value._tpl}): {mismatch}.");
+                return false;
             }
 
             return true;
@@ -2252,25 +2313,28 @@ namespace pitTeam.Patches
             return new InvalidOperationException(GetSocialUiText("LiveStashRefreshFailed"));
         }
 
-        private static bool IsNullOrEmptyJson(Newtonsoft.Json.Linq.JToken token)
+        private static bool IsNullOrEmptyJson(NativeJson.JToken token)
         {
             return token == null
-                || token.Type == Newtonsoft.Json.Linq.JTokenType.Null
-                || (token.Type == Newtonsoft.Json.Linq.JTokenType.Object && !token.HasValues);
+                || token.Type == NativeJson.JTokenType.Null
+                || (token.Type == NativeJson.JTokenType.Object && !token.HasValues);
         }
 
         private static InventoryEquipment CreateSanitizedLoadoutEditorSaveEquipment()
         {
             InventoryEquipment equipment = LoadoutEditorProfile?.Inventory?.Equipment;
-            if (equipment == null)
+            if (!EditorPanelsReady || equipment == null)
             {
-                throw new InvalidOperationException("Loadout editor equipment was unavailable for save.");
+                throw new InvalidOperationException(GetSocialUiText("LoadoutEditorSaveFailed"));
             }
 
             using var gridOrder = InventoryGridOrderScope.ForItem(equipment);
             InventoryEquipment sanitizedEquipment = equipment.CloneItemWithSameId() as InventoryEquipment;
             InventoryGridOrderScope.VerifyClone(equipment, sanitizedEquipment);
-            SanitizeLoadoutEditorEquipment(sanitizedEquipment);
+            // Never strip gear silently if quick-move or another UI populated a hidden slot.
+            if (!pitFireTeam.IsFollowerLoadoutRealisticMode()
+                && sanitizedEquipment.GetSlot(EquipmentSlot.SecuredContainer)?.ContainedItem != null)
+                throw new InvalidOperationException(GetSocialUiText("LoadoutEditorSaveFailed"));
             return sanitizedEquipment;
         }
 
@@ -2427,8 +2491,8 @@ namespace pitTeam.Patches
                 if (item?._id == null || !string.Equals(item._id.ToString(), kitId, StringComparison.OrdinalIgnoreCase))
                     continue;
 
-                var correctedUpd = (Newtonsoft.Json.Linq.JObject)item.upd.JToken.DeepClone();
-                ((Newtonsoft.Json.Linq.JObject)correctedUpd["RepairKit"])["Resource"] =
+                var correctedUpd = (NativeJson.JObject)item.upd.JToken.DeepClone();
+                ((NativeJson.JObject)correctedUpd["RepairKit"])["Resource"] =
                     baselineKit.upd.JToken["RepairKit"]["Resource"].DeepClone();
                 item.upd = new UnparsedData { JToken = correctedUpd };
                 serializedStash[index] = item;
@@ -2445,18 +2509,15 @@ namespace pitTeam.Patches
         {
             resourceChange = null;
             if (baseline == null || current == null
-                || !string.Equals(baseline._tpl.ToString(), current._tpl.ToString(), StringComparison.OrdinalIgnoreCase)
-                || !string.Equals(GetParentId(baseline), GetParentId(current), StringComparison.OrdinalIgnoreCase)
-                || !string.Equals(baseline.slotId, current.slotId, StringComparison.Ordinal)
-                || !JsonTokenEquals(baseline.location, current.location)
-                || !(baseline.upd?.JToken is Newtonsoft.Json.Linq.JObject beforeUpd)
-                || !(current.upd?.JToken is Newtonsoft.Json.Linq.JObject afterUpd)
-                || !(beforeUpd["RepairKit"] is Newtonsoft.Json.Linq.JObject beforeKit)
-                || !(afterUpd["RepairKit"] is Newtonsoft.Json.Linq.JObject afterKit)
-                || (beforeKit["Resource"]?.Type != Newtonsoft.Json.Linq.JTokenType.Float
-                    && beforeKit["Resource"]?.Type != Newtonsoft.Json.Linq.JTokenType.Integer)
-                || (afterKit["Resource"]?.Type != Newtonsoft.Json.Linq.JTokenType.Float
-                    && afterKit["Resource"]?.Type != Newtonsoft.Json.Linq.JTokenType.Integer))
+                || PlacementMismatch(baseline, current) != null
+                || !(baseline.upd?.JToken is NativeJson.JObject beforeUpd)
+                || !(current.upd?.JToken is NativeJson.JObject afterUpd)
+                || !(beforeUpd["RepairKit"] is NativeJson.JObject beforeKit)
+                || !(afterUpd["RepairKit"] is NativeJson.JObject afterKit)
+                || (beforeKit["Resource"]?.Type != NativeJson.JTokenType.Float
+                    && beforeKit["Resource"]?.Type != NativeJson.JTokenType.Integer)
+                || (afterKit["Resource"]?.Type != NativeJson.JTokenType.Float
+                    && afterKit["Resource"]?.Type != NativeJson.JTokenType.Integer))
                 return false;
 
             float beforeResource = beforeKit["Resource"].ToObject<float>();
@@ -2470,9 +2531,9 @@ namespace pitTeam.Patches
                 || Math.Abs(afterResource - expectedResource) > tolerance)
                 return false;
 
-            var normalizedAfter = (Newtonsoft.Json.Linq.JObject)afterUpd.DeepClone();
-            ((Newtonsoft.Json.Linq.JObject)normalizedAfter["RepairKit"])["Resource"] = beforeKit["Resource"].DeepClone();
-            if (!Newtonsoft.Json.Linq.JToken.DeepEquals(beforeUpd, normalizedAfter))
+            var normalizedAfter = (NativeJson.JObject)afterUpd.DeepClone();
+            ((NativeJson.JObject)normalizedAfter["RepairKit"])["Resource"] = beforeKit["Resource"].DeepClone();
+            if (!NativeJson.JToken.DeepEquals(beforeUpd, normalizedAfter))
                 return false;
 
             resourceChange = $"resource={beforeResource}->{afterResource} requested={requestedAmount}";
@@ -2513,10 +2574,7 @@ namespace pitTeam.Patches
             }
 
             return string.Equals(left._id.ToString(), right._id.ToString(), StringComparison.OrdinalIgnoreCase)
-                && string.Equals(left._tpl.ToString(), right._tpl.ToString(), StringComparison.OrdinalIgnoreCase)
-                && string.Equals(GetParentId(left), GetParentId(right), StringComparison.OrdinalIgnoreCase)
-                && string.Equals(left.slotId, right.slotId, StringComparison.Ordinal)
-                && JsonTokenEquals(left.location, right.location)
+                && PlacementMismatch(left, right) == null
                 && JsonTokenEquals(left.upd, right.upd);
         }
 
@@ -2563,7 +2621,7 @@ namespace pitTeam.Patches
             public string[] playerDeletedStashItemIds { get; set; }
         }
 
-        private static void RefreshCurrentTeammateLoadoutSelector(ResultProfile profile)
+        private static void RefreshCurrentTeammateLoadoutPreview(ResultProfile profile)
         {
             if (profile == null
                 || LoadoutSelector == null
@@ -2575,26 +2633,9 @@ namespace pitTeam.Patches
                 return;
             }
 
-            InventoryClothingSelectionPanel loadoutPanel = LoadoutSelector.GetComponent<InventoryClothingSelectionPanel>();
-            FriendlyTeammateProfileOptions options = TryLoadProfileOptions(profile.AccountId);
-            if (loadoutPanel == null || options == null)
-            {
-                return;
-            }
-
-            DisplayLoadoutOptions(
-                ActiveProfileScreen,
-                profile,
-                ActiveProfileInventoryController,
-                ActiveProfileSession,
-                loadoutPanel,
-                ActiveProfilePlayerModelWindow,
-                options);
-
             RefreshPlayerVisualization(
                 profile,
                 ActiveProfileInventoryController,
-                ActiveProfileSession,
                 ActiveProfilePlayerModelWindow);
         }
     }

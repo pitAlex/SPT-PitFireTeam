@@ -173,7 +173,7 @@ namespace pitTeam.BigBrain.Actions
             }
 
             botOwner.Steering.LookToPoint(target);
-            aiming.SetTarget(target);
+            aiming.SetTarget(new BotAimTarget(target, false, ELookObstacleType.None));
             botOwner.AimingManager.NodeUpdate();
 
             FollowerCombatActionBase.TryGetCurrentShotVector(botOwner, out fireOrigin, out aimDirection);

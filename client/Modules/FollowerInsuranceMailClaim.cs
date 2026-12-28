@@ -1,4 +1,8 @@
+using System.Text.Json.Nodes;
+using System.Text.Json;
+using pitTeam.Utils;
 using System;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
@@ -7,20 +11,19 @@ using EFT;
 using EFT.InventoryLogic;
 using EFT.InventoryLogic.Operations;
 using JsonType;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
-using SPT.Common.Http;
+using SPTushonka.Common.Http;
 
 namespace pitTeam.Modules
 {
     // Add only authoritative coverage for this completed mail move, never replace player policies.
     internal static class FollowerInsuranceMailClaim
     {
-        internal static HashSet<string> ClaimedIds(object[] commands, Profile profile)
+        internal static HashSet<string> ClaimedIds(Il2CppReferenceArray<Il2CppSystem.Object> commands, Profile profile)
         {
             var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             if (commands == null || profile?.Inventory == null) return ids;
-            var claims = commands.OfType<MoveOperation.MoveCommand>().Where(command =>
+            var claims = commands.Select(command => command?.TryCast<MoveOperation.MoveCommand>()).Where(command =>
+                command != null &&
                 command.FromOwner?.Type == EOwnerType.Mail && (command.ToOwner == null
                 || (command.ToOwner.Type == EOwnerType.Profile && command.ToOwner.Id == profile.Id))).ToArray();
             if (claims.Length == 0) return ids;
@@ -42,7 +45,7 @@ namespace pitTeam.Modules
         {
             var profile = session.Profile;
             var insurance = session.InsuranceCompany;
-            string payload = JsonConvert.SerializeObject(new { ItemIds = claimedIds.ToArray() });
+            string payload = GameJson.Serialize(new { ItemIds = claimedIds.ToArray() });
             var request = Task.Run(() => RequestHandler.PostJson(
                 "/singleplayer/pitfireteam/insurance/mail-claimed", payload));
             while (!request.IsCompleted) yield return null;
@@ -51,9 +54,9 @@ namespace pitTeam.Modules
                 if (request.IsFaulted) throw request.Exception;
                 if (request.IsCanceled || !ReferenceEquals(session.Profile, profile)
                     || !ReferenceEquals(session.InsuranceCompany, insurance)) yield break;
-                var body = JObject.Parse(request.Result);
-                if (body["err"]?.Value<int?>() != 0) throw new InvalidOperationException("Mail insurance refresh failed.");
-                var policies = body["data"]?.ToObject<List<Policy>>() ?? new List<Policy>();
+                var body = JsonNode.Parse(request.Result);
+                if (body["err"]?.GetValue<int>() != 0) throw new InvalidOperationException("Mail insurance refresh failed.");
+                var policies = body["data"]?.Deserialize<List<Policy>>(GameJson.Options) ?? new List<Policy>();
                 int applied = Apply(session, profile, claimedIds, policies);
                 if (applied > 0) Logger.LogInfo($"[FollowerInsurance:MailDisplay] refreshed={applied}");
             }

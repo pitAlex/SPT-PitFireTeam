@@ -12,6 +12,15 @@ using pitTeam.Patches;
 using pitTeam.Utils;
 using SPT.Reflection.Patching;
 using UnityEngine;
+// The reference selection methods in this fixture still use managed nullable fields.
+namespace Il2CppSystem {
+    public sealed class Nullable<T> where T : struct {
+        public static implicit operator T?(Nullable<T> empty) => empty == null ? throw new NullReferenceException() : (T?)null;
+    }
+}
+public static class MedicalInterop {
+    public static T? AsNullable<T>(this T? value) where T : struct => value;
+}
 namespace UnityEngine {
     public static class Time { public static float time=100; }
     public static class Mathf { public const float Epsilon=float.Epsilon; public static float Max(float a,float b)=>Math.Max(a,b); }
@@ -78,6 +87,7 @@ namespace EFT {
         public ActiveHealthController ActiveHealthController=>HealthController;
         public class MedsController:IQuickUseItem {
             public Player _player; public Meds Item; public bool _failedToApply;
+            public bool FailedToApply { get => _failedToApply; set => _failedToApply = value; }
             public FirearmsAnimator _firearmsAnimator=new FirearmsAnimator();
             public MedsInHandsOperation CurrentOperation;
             public class MedsInHandsOperation {

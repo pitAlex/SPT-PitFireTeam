@@ -1,3 +1,5 @@
+using System.Text.Json.Nodes;
+using System.Text.Json;
 using Comfort.Common;
 using EFT;
 using EFT.InventoryLogic;
@@ -6,14 +8,13 @@ using pitTeam.Components;
 using pitTeam.Modules;
 using pitTeam.Utils;
 using HarmonyLib;
-using Newtonsoft.Json.Linq;
-using SPT.Common.Http;
-using SPT.Common.Utils;
-using SPT.Reflection.Patching;
+using SPTushonka.Common.Http;
+using SPTushonka.Common.Utils;
+using SPTushonka.Reflection.Il2Cpp;
+using SPTushonka.Reflection.Patching;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Linq;
 using System.Reflection;
 using System.Threading;
@@ -24,13 +25,17 @@ using IProfileData = GetProfileDataParams;
 using ProfileEndPoint = EFT.ClientBackendSession;
 using ProfileEndPointHelper = JsonType.BackendUrls;
 using ProfileResult = EFT.ProfileDescriptor;
+using NativeRequestParameters = Il2CppSystem.Collections.Generic.Dictionary<string, Il2CppSystem.Object>;
+using NativeProfileDescriptors = Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray<EFT.ProfileDescriptor>;
 using spawnPosition = PositionNote;
+using NativeStopwatch = Il2CppSystem.Diagnostics.Stopwatch;
 
 namespace pitTeam.Patches
 {
     internal class CancelToken : ITokenGetter
     {
         CancellationTokenSource cancelSource;
+        readonly Il2CppSystem.Threading.CancellationTokenSource nativeSource = new Il2CppSystem.Threading.CancellationTokenSource();
         public CancelToken()
         {
             cancelSource = new CancellationTokenSource();
@@ -44,7 +49,11 @@ namespace pitTeam.Patches
         public void Cancel()
         {
             cancelSource.Cancel();
+            using var attachment = MainThread.AttachToIl2Cpp();
+            nativeSource.Cancel();
         }
+
+        public Il2CppSystem.Threading.CancellationToken NativeToken => nativeSource.Token;
     }
 
     internal partial class BotsControllerPatch : ModulePatch
@@ -74,13 +83,13 @@ namespace pitTeam.Patches
                 return new List<BotDetails>();
             }
 
-            var token = JToken.Parse(json);
-            if (token.Type == JTokenType.Array)
+            var token = JsonNode.Parse(json);
+            if (token is JsonArray)
             {
-                return token.ToObject<List<BotDetails>>() ?? new List<BotDetails>();
+                return token.Deserialize<List<BotDetails>>(GameJson.Options) ?? new List<BotDetails>();
             }
 
-            var response = token.ToObject<FriendlyTeammateBodyResponse<List<BotDetails>>>();
+            var response = token.Deserialize<FriendlyTeammateBodyResponse<List<BotDetails>>>(GameJson.Options);
             if (response?.err != 0)
             {
                 throw new InvalidOperationException(
@@ -98,172 +107,26 @@ namespace pitTeam.Patches
             return groupPoint.CorePointInGame;
         }
 
-        private BotsGroup GetPlayerGroup(pitAIBossPlayer player, BotOwner bt, BotZone zn, int groupSize = 0)
+        private BotsGroup GetPlayerGroup(pitAIBossPlayer player, BotOwner bot, BotZone zone, int groupSize = 0)
         {
             if (player.bossGroup != null) return player.bossGroup;
-
-            BotSpawner botSpawnerClass = Controller.BotSpawner;
-
-            var botGame = botSpawnerClass.BotGame;
-
-            var spawnGroups = botSpawnerClass.Groups;
-            var deadBodiesController = botSpawnerClass._deadBodiesController;
-            var allPlayers = botSpawnerClass._allPlayers;
-
-            bool _freeForAll = true;
-
-            WildSpawnType sptBear = WildSpawnType.pmcBEAR;
-            WildSpawnType sptUsec = WildSpawnType.pmcUSEC;
-
-            WildSpawnType roleh;
-            bool sameSideFriendly = false;
-
-            if (player.realPlayer.Side == EPlayerSide.Bear)
-            {
-                roleh = sptBear;
-            }
-            else if (player.realPlayer.Side == EPlayerSide.Usec)
-            {
-                roleh = sptUsec;
-            }
-            else
-            {
-                roleh = WildSpawnType.assault;
-            }
-
-            GetSameSideFriendly(roleh, player.realPlayer.Side, out sameSideFriendly);
-
-            EPlayerSide side = player.realPlayer.Side;
-
-            BotsGroup botsGroup;
-
-            List<BotOwner> list = new List<BotOwner>();
-
-            if (side != EPlayerSide.Savage)
-            {
-                // botsGroup take on the values of the inital bot, attempt to prevent the group from being hostile to the player
-                bt.Settings.FileSettings.Mind.ENEMY_BY_GROUPS_PMC_PLAYERS = side != EPlayerSide.Savage ? false : true;
-                bt.Settings.FileSettings.Mind.ENEMY_BY_GROUPS_SAVAGE_PLAYERS = side == EPlayerSide.Savage ? false : true;
-
-                var old_reasons = bt.Settings.FileSettings.Mind.VALID_REASONS_TO_ADD_ENEMY;
-
-                bt.Settings.FileSettings.Mind.USE_ADD_TO_ENEMY_VALIDATION = true;
-                bt.Settings.FileSettings.Mind.VALID_REASONS_TO_ADD_ENEMY = new EBotEnemyCause[] { };
-
-                bt.Settings.FileSettings.Mind.DEFAULT_SAVAGE_BEHAVIOUR = EWarnBehaviour.AlwaysEnemies;
-
-                if (!sameSideFriendly)
-                {
-                    bt.Settings.FileSettings.Mind.DEFAULT_BEAR_BEHAVIOUR = EWarnBehaviour.AlwaysEnemies;
-                    bt.Settings.FileSettings.Mind.DEFAULT_USEC_BEHAVIOUR = EWarnBehaviour.AlwaysEnemies;
-                    var enemyTypes = bt.Settings.GetEnemyBotTypes();
-                    if (!enemyTypes.Contains(WildSpawnType.pmcBEAR)) enemyTypes.Add(WildSpawnType.pmcBEAR);
-                    if (!enemyTypes.Contains(WildSpawnType.pmcUSEC)) enemyTypes.Add(WildSpawnType.pmcUSEC);
-                }
-                else
-                {
-                    bt.Settings.FileSettings.Mind.DEFAULT_BEAR_BEHAVIOUR = bt.Side == EPlayerSide.Bear ? EWarnBehaviour.AlwaysFriends : EWarnBehaviour.AlwaysEnemies;
-                    bt.Settings.FileSettings.Mind.DEFAULT_USEC_BEHAVIOUR = bt.Side == EPlayerSide.Usec ? EWarnBehaviour.AlwaysFriends : EWarnBehaviour.AlwaysEnemies;
-
-                    var enemyTypes = bt.Settings.GetEnemyBotTypes();
-
-                    if (bt.Side == EPlayerSide.Bear)
-                    {
-                        if (enemyTypes.Contains(WildSpawnType.pmcBEAR)) enemyTypes.Remove(WildSpawnType.pmcBEAR);
-                        if (!enemyTypes.Contains(WildSpawnType.pmcUSEC)) enemyTypes.Add(WildSpawnType.pmcUSEC);
-                    }
-                    else
-                    {
-                        if (enemyTypes.Contains(WildSpawnType.pmcUSEC)) enemyTypes.Remove(WildSpawnType.pmcUSEC);
-                        if (!enemyTypes.Contains(WildSpawnType.pmcBEAR)) enemyTypes.Add(WildSpawnType.pmcBEAR);
-                    }
-                }
-
-                List<WildSpawnType> toremove = new List<WildSpawnType>();
-
-                bt.Settings.GetEnemyBotTypes().ForEach(type =>
-                {
-                    if (Utils.Props.friendlyBotTypes.Contains(type))
-                    {
-                        toremove.Add(type);
-                    }
-                });
-
-                toremove.ForEach(type =>
-                {
-                    bt.Settings.GetEnemyBotTypes().Remove(type);
-                });
-
-
-
-                foreach (BotOwner item2 in botSpawnerClass.GetBotEnemiesList(bt))
-                {
-                    if (!Utils.Props.friendlyBotTypes.Contains(item2.Profile.Info.Settings.Role))
-                        list.Add(item2);
-                }
-
-                botsGroup = new BotsGroupPlayer(zn, botGame, bt, list, deadBodiesController, allPlayers, player);
-
-                if (groupSize != 0) botsGroup.TargetMembersCount = groupSize;
-
-                if (_freeForAll)
-                {
-                    spawnGroups.AddNoKey(botsGroup, zn);
-                }
-                else
-                {
-                    spawnGroups.Add(zn, side, botsGroup, false);
-                }
-
-                BossPlayers.AddGroupToBoss(player, botsGroup);
-
-                // revert changes
-                bt.Settings.FileSettings.Mind.USE_ADD_TO_ENEMY_VALIDATION = false;
-                bt.Settings.FileSettings.Mind.VALID_REASONS_TO_ADD_ENEMY = old_reasons;
-
-            }
-            else
-            {
-                foreach (BotOwner item2 in botSpawnerClass.GetBotEnemiesList(bt))
-                {
-                    list.Add(item2);
-                }
-
-                botsGroup = new BotsGroupPlayer(zn, botGame, bt, list, deadBodiesController, allPlayers, player);
-                if (groupSize != 0) botsGroup.TargetMembersCount = groupSize;
-
-                if (_freeForAll)
-                {
-                    spawnGroups.AddNoKey(botsGroup, zn);
-                }
-                else
-                {
-                    spawnGroups.Add(zn, side, botsGroup, false);
-                }
-
-                BossPlayers.AddGroupToBoss(player, botsGroup);
-            }
-
-            return botsGroup;
+            var spawner = Controller.BotSpawner;
+            var group = GroupRelations.CreateOwnedGroup(bot, zone, player);
+            if (groupSize != 0) group.TargetMembersCount = groupSize;
+            spawner.Groups.AddNoKey(group, zone);
+            BossPlayers.AddGroupToBoss(player, group);
+            return group;
         }
 
-        private void GetSameSideFriendly(WildSpawnType role, EPlayerSide side, out bool isFriends)
-        {
-            isFriends = true;
-
-            if (Utils.Utils.FlagGet("isBadGuy"))
-            {
-                isFriends = false;
-                return;
-            }
-        }
-
-        private async Task<bool> ActivateBotAtPosition(BotCreator botCreator, Profile profile, spawnPosition position, BotZone zone, bool shallBeGroup, Func<BotOwner, BotZone, BotsGroup> GroupAction, Action<BotOwner> OnActivate, CancellationToken token)
+        private async Task<bool> ActivateBotAtPosition(BotCreator botCreator, Profile profile, spawnPosition position,
+            BotZone zone, Func<BotOwner, BotZone, BotSpawnBossAndGroupParams, BotsGroup> groupAction,
+            Action<BotOwner> onActivate, Il2CppSystem.Threading.CancellationToken token)
         {
 
             try
             {
-                await botCreator.ActivateBot(profile, position, zone, false, GroupAction, OnActivate, token);
+                await botCreator.ActivateBot(profile, position, zone, new BotSpawnBossAndGroupParams(false, false),
+                    groupAction, onActivate, token).AsManaged();
             }
             catch (Exception ex)
             {
@@ -346,32 +209,22 @@ namespace pitTeam.Patches
             if (session != null)
             {
                 int requestCount = multiPickPmc ? 4 : 1;
-                List<EFT.CountTypeBotWave> waves = profileData.PrepareToLoadBackend(requestCount)?.ToList() ?? new List<EFT.CountTypeBotWave>();
-                if (waves.Count > 0 && presets != null)
-                {
-                    List<EFT.CountTypeBotWave> delayed;
-                    waves = presets.OptimizeBotWaves(waves, out delayed);
-                }
+                var waves = new Il2CppSystem.Collections.Generic.List<CountTypeBotWave>();
+                foreach (var wave in profileData.PrepareToLoadBackend(requestCount)) waves.Add(wave);
+                if (waves.Count > 0)
+                    waves = presets.OptimizeBotWaves(waves, out _);
 
-                Profile[] loadedProfiles = await session.LoadBots(waves);
+                var loadedProfiles = await session.LoadBots(waves).AsManaged();
                 Profile loadedProfile = PickBestDebugSpawnProfile(loadedProfiles, expectedSide, expectedRole, logPrefix);
                 if (loadedProfile != null)
                 {
-                    await Singleton<EFT.ObjectsFactory>.Instance.LoadBundlesAndCreatePools(
-                        EFT.ObjectsFactory.PoolsCategory.Raid,
-                        EFT.ObjectsFactory.AssemblyType.Local,
-                        loadedProfile.GetAllPrefabPaths(false).ToArray<ResourceKey>(),
-                        Diz.Jobs.JobYieldPriority.General,
-                        null,
-                        EFT.ObjectsFactory.DefaultCancellationToken
-                    );
-
+                    await LoadFollowerProfileBundles(loadedProfile);
                     generationData.AddProfile(loadedProfile);
                 }
             }
             else
             {
-                Profile generatedProfile = await botCreator.GenerateProfile(generationData, token.GetCancelToken(), true);
+                Profile generatedProfile = await botCreator.GenerateProfile(generationData, token.NativeToken, true).AsManaged();
                 if (generatedProfile != null)
                 {
                     generationData.AddProfile(generatedProfile);
@@ -382,7 +235,7 @@ namespace pitTeam.Patches
         }
 
         /** Fetch Follower Profile data along with custom appearance from server */
-        private async Task<Profile> FetchMemberProfile(string aid, Profile boss, BotCreator botCreator, EPlayerSide side, WildSpawnType role, BotSpawnParams spawnParams)
+        private async Task<Profile> FetchMemberProfile(string aid, BotCreator botCreator, EPlayerSide side, WildSpawnType role)
         {
             bool savedTeammate = !string.IsNullOrWhiteSpace(aid) && side != EPlayerSide.Savage;
             if (FollowerTransitStateCache.TryConsumeProfile(aid, role, out Profile transitProfile))
@@ -391,14 +244,6 @@ namespace pitTeam.Patches
                 await LoadFollowerProfileBundles(transitProfile);
                 return transitProfile;
             }
-
-            IProfileData data = new IProfileData(side, role, BotDifficulty.hard, 0f, spawnParams);
-
-            Dictionary<string, dynamic> customization = new Dictionary<string, dynamic>();
-
-            // send health multiplier
-            customization["Health"] = GameplayModeRuntime.GetEffectiveValue(pitFireTeam.heatlhMultiplier);
-            customization["English"] = pitFireTeam.englishBear.Value;
 
             var botPresets = botCreator?._creatorProfile as BotProfileClient;
             var profileEndpoint = botPresets?._backEndSession as ProfileEndPoint;
@@ -409,10 +254,7 @@ namespace pitTeam.Patches
             }
 
 
-            List<EFT.CountTypeBotWave> limit = BossSanitar.OptimizeBotWaves(data.PrepareToLoadBackend(1).ToList(), out var list3);
-
-            // call backend - follow EFT.ClientBackendSession.LoadBots
-            ProfileResult[] result;
+            NativeProfileDescriptors result;
 
             string scavId = null;
 
@@ -424,12 +266,18 @@ namespace pitTeam.Patches
 
             try
             {
-                result = await profileEndpoint.Send<ProfileResult[]>(new SendRequest
+                // The follower route uses the selected account or companion role to supply the profile.
+                // Wave generation remains in the game's LoadBots path for ordinary bot profiles.
+                var customization = new NativeRequestParameters
+                {
+                    { "Health", GameplayModeRuntime.GetEffectiveValue(pitFireTeam.heatlhMultiplier, 1) },
+                    { "English", pitFireTeam.englishBear.Value }
+                };
+                result = await profileEndpoint.Send<NativeProfileDescriptors>(new SendRequest
                 {
                     Url = profileEndpoint._backendUrls.Main + "/client/game/bot/followergenerate",
-                    Params = new Dictionary<string, object>
+                    Params = new NativeRequestParameters
                     {
-                        { "Info",  new BotGenerateRequestParams<List<EFT.CountTypeBotWave>>(limit) },
                         { "MemberId", aid },
                         { "ScavId", scavId},
                         { "Custom", customization },
@@ -438,8 +286,8 @@ namespace pitTeam.Patches
                             SpawnHelper.spawnMemberIdsBoss.Contains(role) ? role.ToString() : null },
                         { "SelectedMemberCount", MainMenuControllerPatch.GroupPlayers.Count }
                     },
-                    Retries = new byte?(SendRequest.DefaultRetries)
-                });
+                    Retries = new Il2CppSystem.Nullable<byte>(SendRequest.DefaultRetries)
+                }).AsManaged();
 
                 Modules.Logger.LogInfo("Follower Profile data received from backend");
             }
@@ -450,7 +298,10 @@ namespace pitTeam.Patches
                 return null;
             }
 
-            Profile profile = result.Select(descriptor => new Profile(descriptor)).ToList().PickRandom();
+            if (result == null || result.Length == 0) return null;
+            ProfileResult descriptor = result[UnityEngine.Random.Range(0, result.Length)];
+            if (descriptor == null) return null;
+            var profile = new Profile(descriptor);
             if (savedTeammate) FollowerRaidHealthRetention.RegisterSavedProfile(profile);
             _ = Task.Run(() => FollowerInsuranceRaidDisplay.Refresh()); // Cosmetic lookup must not delay follower spawn.
             // process backend result
@@ -463,13 +314,15 @@ namespace pitTeam.Patches
 
         private static Task LoadFollowerProfileBundles(Profile profile)
         {
+            var resources = new Il2CppSystem.Collections.Generic.List<ResourceKey>();
+            foreach (var resource in profile.GetAllPrefabPaths(false).ToArray<ResourceKey>()) resources.Add(resource);
             return Singleton<EFT.ObjectsFactory>.Instance.LoadBundlesAndCreatePools(
                 EFT.ObjectsFactory.PoolsCategory.Raid,
                 EFT.ObjectsFactory.AssemblyType.Local,
-                profile.GetAllPrefabPaths(false).ToArray<ResourceKey>(),
+                resources,
                 Diz.Jobs.JobYieldPriority.General,
                 null,
-                EFT.ObjectsFactory.DefaultCancellationToken);
+                EFT.ObjectsFactory.DefaultCancellationToken).AsManaged();
         }
         /** 
          * Task for creating Follower Profiles along with applying custom equipment (if specified) to them 
@@ -496,16 +349,11 @@ namespace pitTeam.Patches
                 type = sptUsec;
             }
 
-            BotSpawnParams @params = new BotSpawnParams();
-            @params.ShallBeGroup = new ShallBeGroupParams(true, false, selectedAccounts.Count + 1);
-
-            Profile playerProfile = player.realPlayer.Profile;
-
             List<Task> profileTasks = new List<Task>();
 
             foreach (string id in selectedAccounts)
             {
-                profileTasks.Add(FetchMemberProfile(id, playerProfile, botCreator, side, type, @params).ContinueWith(task =>
+                profileTasks.Add(FetchMemberProfile(id, botCreator, side, type).ContinueWith(task =>
                 {
                     if (task.Status == TaskStatus.RanToCompletion && task.Result != null)
                     {
@@ -570,7 +418,7 @@ namespace pitTeam.Patches
                 IProfileData botData = new IProfileData(side, type.Value, BotDifficulty.normal, 5f, @params);
                 BotCreationData botCreation = BotCreationData.CreateWithoutProfile(botData);
 
-                return FetchMemberProfile(null, player.realPlayer.Profile, botCreator, side, type.Value, @params).ContinueWith(t =>
+                return FetchMemberProfile(null, botCreator, side, type.Value).ContinueWith(t =>
                 {
                     botCreation.AddProfile(t.Result);
                     return botCreation;
@@ -583,7 +431,7 @@ namespace pitTeam.Patches
                 IProfileData botData = new IProfileData(side, boss, BotDifficulty.normal, 0f, @params);
                 BotCreationData botCreation = BotCreationData.CreateWithoutProfile(botData);
 
-                bossCreationTask[boss] = FetchMemberProfile(null, player.realPlayer.Profile, botCreator, side, boss, @params).ContinueWith(t =>
+                bossCreationTask[boss] = FetchMemberProfile(null, botCreator, side, boss).ContinueWith(t =>
                 {
                     botCreation.AddProfile(t.Result);
                     return botCreation;
@@ -636,7 +484,7 @@ namespace pitTeam.Patches
                 catch
                 {
                 }
-                tasks.Add(FetchMemberProfile(aid, player.realPlayer.Profile, botCreator, EPlayerSide.Savage, WildSpawnType.assault, @params));
+                tasks.Add(FetchMemberProfile(aid, botCreator, EPlayerSide.Savage, WildSpawnType.assault));
             }
 
             alliesCreationTask[player.realPlayer.ProfileId] = Task.WhenAll(tasks).ContinueWith((task) =>
@@ -895,7 +743,7 @@ namespace pitTeam.Patches
                     if (fenceStanding < 3)
                         profileTactic[profile.Id] = tactis[5];
                     else
-                        profileTactic[profile.Id] = tactis.PickRandom();
+                        profileTactic[profile.Id] = tactis[UnityEngine.Random.Range(0, tactis.Length)];
                 });
                 memberCount = botsData.Profiles.Count;
             }
@@ -1171,12 +1019,10 @@ namespace pitTeam.Patches
             }
             botsData.AddPosition(position, closestCorePoint.Id);
 
-            Func<BotOwner, BotZone, BotsGroup> groupAction = (BotOwner bt, BotZone zn) =>
+            Func<BotOwner, BotZone, BotSpawnBossAndGroupParams, BotsGroup> groupAction = (bt, zn, _) =>
             {
                 if (!separateScavGroup) return GetPlayerGroup(player, bt, zn, Mathf.Max(2, player.Followers.Count + 2));
-                var group = new BotsGroup(zn, botSpawnerClass.BotGame, bt,
-                    botSpawnerClass.GetBotEnemiesList(bt).ToList(), botSpawnerClass._deadBodiesController,
-                    botSpawnerClass._allPlayers, false);
+                var group = new BotsGroup(zn, botSpawnerClass.BotGame, bt, botSpawnerClass._deadBodiesController, false);
                 group.TargetMembersCount = 1;
                 group.Lock();
                 botSpawnerClass.Groups.AddNoKey(group, zn);
@@ -1186,8 +1032,7 @@ namespace pitTeam.Patches
             Action<BotOwner> onActivate = owner =>
             {
                 bool shallBeGroup = botsData.SpawnParams?.ShallBeGroup != null;
-                Stopwatch stopWatch = new Stopwatch();
-                stopWatch.Start();
+                var stopWatch = NativeStopwatch.StartNew();
 
                 Action<BotOwner> onBotState = me =>
                 {
@@ -1234,10 +1079,9 @@ namespace pitTeam.Patches
                     profile,
                     new spawnPosition(position, botsData.GetPosition().CorePointId, false),
                     zone,
-                    true,
                     groupAction,
                     onActivate,
-                    token.GetCancelToken()
+                    token.NativeToken
                 );
             }
             catch
@@ -1320,13 +1164,11 @@ namespace pitTeam.Patches
             botsData.AddProfile(profile);
             botsData.AddPosition(position, closestCorePoint.Id);
 
-            Func<BotOwner, BotZone, BotsGroup> groupAction = (BotOwner bot, BotZone botZone) =>
-                botSpawnerClass.GetGroupAndSetEnemies(bot, botZone);
+            Func<BotOwner, BotZone, BotSpawnBossAndGroupParams, BotsGroup> groupAction = botSpawnerClass.GetGroupAndSetEnemies;
 
             Action<BotOwner> onActivate = owner =>
             {
-                Stopwatch stopWatch = new Stopwatch();
-                stopWatch.Start();
+                var stopWatch = NativeStopwatch.StartNew();
 
                 if (owner.Side != EPlayerSide.Savage)
                 {
@@ -1349,10 +1191,9 @@ namespace pitTeam.Patches
                     profile,
                     new spawnPosition(position, closestCorePoint.Id, false),
                     zone,
-                    false,
                     groupAction,
                     onActivate,
-                    token.GetCancelToken()
+                    token.NativeToken
                 );
             }
             catch
@@ -1373,14 +1214,17 @@ namespace pitTeam.Patches
 
         protected override MethodBase GetTargetMethod()
         {
-            return AccessTools.Method(typeof(BotsController), "AddActivePLayer");
-
+            // EFT 48982 inlines BotsController.AddActivePLayer and calls the spawner directly.
+            return AccessTools.Method(typeof(BotSpawner), nameof(BotSpawner.AddPlayer), new[] { typeof(Player) });
         }
         [PatchPostfix]
-        private static void PatchPostfix(BotsController __instance, Player player)
+        private static void PatchPostfix(BotSpawner __instance, Player player)
         {
             try
             {
+                BotsController controller = __instance.BotGame?.BotsController;
+                if (controller?.BotSpawner?.Pointer != __instance.Pointer || player == null) return;
+
                 if (Controller == null)
                 {
                     AllegiancePmcFriendship.Reset();
@@ -1397,9 +1241,9 @@ namespace pitTeam.Patches
 
                     Props.Reset();
 
-                    BotsEventsControllerSpawnPatch.squadSpawned = false;
+                    LocalBotsSpawnInitializationPatch.squadSpawned = false;
 
-                    Controller = __instance;
+                    Controller = controller;
 
                     string locationId = Singleton<GameWorld>.Instance.LocationId;
                     CombatDistanceConfiguration.Instance.UpdateForCurrentMap(locationId);
@@ -1423,13 +1267,13 @@ namespace pitTeam.Patches
                     SquadRaidKillReport.SetPlayerNickname(player.Profile?.Nickname);
                 }
 
-                pitAIBossPlayer playerBoss = BossPlayers.AddPlayerAsBoss(player, __instance);
+                pitAIBossPlayer playerBoss = BossPlayers.AddPlayerAsBoss(player, controller);
 
-                if (!ReferenceEquals(Controller, __instance) || !player.IsYourPlayer || playerBoss == null) return;
+                if (Controller?.Pointer != controller.Pointer || !player.IsYourPlayer || playerBoss == null) return;
                 LocalRaidLeader = playerBoss;
 
                 // Other raid hosts can use their initialized bot creator at spawn time.
-                if (__instance.BotGame is LocalGame && pitFireTeam.botPrefetch.Value)
+                if (controller.BotGame is LocalGame && pitFireTeam.botPrefetch.Value)
                 {
                     if (playerBoss.Player().Side != EPlayerSide.Savage)
                     {
@@ -1535,52 +1379,52 @@ namespace pitTeam.Patches
         }
     }
 
-    [HarmonyPatch(typeof(LocalGame), MethodType.Constructor)]
-    internal class LocalGameCtorPatch
+    internal sealed class LocalGameCreatePatch : ModulePatch
     {
         public static LocalGame Instance;
-        public static void Postfix(LocalGame __instance)
+
+        protected override MethodBase GetTargetMethod() => AccessTools.Method(typeof(LocalGame), nameof(LocalGame.Create));
+
+        [PatchPostfix]
+        private static void Postfix(LocalGame __result)
         {
-            Instance = __instance;
+            Instance = __result;
             FollowerInsuranceRaidReports.Reset();
             GiveGearInsurance.Reset();
             FollowerInsuranceRaidDisplay.Clear();
         }
     }
 
-    internal class BotsEventsControllerSpawnPatch : ModulePatch
+    internal sealed class LocalBotsSpawnInitializationPatch : ModulePatch
     {
         protected override MethodBase GetTargetMethod()
         {
-            return AccessTools.Method(typeof(BotsEventsController), "SpawnAction");
+            // EFT 48982 inlines SpawnAction into the native initialization state machine.
+            return AccessTools.Method(typeof(LocalGame), nameof(LocalGame.LocalBotsSpawnInitialization), Type.EmptyTypes);
         }
         [PatchPostfix]
-        private static void PatchPostfix(BotsEventsController __instance)
+        private static void PatchPostfix(LocalGame __instance, Il2CppSystem.Threading.Tasks.Task __result)
         {
-            var controller = BotsControllerPatch.Controller;
-            if (controller == null || !ReferenceEquals(controller.EventsController, __instance)) return;
+            if (__result != null) SpawnAfterInitialization(__instance, __result.AsManaged()).HandleExceptions();
+        }
 
-            // Fika's human host has a locally owned player and bot controller,
-            // with raid settings on its BaseLocalGame-derived game instance.
-            AbstractGame game = LocalGameCtorPatch.Instance;
-            if (game == null)
-            {
-                if (!pitFireTeam.LegacyOptionalModHooksEnabled || BotsControllerPatch.LocalRaidLeader == null ||
-                    !Singleton<AbstractGame>.Instantiated) return;
-                game = Singleton<AbstractGame>.Instance;
-            }
+        private static async Task SpawnAfterInitialization(LocalGame game, Task initialization)
+        {
+            await initialization;
+            var controller = BotsControllerPatch.Controller;
+            if (controller == null || controller.Pointer != game?.BotsController?.Pointer ||
+                BotsControllerPatch.LocalRaidLeader == null || squadSpawned) return;
 
             try
             {
-                var settings = AccessTools.Field(game.GetType(), "_raidSettings")?.GetValue(game) as LocalRaidSettings;
-                FollowerInsuranceRaidReports.Begin(settings?.serverId);
+                FollowerInsuranceRaidReports.Begin(game._raidSettings?.serverId);
             }
             catch (Exception e)
             {
                 Modules.Logger.LogError($"[FollowerInsurance:ReportStart] {e}");
             }
             Utils.Utils.FlagSet("RaidTransit", false);
-            SpawnFollowers().HandleExceptions();
+            await SpawnFollowers();
         }
 
         public static bool squadSpawned = false;
@@ -1685,9 +1529,9 @@ namespace pitTeam.Patches
             }
 
 
-            BotsEventsControllerSpawnPatch.squadSpawned = false;
+            LocalBotsSpawnInitializationPatch.squadSpawned = false;
 
-            LocalGameCtorPatch.Instance = null;
+            LocalGameCreatePatch.Instance = null;
 
 
             Modules.Logger.LogInfo("Raid Ended");
@@ -1755,7 +1599,7 @@ namespace pitTeam.Patches
             if (boss.realPlayer.Profile.TryGetTraderInfo(Utils.Props.KnightTrader, out var traderInfo))
             {
                 if (traderInfo.Disabled) return;
-                boss.Followers.ForEach(bot =>
+                foreach (var bot in boss.FollowerBots)
                 {
                     if (
                         (bot.IsRole(WildSpawnType.bossKnight) && knightIncrease) ||
@@ -1770,7 +1614,7 @@ namespace pitTeam.Patches
                             Modules.Logger.LogInfo("Increasing standing with Knight trader");
                         }
                     }
-                });
+                }
             }
         }
     }
@@ -1788,39 +1632,29 @@ namespace pitTeam.Patches
         {
             try
             {
-                var dictionary_2 = AccessTools.Field(typeof(LocalGame), "_bots").GetValue(__instance) as Dictionary<string, Player>;
-                if (dictionary_2 != null)
+                var bots = __instance._bots;
+                if (bots != null)
                 {
-                    List<string> keysToRemove = new List<string>();
-
-                    // Iterate through the dictionary to find null values
-                    foreach (var kvp in dictionary_2)
-                    {
-                        if (kvp.Value == null)
-                        {
-                            keysToRemove.Add(kvp.Key);
-                        }
-                    }
-
-                    // Remove the keys with null values
-                    foreach (var key in keysToRemove)
-                    {
-                        dictionary_2.Remove(key);
-                    }
+                    var keysToRemove = new List<string>();
+                    foreach (var pair in bots)
+                        if (pair.Value == null) keysToRemove.Add(pair.Key);
+                    foreach (var key in keysToRemove) bots.Remove(key);
                 }
+            }
+            catch (Exception ex)
+            {
+                Modules.Logger.LogError($"Raid cleanup could not prune missing players: {ex}");
+            }
 
-                // Fire lifecycle event for addon integration (cache cleanup, etc).
-                // Broadcast to all followers that raid is ending.
+            // A failure in the native collection must not skip the lifecycle event.
+            try
+            {
                 foreach (var follower in Modules.BossPlayers.GetFollowers())
                 {
                     if (follower?.GetBot() != null)
-                    {
                         Modules.SainAddonBridge.RaiseFollowerLifecycleEvent(follower.GetBot(), FollowerLifecycleEvent.OnRaidEnd);
-                    }
                 }
-
                 Modules.Logger.LogInfo("Raid CleanUp Finished");
-
             }
             catch (Exception ex)
             {

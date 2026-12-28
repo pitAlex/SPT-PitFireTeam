@@ -1,3 +1,4 @@
+using Il2CppInterop.Runtime;
 using ChatShared;
 using BepInEx.Configuration;
 using Comfort.Common;
@@ -12,10 +13,8 @@ using pitTeam.Modules;
 using pitTeam.Patches;
 using pitTeam.Utils;
 using HarmonyLib;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
 using PlayerIcons;
-using SPT.Common.Http;
+using SPTushonka.Common.Http;
 using TMPro;
 using System;
 using System.Collections;
@@ -116,14 +115,14 @@ namespace pitTeam.Components
                 return;
             }
 
-            GameObject scrollRootObject = new GameObject("pitFireTeam_SquadControlSettingsScroll", typeof(RectTransform), typeof(ScrollRectNoDrag));
+            GameObject scrollRootObject = new GameObject("pitFireTeam_SquadControlSettingsScroll", Il2CppType.Of<RectTransform>(), Il2CppType.Of<ScrollRectNoDrag>());
             scrollRootObject.transform.SetParent(panelRect, false);
             RectTransform scrollRoot = scrollRootObject.GetComponent<RectTransform>();
             Stretch(scrollRoot);
             scrollRoot.offsetMin = new Vector2(SettingsViewportSideInset, SettingsViewportBottomInset);
             scrollRoot.offsetMax = new Vector2(-SettingsViewportSideInset, -SettingsViewportTopInset);
 
-            GameObject viewportObject = new GameObject("Viewport", typeof(RectTransform), typeof(Image), typeof(RectMask2D));
+            GameObject viewportObject = new GameObject("Viewport", Il2CppType.Of<RectTransform>(), Il2CppType.Of<Image>(), Il2CppType.Of<RectMask2D>());
             viewportObject.transform.SetParent(scrollRoot, false);
             settingsViewport = viewportObject.GetComponent<RectTransform>();
             settingsViewport.anchorMin = Vector2.zero;
@@ -138,7 +137,7 @@ namespace pitTeam.Components
             settingsScrollbar = CreateRosterScrollbar(scrollRoot);
             settingsScrollbar.name = "pitFireTeam_SquadControlSettingsScrollbar";
 
-            GameObject contentObject = new GameObject("pitFireTeam_SquadControlSettingsContent", typeof(RectTransform), typeof(VerticalLayoutGroup), typeof(ContentSizeFitter));
+            GameObject contentObject = new GameObject("pitFireTeam_SquadControlSettingsContent", Il2CppType.Of<RectTransform>(), Il2CppType.Of<VerticalLayoutGroup>(), Il2CppType.Of<ContentSizeFitter>());
             contentObject.transform.SetParent(settingsViewport, false);
             settingsContentRoot = contentObject.GetComponent<RectTransform>();
             settingsContentRoot.anchorMin = new Vector2(0f, 1f);
@@ -219,7 +218,7 @@ namespace pitTeam.Components
                 SetSettingsTopScrollOffset(targetTopScrollOffset);
                 if (preserveScrollPosition)
                 {
-                    settingsScrollRestoreCoroutine = StartCoroutine(
+                    settingsScrollRestoreCoroutine = pitFireTeam.Instance.StartCoroutine(
                         RestoreSettingsScrollPositionAfterLayout(targetTopScrollOffset));
                 }
             }
@@ -258,6 +257,7 @@ namespace pitTeam.Components
         {
             yield return null;
 
+            if (this == null) yield break;
             if (settingsScrollRect == null || settingsContentRoot == null)
             {
                 settingsScrollRestoreCoroutine = null;
@@ -277,7 +277,7 @@ namespace pitTeam.Components
                 return;
             }
 
-            StopCoroutine(settingsScrollRestoreCoroutine);
+            pitFireTeam.Instance?.StopCoroutine(settingsScrollRestoreCoroutine);
             settingsScrollRestoreCoroutine = null;
         }
 
@@ -306,12 +306,13 @@ namespace pitTeam.Components
                 return;
             }
 
-            settingsWarmupCoroutine = StartCoroutine(WarmRaidSettingsEntriesCoroutine());
+            settingsWarmupCoroutine = pitFireTeam.Instance.StartCoroutine(WarmRaidSettingsEntriesCoroutine());
         }
 
         private IEnumerator WarmRaidSettingsEntriesCoroutine()
         {
             yield return null;
+            if (this == null) yield break;
             settingsWarmupCoroutine = null;
 
             if (raidSettingsOverlayActive || !IsRaidRestrictedSettingsContext())
@@ -498,7 +499,7 @@ namespace pitTeam.Components
 
         private void CreateSettingsSectionHeader(string title)
         {
-            GameObject headerObject = new GameObject($"pitFireTeam_SettingsHeader_{title}", typeof(RectTransform), typeof(LayoutElement));
+            GameObject headerObject = new GameObject($"pitFireTeam_SettingsHeader_{title}", Il2CppType.Of<RectTransform>(), Il2CppType.Of<LayoutElement>());
             headerObject.transform.SetParent(settingsContentRoot, false);
 
             LayoutElement layout = headerObject.GetComponent<LayoutElement>();
@@ -518,7 +519,7 @@ namespace pitTeam.Components
             label.fontWeight = FontWeight.Bold;
             label.fontSize = 20f;
 
-            GameObject dividerObject = new GameObject("Divider", typeof(RectTransform), typeof(Image));
+            GameObject dividerObject = new GameObject("Divider", Il2CppType.Of<RectTransform>(), Il2CppType.Of<Image>());
             dividerObject.transform.SetParent(headerObject.transform, false);
             RectTransform dividerRect = dividerObject.GetComponent<RectTransform>();
             dividerRect.anchorMin = new Vector2(0f, 0f);
@@ -558,9 +559,9 @@ namespace pitTeam.Components
             bool disabledDuringRaid = ShouldDisableSettingDuringRaid(entry);
             GameObject rowObject = new GameObject(
                 $"pitFireTeam_Setting_{SanitizeName(entry.Definition.Key)}",
-                typeof(RectTransform),
-                typeof(Image),
-                typeof(LayoutElement));
+                Il2CppType.Of<RectTransform>(),
+                Il2CppType.Of<Image>(),
+                Il2CppType.Of<LayoutElement>());
             rowObject.transform.SetParent(settingsContentRoot, false);
 
             LayoutElement layout = rowObject.GetComponent<LayoutElement>();
@@ -620,35 +621,23 @@ namespace pitTeam.Components
             descriptionLabel.overflowMode = TextOverflowModes.Overflow;
             FitSettingsRowDescription(rowRect, layout, descriptionRect, descriptionLabel);
 
-            RectTransform controlRect = new GameObject("Control", typeof(RectTransform)).GetComponent<RectTransform>();
+            RectTransform controlRect = new GameObject("Control", Il2CppType.Of<RectTransform>()).GetComponent<RectTransform>();
             controlRect.SetParent(rowObject.transform, false);
             controlRect.sizeDelta = new Vector2(360f, 72f);
             controlRect.anchoredPosition = new Vector2(-1 * (SettingsControlRightInset + controlRect.sizeDelta.x), 0f);
 
-            if (entry.SettingType == typeof(bool))
+            var range = entry.SettingType == typeof(int) ? entry.Description?.AcceptableValues as AcceptableValueRange<int> : null;
+            if (entry.SettingType == typeof(bool) || range != null)
             {
-                controlRect.anchorMin = new Vector2(1f, 0.5f);
-                controlRect.anchorMax = new Vector2(1f, 0.5f);
-                controlRect.pivot = new Vector2(1f, 0.5f);
-                controlRect.sizeDelta = new Vector2(120f, 72f);
-                controlRect.anchoredPosition = new Vector2(-1 * (SettingsControlRightInset - 20f), 0f);
-                CreateBoolSettingControl(controlRect, entry, !disabledDuringRaid);
-                AddRaidDisabledTooltipOverlay(rowObject, disabledDuringRaid, entry);
-                return;
-            }
-
-            if (entry.SettingType == typeof(int) && entry.Description?.AcceptableValues is AcceptableValueRange<int> acceptableRange)
-            {
-                if (IsLootPriceSetting(entry))
+                controlRect.anchorMin = controlRect.anchorMax = controlRect.pivot = new Vector2(1f, 0.5f);
+                controlRect.anchoredPosition = new Vector2(-SettingsControlRightInset, 0f);
+                if (range != null)
+                    CreateIntSliderSettingControl(controlRect, entry, range, !disabledDuringRaid);
+                else
                 {
-                    controlRect.anchorMin = new Vector2(1f, 0.5f);
-                    controlRect.anchorMax = new Vector2(1f, 0.5f);
-                    controlRect.pivot = new Vector2(1f, 0.5f);
+                    controlRect.sizeDelta = new Vector2(120f, 48f);
+                    CreateBoolSettingControl(controlRect, entry, !disabledDuringRaid);
                 }
-
-                controlRect.anchoredPosition = new Vector2(-SettingsControlRightInset,
-                    SettingsSliderVerticalOffset + (rowRect.sizeDelta.y - SettingsRowHeight) * 0.5f);
-                CreateIntSliderSettingControl(controlRect, entry, acceptableRange, !disabledDuringRaid);
                 AddRaidDisabledTooltipOverlay(rowObject, disabledDuringRaid, entry);
                 return;
             }
@@ -724,7 +713,7 @@ namespace pitTeam.Components
                     {
                         string displayName = pitFireTeam.GetSocialUiText(
                             mode == EnemyTrackingMode.Simple ? "EnemyTrackingSimple" : "EnemyTrackingRealistic");
-                        RectTransform choice = new GameObject(mode.ToString(), typeof(RectTransform)).GetComponent<RectTransform>();
+                        RectTransform choice = new GameObject(mode.ToString(), Il2CppType.Of<RectTransform>()).GetComponent<RectTransform>();
                         choice.SetParent(control, false);
                         choice.anchorMin = choice.anchorMax = new Vector2(0.5f, 0.5f);
                         choice.pivot = new Vector2(0.5f, 0.5f);
@@ -753,9 +742,9 @@ namespace pitTeam.Components
         {
             GameObject rowObject = new GameObject(
                 rowName,
-                typeof(RectTransform),
-                typeof(Image),
-                typeof(LayoutElement));
+                Il2CppType.Of<RectTransform>(),
+                Il2CppType.Of<Image>(),
+                Il2CppType.Of<LayoutElement>());
             rowObject.transform.SetParent(settingsContentRoot, false);
 
             LayoutElement layout = rowObject.GetComponent<LayoutElement>();
@@ -806,7 +795,7 @@ namespace pitTeam.Components
             descriptionLabel.overflowMode = TextOverflowModes.Overflow;
             FitSettingsRowDescription(rowRect, layout, descriptionRect, descriptionLabel);
 
-            RectTransform controlRect = new GameObject("Control", typeof(RectTransform)).GetComponent<RectTransform>();
+            RectTransform controlRect = new GameObject("Control", Il2CppType.Of<RectTransform>()).GetComponent<RectTransform>();
             controlRect.SetParent(rowObject.transform, false);
             controlRect.anchorMin = new Vector2(1f, 0.5f);
             controlRect.anchorMax = new Vector2(1f, 0.5f);
@@ -834,7 +823,7 @@ namespace pitTeam.Components
 
         private static void CreateSettingsRowChrome(Transform rowTransform)
         {
-            GameObject topLineObject = new GameObject("TopLine", typeof(RectTransform), typeof(Image));
+            GameObject topLineObject = new GameObject("TopLine", Il2CppType.Of<RectTransform>(), Il2CppType.Of<Image>());
             topLineObject.transform.SetParent(rowTransform, false);
 
             RectTransform topLineRect = topLineObject.GetComponent<RectTransform>();
@@ -848,7 +837,7 @@ namespace pitTeam.Components
             topLine.color = new Color(0.68f, 0.58f, 0.38f, 0.14f);
             topLine.raycastTarget = false;
 
-            GameObject bottomLineObject = new GameObject("BottomLine", typeof(RectTransform), typeof(Image));
+            GameObject bottomLineObject = new GameObject("BottomLine", Il2CppType.Of<RectTransform>(), Il2CppType.Of<Image>());
             bottomLineObject.transform.SetParent(rowTransform, false);
 
             RectTransform bottomLineRect = bottomLineObject.GetComponent<RectTransform>();
@@ -943,7 +932,7 @@ namespace pitTeam.Components
                     return false;
                 }
 
-                if (LocalGameCtorPatch.Instance != null)
+                if (LocalGameCreatePatch.Instance != null)
                 {
                     return true;
                 }
@@ -971,7 +960,7 @@ namespace pitTeam.Components
                 return;
             }
 
-            GameObject tooltipAreaObject = new GameObject("pitFireTeam_SettingDisabledDuringRaidTooltip", typeof(RectTransform), typeof(Image));
+            GameObject tooltipAreaObject = new GameObject("pitFireTeam_SettingDisabledDuringRaidTooltip", Il2CppType.Of<RectTransform>(), Il2CppType.Of<Image>());
             tooltipAreaObject.transform.SetParent(rowObject.transform, false);
 
             RectTransform tooltipAreaRect = tooltipAreaObject.GetComponent<RectTransform>();
@@ -1023,32 +1012,47 @@ namespace pitTeam.Components
 
         private void CreateBoolSettingControl(RectTransform parent, ConfigEntryBase entry, bool interactable)
         {
-            UpdatableToggle toggle = CloneStockToggle(parent);
-            if (toggle == null)
+            // Clone the entire game setting, including the graphics owned by the row.
+            // Removing the toggle from that row loses the native on/off visuals.
+            var template = ResolveGameSettingsTabTemplate()?._toggleTemplate;
+            if (template == null)
+                template = Resources.FindObjectsOfTypeAll<SettingToggle>()
+                    .FirstOrDefault(candidate => candidate != null && candidate.Toggle != null &&
+                        candidate.name != "pitFireTeam_SettingsCheckbox");
+            var row = template != null ? Instantiate(template, parent, false) : null;
+            Toggle toggle;
+            if (row?.Toggle != null)
             {
-                Toggle fallbackToggle = CreateBasicToggle(parent);
-                bool fallbackValue = GameplayModeRuntime.GetEffectiveValue(entry) is bool fallbackBool && fallbackBool;
-                fallbackToggle.isOn = fallbackValue;
-                SetSettingsControlInteractable(fallbackToggle.transform, interactable);
-                if (interactable)
-                {
-                    fallbackToggle.onValueChanged.AddListener(isOn =>
-                    {
-                        entry.BoxedValue = isOn;
-                        pitFireTeam.Instance?.Config.Save();
-                    });
-                }
-                return;
+                row.name = "pitFireTeam_SettingsCheckbox";
+                var rect = row.GetComponent<RectTransform>();
+                Stretch(rect);
+                rect.localScale = Vector3.one;
+                // The mod supplies the description. Hide only the game's text, never
+                // its container, which can also contain the checkbox artwork.
+                if (row.Text?._labels != null)
+                    foreach (var label in row.Text._labels)
+                        if (label != null) label.enabled = false;
+                toggle = row.Toggle;
+                toggle.group = null;
+                toggle.gameObject.SetActive(true);
+                toggle.enabled = true;
+                row.gameObject.SetActive(true);
+                row.Toggle.UpdateValue(GameplayModeRuntime.GetEffectiveValue(entry) is true, false, null, null);
+            }
+            else
+            {
+                if (row != null) Destroy(row.gameObject);
+                toggle = CreateBasicToggle(parent);
+                toggle.SetIsOnWithoutNotify(GameplayModeRuntime.GetEffectiveValue(entry) is true);
+                Modules.Logger.LogInfo($"[Settings] Missing game checkbox template for {entry.Definition.Key}");
             }
 
-            bool currentValue = GameplayModeRuntime.GetEffectiveValue(entry) is bool boolValue && boolValue;
-            toggle.UpdateValue(currentValue, false, null, null);
-            SetSettingsControlInteractable(toggle.transform, interactable);
-            toggle.enabled = interactable;
+            SetSettingsControlInteractable(parent, interactable);
             if (interactable)
             {
-                toggle.Bind(isOn =>
+                toggle.onValueChanged.AddListener(isOn =>
                 {
+                    if (Equals(entry.BoxedValue, isOn)) return;
                     entry.BoxedValue = isOn;
                     pitFireTeam.Instance?.Config.Save();
                 });
@@ -1147,7 +1151,7 @@ namespace pitTeam.Components
 
         private void CreateModeClickOverlay(RectTransform parent, RectTransform hoverTarget, Image hoverBackground, System.Action onSelect, bool interactable)
         {
-            GameObject overlayObject = new GameObject("pitFireTeam_LoadoutManagementClickOverlay", typeof(RectTransform), typeof(Image));
+            GameObject overlayObject = new GameObject("pitFireTeam_LoadoutManagementClickOverlay", Il2CppType.Of<RectTransform>(), Il2CppType.Of<Image>());
             overlayObject.transform.SetParent(parent, false);
 
             RectTransform overlayRect = overlayObject.GetComponent<RectTransform>();
@@ -1168,7 +1172,7 @@ namespace pitTeam.Components
 
         private static Image CreateLoadoutManagementHoverBackground(RectTransform parent)
         {
-            GameObject backgroundObject = new GameObject("HoverBackground", typeof(RectTransform), typeof(Image));
+            GameObject backgroundObject = new GameObject("HoverBackground", Il2CppType.Of<RectTransform>(), Il2CppType.Of<Image>());
             backgroundObject.transform.SetParent(parent, false);
 
             RectTransform rect = backgroundObject.GetComponent<RectTransform>();
@@ -1215,7 +1219,7 @@ namespace pitTeam.Components
             }
 
             Transform parent = settingsPanel != null ? settingsPanel.transform : settingsContentRoot;
-            GameObject groupObject = new GameObject("pitFireTeam_LoadoutManagementToggleGroup", typeof(RectTransform), typeof(ToggleGroup));
+            GameObject groupObject = new GameObject("pitFireTeam_LoadoutManagementToggleGroup", Il2CppType.Of<RectTransform>(), Il2CppType.Of<ToggleGroup>());
             groupObject.transform.SetParent(parent, false);
             groupObject.SetActive(true);
 
@@ -1328,45 +1332,21 @@ namespace pitTeam.Components
                 return;
             }
 
-            NumberSlider slider = CloneStockNumberSlider(parent);
+            NumberSlider slider = StockNumberSlider.Clone(parent);
             if (slider == null)
             {
-                RectTransform sliderRoot = new GameObject("SliderRoot", typeof(RectTransform)).GetComponent<RectTransform>();
-                sliderRoot.SetParent(parent, false);
-                Stretch(sliderRoot);
-
-                Slider fallbackSlider = CreateBasicSlider(sliderRoot, out TextMeshProUGUI valueLabel);
-                fallbackSlider.minValue = acceptableRange.MinValue;
-                fallbackSlider.maxValue = acceptableRange.MaxValue;
-                fallbackSlider.wholeNumbers = true;
-                fallbackSlider.value = Convert.ToSingle(GameplayModeRuntime.GetEffectiveValue(entry));
-                valueLabel.text = (GameplayModeRuntime.GetEffectiveValue(entry)?.ToString() ?? "0") + (entry == pitFireTeam.friendlyEncounterChance ? "%" : string.Empty);
-                SetSettingsControlInteractable(sliderRoot, interactable);
-
-                if (interactable)
-                {
-                    fallbackSlider.onValueChanged.AddListener(value =>
-                    {
-                        int boxed = Mathf.RoundToInt(value);
-                        if (Equals(GameplayModeRuntime.GetEffectiveValue(entry), boxed))
-                        {
-                            return;
-                        }
-
-                        entry.BoxedValue = boxed;
-                        valueLabel.text = boxed.ToString() + (entry == pitFireTeam.friendlyEncounterChance ? "%" : string.Empty);
-                        pitFireTeam.Instance?.Config.Save();
-                    });
-                }
+                pitFireTeam.Log.LogWarning("[UI] EFT NumberSlider unavailable. Using numeric input for this setting.");
+                CreateIntNumericInputSettingControl(parent, entry, acceptableRange, interactable);
                 return;
             }
 
+            ConfigureSliderValueInputChrome(slider._valueInput);
             // NumberSlider compares formatted text with its numeric slider value. A unit
             // suffix breaks that equality and can reenter SetCurrentValue indefinitely.
             slider.Show(acceptableRange.MinValue, acceptableRange.MaxValue, "0");
             if (entry == pitFireTeam.friendlyEncounterChance)
             {
-                TMP_InputField input = NumberSliderValueInputField?.GetValue(slider) as TMP_InputField;
+                TMP_InputField input = slider._valueInput;
                 if (input != null)
                 {
                     GameObject suffixObject = CreateText("PercentSuffix", "%", 18f, TextAlignmentOptions.MidlineLeft);
@@ -1380,6 +1360,7 @@ namespace pitTeam.Components
                 }
             }
             slider.UpdateValue(Convert.ToSingle(GameplayModeRuntime.GetEffectiveValue(entry)), false, acceptableRange.MinValue, acceptableRange.MaxValue);
+            LayoutSettingsSlider(slider);
             SetSettingsControlInteractable(slider.transform, interactable);
             slider.enabled = interactable;
             if (interactable)
@@ -1396,6 +1377,21 @@ namespace pitTeam.Components
                     pitFireTeam.Instance?.Config.Save();
                 });
             }
+        }
+
+        private static void LayoutSettingsSlider(NumberSlider slider)
+        {
+            // The native input sits beyond the end of the track. Its center belongs
+            // on the same right-hand anchor as the checkbox, even on wrapped rows.
+            RectTransform root = slider.GetComponent<RectTransform>();
+            root.anchorMin = root.anchorMax = root.pivot = new Vector2(1f, 0.5f);
+            root.sizeDelta = new Vector2(260f, 28f);
+            root.ForceUpdateRectTransforms();
+            RectTransform input = slider._valueInput.GetComponent<RectTransform>();
+            float valueCenter = root.InverseTransformPoint(input.TransformPoint(input.rect.center)).x;
+            root.anchoredPosition = new Vector2(-valueCenter, 0f);
+
+            StockNumberSlider.CenterHandle(root, slider._slider.handleRect);
         }
 
         private void CreateIntNumericInputSettingControl(RectTransform parent, ConfigEntryBase entry, AcceptableValueRange<int> acceptableRange, bool interactable)
@@ -1424,8 +1420,8 @@ namespace pitTeam.Components
 
             GameObject swatchBorderObject = new GameObject(
                 "pitFireTeam_HexColorSwatchBorder",
-                typeof(RectTransform),
-                typeof(Image));
+                Il2CppType.Of<RectTransform>(),
+                Il2CppType.Of<Image>());
             swatchBorderObject.transform.SetParent(parent, false);
             RectTransform swatchBorderRect = swatchBorderObject.GetComponent<RectTransform>();
             swatchBorderRect.anchorMin = new Vector2(1f, 0.5f);
@@ -1440,8 +1436,8 @@ namespace pitTeam.Components
 
             GameObject swatchObject = new GameObject(
                 "Color",
-                typeof(RectTransform),
-                typeof(Image));
+                Il2CppType.Of<RectTransform>(),
+                Il2CppType.Of<Image>());
             swatchObject.transform.SetParent(swatchBorderObject.transform, false);
             RectTransform swatchRect = swatchObject.GetComponent<RectTransform>();
             Stretch(swatchRect);
@@ -1467,7 +1463,7 @@ namespace pitTeam.Components
                 inputRect.anchorMax = new Vector2(1f, 0.5f);
                 inputRect.pivot = new Vector2(1f, 0.5f);
                 inputRect.sizeDelta = new Vector2(89f, 38f);
-                inputRect.anchoredPosition = new Vector2(-42f, 0f);
+                inputRect.anchoredPosition = new Vector2(-SettingsFieldRightPadding, 0f);
                 inputRect.localScale = Vector3.one;
             }
 
@@ -1584,10 +1580,7 @@ namespace pitTeam.Components
 
         private TMP_InputField CloneStockNumberInput(RectTransform parent)
         {
-            NumberSlider template = ResolveSettingsSliderTemplate();
-            TMP_InputField templateInput = template != null
-                ? NumberSliderValueInputField?.GetValue(template) as TMP_InputField
-                : null;
+            TMP_InputField templateInput = StockNumberSlider.Template?._valueInput;
             if (templateInput == null)
             {
                 return null;
@@ -1602,7 +1595,7 @@ namespace pitTeam.Components
 
         private TMP_InputField CreateBasicNumberInput(RectTransform parent)
         {
-            GameObject inputObject = new GameObject("pitFireTeam_LootPriceNumberInput", typeof(RectTransform), typeof(Image), typeof(TMP_InputField));
+            GameObject inputObject = new GameObject("pitFireTeam_LootPriceNumberInput", Il2CppType.Of<RectTransform>(), Il2CppType.Of<Image>(), Il2CppType.Of<TMP_InputField>());
             inputObject.transform.SetParent(parent, false);
 
             RectTransform inputRect = inputObject.GetComponent<RectTransform>();
@@ -1673,7 +1666,7 @@ namespace pitTeam.Components
             inputRect.anchorMax = new Vector2(1f, 0.5f);
             inputRect.pivot = new Vector2(1f, 0.5f);
             inputRect.sizeDelta = new Vector2(width, Mathf.Max(34f, inputRect.sizeDelta.y));
-            inputRect.anchoredPosition = new Vector2(-SettingsLootPriceInputLeftOffset, -SettingsSliderVerticalOffset);
+            inputRect.anchoredPosition = new Vector2(-SettingsLootPriceInputLeftOffset, 0f);
             inputRect.localScale = Vector3.one;
         }
 
@@ -1788,7 +1781,7 @@ namespace pitTeam.Components
 
             if (borderRect == null || borderImage == null)
             {
-                GameObject borderObject = new GameObject("pitFireTeam_LootPriceInputBottomBorder", typeof(RectTransform), typeof(Image));
+                GameObject borderObject = new GameObject("pitFireTeam_LootPriceInputBottomBorder", Il2CppType.Of<RectTransform>(), Il2CppType.Of<Image>());
                 borderObject.transform.SetParent(input.transform, false);
                 borderRect = borderObject.GetComponent<RectTransform>();
                 borderImage = borderObject.GetComponent<Image>();
@@ -1983,7 +1976,7 @@ namespace pitTeam.Components
 
         private bool CreateStockSliderRow(ConfigEntryBase entry, AcceptableValueRange<int> acceptableRange)
         {
-            NumberSlider template = ResolveSettingsSliderTemplate();
+            NumberSlider template = StockNumberSlider.Template;
             if (template == null)
             {
                 return false;
@@ -2007,7 +2000,7 @@ namespace pitTeam.Components
             }
 
             ApplyStockSettingsLabelText(rowTemplate, clonedRow.transform, template.transform, GetSettingDisplayName(entry));
-            ConfigureSliderValueInputChrome(NumberSliderValueInputField?.GetValue(clonedSlider) as TMP_InputField);
+            ConfigureSliderValueInputChrome(clonedSlider._valueInput);
             clonedSlider.Show(acceptableRange.MinValue, acceptableRange.MaxValue, "0");
             clonedSlider.UpdateValue(Convert.ToSingle(GameplayModeRuntime.GetEffectiveValue(entry)), false, acceptableRange.MinValue, acceptableRange.MaxValue);
             clonedSlider.Bind(value =>
@@ -2097,63 +2090,6 @@ namespace pitTeam.Components
             }
         }
 
-        private UpdatableToggle CloneStockToggle(RectTransform parent)
-        {
-            UpdatableToggle template = ResolveSettingsToggleTemplate();
-            if (template == null)
-            {
-                return null;
-            }
-
-            UpdatableToggle toggle = Instantiate(template, parent, false);
-            toggle.name = "pitFireTeam_StockToggle";
-            RectTransform rect = toggle.transform as RectTransform;
-            if (rect != null)
-            {
-                rect.anchorMin = new Vector2(0f, 0.5f);
-                rect.anchorMax = new Vector2(0f, 0.5f);
-                rect.pivot = new Vector2(0f, 0.5f);
-                rect.anchoredPosition = Vector2.zero;
-                rect.localScale = Vector3.one;
-            }
-
-            toggle.gameObject.SetActive(true);
-            toggle.group = null;
-            HideStockLabelContainers(toggle.transform, null);
-            return toggle;
-        }
-
-        private NumberSlider CloneStockNumberSlider(RectTransform parent)
-        {
-            RectTransform templateRoot = ResolveSettingsSliderContainerTemplate();
-            if (templateRoot == null)
-            {
-                return null;
-            }
-
-            RectTransform sliderRoot = Instantiate(templateRoot, parent, false);
-            NumberSlider slider = sliderRoot.GetComponent<NumberSlider>() ?? sliderRoot.GetComponentInChildren<NumberSlider>(true);
-            if (slider == null)
-            {
-                Destroy(sliderRoot.gameObject);
-                return null;
-            }
-
-            slider.name = "pitFireTeam_StockNumberSlider";
-            if (sliderRoot != null)
-            {
-                Stretch(sliderRoot);
-                sliderRoot.localScale = Vector3.one;
-            }
-
-            TMP_InputField valueInput = NumberSliderValueInputField?.GetValue(slider) as TMP_InputField;
-            ConfigureSliderValueInputChrome(valueInput);
-            HideStockLabelContainers(sliderRoot, valueInput?.transform);
-
-            slider.gameObject.SetActive(true);
-            return slider;
-        }
-
         private static void ConfigureSliderValueInputChrome(TMP_InputField valueInput)
         {
             if (valueInput == null)
@@ -2178,74 +2114,9 @@ namespace pitTeam.Components
             valueInput.colors = colors;
         }
 
-        private void HideStockLabelContainers(Transform root, Transform exemptRoot)
-        {
-            if (root == null)
-            {
-                return;
-            }
-
-            HashSet<GameObject> hiddenObjects = new HashSet<GameObject>();
-
-            foreach (TMP_Text label in root.GetComponentsInChildren<TMP_Text>(true))
-            {
-                HideStockLabelContainer(root, exemptRoot, label?.transform, hiddenObjects);
-            }
-
-            foreach (Text label in root.GetComponentsInChildren<Text>(true))
-            {
-                HideStockLabelContainer(root, exemptRoot, label?.transform, hiddenObjects);
-            }
-        }
-
-        private void HideStockLabelContainer(Transform root, Transform exemptRoot, Transform labelTransform, HashSet<GameObject> hiddenObjects)
-        {
-            if (root == null || labelTransform == null)
-            {
-                return;
-            }
-
-            if (exemptRoot != null && IsAncestorOf(exemptRoot, labelTransform))
-            {
-                return;
-            }
-
-            Transform directChild = ResolveDirectChildContainer(root, labelTransform);
-            if (directChild == null || directChild == root || directChild == exemptRoot || (exemptRoot != null && IsAncestorOf(directChild, exemptRoot)))
-            {
-                return;
-            }
-
-            if (hiddenObjects.Add(directChild.gameObject))
-            {
-                directChild.gameObject.SetActive(false);
-            }
-        }
-
-        private static Transform ResolveDirectChildContainer(Transform root, Transform descendant)
-        {
-            if (root == null || descendant == null)
-            {
-                return null;
-            }
-
-            if (ReferenceEquals(root, descendant))
-            {
-                return root;
-            }
-
-            Transform current = descendant;
-            while (current != null && current.parent != root)
-            {
-                current = current.parent;
-            }
-
-            return current == null ? descendant : current;
-        }
-
         private Toggle CreateBasicToggle(RectTransform parent)
         {
-            GameObject root = new GameObject("Toggle", typeof(RectTransform), typeof(Toggle));
+            GameObject root = new GameObject("Toggle", Il2CppType.Of<RectTransform>(), Il2CppType.Of<Toggle>());
             root.transform.SetParent(parent, false);
             RectTransform rootRect = root.GetComponent<RectTransform>();
             rootRect.anchorMin = new Vector2(1f, 0.5f);
@@ -2254,14 +2125,14 @@ namespace pitTeam.Components
             rootRect.sizeDelta = new Vector2(92f, 38f);
             rootRect.anchoredPosition = Vector2.zero;
 
-            GameObject backgroundObject = new GameObject("Background", typeof(RectTransform), typeof(Image));
+            GameObject backgroundObject = new GameObject("Background", Il2CppType.Of<RectTransform>(), Il2CppType.Of<Image>());
             backgroundObject.transform.SetParent(root.transform, false);
             RectTransform backgroundRect = backgroundObject.GetComponent<RectTransform>();
             Stretch(backgroundRect);
             Image background = backgroundObject.GetComponent<Image>();
             background.color = new Color(0.18f, 0.18f, 0.18f, 1f);
 
-            GameObject checkmarkObject = new GameObject("Checkmark", typeof(RectTransform), typeof(Image));
+            GameObject checkmarkObject = new GameObject("Checkmark", Il2CppType.Of<RectTransform>(), Il2CppType.Of<Image>());
             checkmarkObject.transform.SetParent(backgroundObject.transform, false);
             RectTransform checkRect = checkmarkObject.GetComponent<RectTransform>();
             checkRect.anchorMin = new Vector2(0.5f, 0.5f);
@@ -2288,87 +2159,9 @@ namespace pitTeam.Components
             return toggle;
         }
 
-        private Slider CreateBasicSlider(RectTransform parent, out TextMeshProUGUI valueLabel)
-        {
-            valueLabel = CreateText("Value", "0", 18f, TextAlignmentOptions.MidlineRight).GetComponent<TextMeshProUGUI>();
-            valueLabel.transform.SetParent(parent, false);
-            RectTransform valueRect = valueLabel.GetComponent<RectTransform>();
-            valueRect.anchorMin = new Vector2(1f, 0.5f);
-            valueRect.anchorMax = new Vector2(1f, 0.5f);
-            valueRect.pivot = new Vector2(1f, 0.5f);
-            valueRect.sizeDelta = new Vector2(52f, 26f);
-            valueRect.anchoredPosition = new Vector2(0f, -20f);
-
-            GameObject sliderRoot = new GameObject("Slider", typeof(RectTransform), typeof(Slider));
-            sliderRoot.transform.SetParent(parent, false);
-            RectTransform sliderRect = sliderRoot.GetComponent<RectTransform>();
-            sliderRect.anchorMin = new Vector2(0f, 0.5f);
-            sliderRect.anchorMax = new Vector2(1f, 0.5f);
-            sliderRect.offsetMin = new Vector2(0f, -10f);
-            sliderRect.offsetMax = new Vector2(-64f, 10f);
-
-            GameObject backgroundObject = new GameObject("Background", typeof(RectTransform), typeof(Image));
-            backgroundObject.transform.SetParent(sliderRoot.transform, false);
-            RectTransform backgroundRect = backgroundObject.GetComponent<RectTransform>();
-            backgroundRect.anchorMin = new Vector2(0f, 0.5f);
-            backgroundRect.anchorMax = new Vector2(1f, 0.5f);
-            backgroundRect.sizeDelta = new Vector2(0f, 8f);
-            backgroundRect.anchoredPosition = Vector2.zero;
-            Image background = backgroundObject.GetComponent<Image>();
-            background.color = new Color(0.16f, 0.16f, 0.16f, 1f);
-
-            GameObject fillAreaObject = new GameObject("Fill Area", typeof(RectTransform));
-            fillAreaObject.transform.SetParent(sliderRoot.transform, false);
-            RectTransform fillAreaRect = fillAreaObject.GetComponent<RectTransform>();
-            Stretch(fillAreaRect);
-            fillAreaRect.offsetMin = new Vector2(0f, 0f);
-            fillAreaRect.offsetMax = new Vector2(-18f, 0f);
-
-            GameObject fillObject = new GameObject("Fill", typeof(RectTransform), typeof(Image));
-            fillObject.transform.SetParent(fillAreaObject.transform, false);
-            RectTransform fillRect = fillObject.GetComponent<RectTransform>();
-            fillRect.anchorMin = new Vector2(0f, 0.5f);
-            fillRect.anchorMax = new Vector2(1f, 0.5f);
-            fillRect.sizeDelta = new Vector2(0f, 8f);
-            fillRect.anchoredPosition = Vector2.zero;
-            Image fillImage = fillObject.GetComponent<Image>();
-            fillImage.color = new Color(0.82f, 0.59f, 0.16f, 1f);
-
-            GameObject handleSlideArea = new GameObject("Handle Slide Area", typeof(RectTransform));
-            handleSlideArea.transform.SetParent(sliderRoot.transform, false);
-            RectTransform slideAreaRect = handleSlideArea.GetComponent<RectTransform>();
-            Stretch(slideAreaRect);
-            slideAreaRect.offsetMin = new Vector2(8f, -6f);
-            slideAreaRect.offsetMax = new Vector2(-8f, 6f);
-
-            GameObject handleObject = new GameObject("Handle", typeof(RectTransform), typeof(Image));
-            handleObject.transform.SetParent(handleSlideArea.transform, false);
-            RectTransform handleRect = handleObject.GetComponent<RectTransform>();
-            handleRect.sizeDelta = new Vector2(18f, 18f);
-            Image handleImage = handleObject.GetComponent<Image>();
-            handleImage.color = new Color(0.96f, 0.89f, 0.74f, 1f);
-
-            Slider slider = sliderRoot.GetComponent<Slider>();
-            slider.targetGraphic = handleImage;
-            slider.fillRect = fillRect;
-            slider.handleRect = handleRect;
-            slider.direction = Slider.Direction.LeftToRight;
-            slider.transition = Selectable.Transition.ColorTint;
-
-            ColorBlock colors = slider.colors;
-            colors.normalColor = Color.white;
-            colors.highlightedColor = new Color(1f, 0.96f, 0.9f, 1f);
-            colors.pressedColor = new Color(0.92f, 0.92f, 0.92f, 1f);
-            colors.selectedColor = Color.white;
-            colors.disabledColor = new Color(1f, 1f, 1f, 0.55f);
-            slider.colors = colors;
-
-            return slider;
-        }
-
         private Button CreateActionButton(RectTransform parent, out TextMeshProUGUI label)
         {
-            GameObject buttonObject = new GameObject("Button", typeof(RectTransform), typeof(Image), typeof(Button));
+            GameObject buttonObject = new GameObject("Button", Il2CppType.Of<RectTransform>(), Il2CppType.Of<Image>(), Il2CppType.Of<Button>());
             buttonObject.transform.SetParent(parent, false);
             RectTransform buttonRect = buttonObject.GetComponent<RectTransform>();
             buttonRect.anchorMin = new Vector2(1f, 0.5f);
@@ -2381,7 +2174,7 @@ namespace pitTeam.Components
             background.color = new Color(0.52f, 0.43f, 0.27f, 0.88f);
             background.raycastTarget = true;
 
-            GameObject fillObject = new GameObject("Fill", typeof(RectTransform), typeof(Image));
+            GameObject fillObject = new GameObject("Fill", Il2CppType.Of<RectTransform>(), Il2CppType.Of<Image>());
             fillObject.transform.SetParent(buttonObject.transform, false);
             RectTransform fillRect = fillObject.GetComponent<RectTransform>();
             fillRect.anchorMin = Vector2.zero;

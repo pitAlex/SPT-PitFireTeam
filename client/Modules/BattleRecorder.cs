@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using BepInEx;
 using DrakiaXYZ.BigBrain.Brains;
 using EFT;
@@ -6,8 +8,6 @@ using EFT.InventoryLogic;
 using pitTeam.BigBrain;
 using pitTeam.Components;
 using pitTeam.Utils;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Serialization;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -25,11 +25,11 @@ namespace pitTeam.Modules
         private static readonly long FlushIntervalTicks = TimeSpan.FromSeconds(1).Ticks;
 
         private static readonly object SyncRoot = new object();
-        private static readonly JsonSerializerSettings JsonSettings = new JsonSerializerSettings
+        private static readonly JsonSerializerOptions JsonSettings = new JsonSerializerOptions
         {
-            NullValueHandling = NullValueHandling.Ignore,
-            ContractResolver = new CamelCasePropertyNamesContractResolver(),
-            Formatting = Formatting.None
+            DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+            IncludeFields = true
         };
 
         private static readonly Dictionary<string, RecorderFollowerState> FollowerStates =
@@ -90,6 +90,9 @@ namespace pitTeam.Modules
             }
 
             EndRaid("newRaid");
+#if DEBUG
+            Patches.GroupSightRecorderPatch.EnsureInstalled();
+#endif
 
             try
             {
@@ -435,9 +438,9 @@ namespace pitTeam.Modules
 
             int previousDecisionInstanceId = state.CurrentDecisionInstanceId;
             float previousDecisionSelectedTime = state.CurrentDecisionSelectedTime;
-            bool sameAsPrevious = previousDecision.HasValue &&
-                                  previousDecision.Value.Action == nextDecision.Action &&
-                                  string.Equals(previousDecision.Value.Reason, nextDecision.Reason, StringComparison.Ordinal);
+            bool sameAsPrevious = (previousDecision is not null) &&
+                                  previousDecision.Action == nextDecision.Action &&
+                                  string.Equals(previousDecision.Reason, nextDecision.Reason, StringComparison.Ordinal);
 
             state.LastCombatSeenTime = Time.time;
             state.CurrentDecisionInstanceId = ++state.DecisionInstanceSequence;
@@ -455,7 +458,7 @@ namespace pitTeam.Modules
                 combatEpisodeId = state.CombatEpisodeId,
                 decisionInstanceId = state.CurrentDecisionInstanceId,
                 selectedAt = SanitizeFloat(state.CurrentDecisionSelectedTime),
-                previous = previousDecision.HasValue ? CreateDecisionPayload(previousDecision.Value) : null,
+                previous = (previousDecision is not null) ? CreateDecisionPayload(previousDecision) : null,
                 next = CreateDecisionPayload(nextDecision),
                 transition = new
                 {
@@ -790,7 +793,7 @@ namespace pitTeam.Modules
                 commitment,
                 action,
                 reason,
-                decision = decision.HasValue ? CreateDecisionPayload(decision.Value) : null,
+                decision = (decision is not null) ? CreateDecisionPayload(decision) : null,
                 target = target.HasValue && IsFinite(target.Value) ? CreateVector(target.Value) : null,
                 coverId,
                 preferCover,
@@ -1845,7 +1848,7 @@ namespace pitTeam.Modules
                     selectedGrenadeType = selectedGrenade?.ThrowType.ToString(),
                     selectedGrenadeExplDelay = selectedGrenade != null ? SanitizeFloat(selectedGrenade.GetExplDelay) : null,
                     selectedGrenadeMinContactExplode = selectedGrenade != null ? SanitizeFloat(selectedGrenade.MinTimeToContactExplode) : null,
-                    haveGrenade = grenades?.HaveGrenade,
+                    haveGrenade = grenades == null ? (bool?)null : selectedGrenade != null && FollowerGrenadeRuntimeGate.IsThrowAllowed(bot),
                     haveFrag = grenades?.HaveGrenadeOfType(ThrowWeapType.frag_grenade),
                     haveStun = grenades?.HaveGrenadeOfType(ThrowWeapType.stun_grenade),
                     haveSmoke = grenades?.HaveGrenadeOfType(ThrowWeapType.smoke_grenade),
@@ -2058,12 +2061,12 @@ namespace pitTeam.Modules
                 return null;
             }
 
-            EBotEnemyCause cause = groupInfo.Cause;
+            GroupEnemyReason reason = GroupRelations.Reason(groupInfo.LastHostilityRule);
             return new
             {
-                cause = cause.ToString(),
-                causeCategory = ClassifyEnemyCause(cause),
-                requiresAwarenessGate = RequiresAcquisitionAwarenessGate(cause)
+                cause = groupInfo.LastHostilityRule,
+                causeCategory = reason.ToString(),
+                requiresAwarenessGate = Utils.Enemy.RequiresAcquisitionAwarenessGate(reason)
             };
         }
 
@@ -2121,79 +2124,6 @@ namespace pitTeam.Modules
             return SanitizeFloat(Time.time - timestamp);
         }
 
-        private static string ClassifyEnemyCause(EBotEnemyCause cause)
-        {
-            switch (cause)
-            {
-                case EBotEnemyCause.byKill:
-                case EBotEnemyCause.followGetHit:
-                case EBotEnemyCause.addPlayer:
-                case EBotEnemyCause.callBot:
-                case EBotEnemyCause.gifterKill:
-                case EBotEnemyCause.bossKillArena:
-                case EBotEnemyCause.KillaSyncTagilla:
-                case EBotEnemyCause.tagillaFindENemy:
-                case EBotEnemyCause.fuckGestus:
-                case EBotEnemyCause.pmcBossKill:
-                case EBotEnemyCause.christmas:
-                case EBotEnemyCause.synWithKilla:
-                case EBotEnemyCause.ravangeZryachiy:
-                case EBotEnemyCause.partisanBadKarma:
-                case EBotEnemyCause.attackBTR:
-                case EBotEnemyCause.tagillaAlarm:
-                case EBotEnemyCause.MarkOfUnknowsDist:
-                case EBotEnemyCause.zryachiyLogic:
-                case EBotEnemyCause.pairLogic:
-                    return "directAggressive";
-                case EBotEnemyCause.initial:
-                case EBotEnemyCause.AddNewMember:
-                case EBotEnemyCause.addBotAtGroup:
-                case EBotEnemyCause.addBotNoGroup:
-                case EBotEnemyCause.addPlayerToBoss:
-                    return "initialOrSetup";
-                case EBotEnemyCause.addCauseGroup:
-                case EBotEnemyCause.initCauseEnemy:
-                case EBotEnemyCause.checkAddTODO:
-                case EBotEnemyCause.AddEnemyToAllGroupsInBotZone:
-                case EBotEnemyCause.AddEnemyToAllGroups:
-                case EBotEnemyCause.warn:
-                    return "softGroupOrMemory";
-                case EBotEnemyCause.Unknown:
-                    return "unknown";
-                default:
-                    return "other";
-            }
-        }
-
-        private static bool RequiresAcquisitionAwarenessGate(EBotEnemyCause cause)
-        {
-            switch (cause)
-            {
-                case EBotEnemyCause.byKill:
-                case EBotEnemyCause.followGetHit:
-                case EBotEnemyCause.addPlayer:
-                case EBotEnemyCause.callBot:
-                case EBotEnemyCause.gifterKill:
-                case EBotEnemyCause.bossKillArena:
-                case EBotEnemyCause.KillaSyncTagilla:
-                case EBotEnemyCause.tagillaFindENemy:
-                case EBotEnemyCause.fuckGestus:
-                case EBotEnemyCause.pmcBossKill:
-                case EBotEnemyCause.christmas:
-                case EBotEnemyCause.synWithKilla:
-                case EBotEnemyCause.ravangeZryachiy:
-                case EBotEnemyCause.partisanBadKarma:
-                case EBotEnemyCause.attackBTR:
-                case EBotEnemyCause.tagillaAlarm:
-                case EBotEnemyCause.MarkOfUnknowsDist:
-                case EBotEnemyCause.zryachiyLogic:
-                case EBotEnemyCause.pairLogic:
-                    return false;
-                default:
-                    return true;
-            }
-        }
-
         private static object? CreateBossSnapshot(BotOwner bot, Vector3 botPosition, Vector3 lookDirection)
         {
             if (bot.BotFollower?.BossToFollow is not pitAIBossPlayer boss)
@@ -2243,7 +2173,7 @@ namespace pitTeam.Modules
         private static bool TryGetMoverTarget(BotOwner bot, out Vector3 target)
         {
             target = Vector3.zero;
-            if (bot?.Mover?.TargetPoint is not Vector3 moverTarget || !IsFinite(moverTarget))
+            if (bot?.Mover?.TargetPoint.AsNullable() is not Vector3 moverTarget || !IsFinite(moverTarget))
             {
                 return false;
             }
@@ -2308,7 +2238,7 @@ namespace pitTeam.Modules
             Vector3 position = part.Position;
             return new
             {
-                canShoot = part.CanShoot,
+                canShoot = vision?.CanShoot == true,
                 visible = vision?.Visible == true,
                 visibleType = vision?.VisibleType.ToString(),
                 position = IsFinite(position) ? CreateVector(position) : null,
@@ -2509,7 +2439,7 @@ namespace pitTeam.Modules
                         payload
                     };
 
-                    writer.WriteLine(JsonConvert.SerializeObject(envelope, JsonSettings));
+                    writer.WriteLine(GameJson.Serialize(envelope, JsonSettings));
                     eventsSinceFlush++;
                     if (eventsSinceFlush >= FlushEventBatchSize || utcNow.Ticks >= nextFlushUtcTicks)
                     {

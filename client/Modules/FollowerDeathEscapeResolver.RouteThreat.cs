@@ -64,7 +64,7 @@ namespace pitTeam.Modules
                 }
 
                 GameWorld gameWorld = Singleton<GameWorld>.Instance;
-                List<Player> alivePlayers = gameWorld?.AllAlivePlayersList;
+                var alivePlayers = gameWorld?.AllAlivePlayersList;
                 if (alivePlayers == null || alivePlayers.Count == 0)
                 {
                     return RouteThreatSnapshot.Empty;
@@ -141,7 +141,7 @@ namespace pitTeam.Modules
             try
             {
                 GameWorld gameWorld = Singleton<GameWorld>.Instance;
-                List<Player> alivePlayers = gameWorld?.AllAlivePlayersList;
+                var alivePlayers = gameWorld?.AllAlivePlayersList;
                 if (alivePlayers == null || alivePlayers.Count == 0)
                 {
                     return RouteThreatSnapshot.Empty;

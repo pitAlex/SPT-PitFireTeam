@@ -60,7 +60,7 @@ namespace pitTeam.BigBrain.Actions
             }
 
             botOwner.Steering.LookToPoint(target);
-            aiming.SetTarget(target);
+            aiming.SetTarget(BotAimTarget.Enemy(target, goalEnemy.GetAimObstacleType()));
             botOwner.AimingManager.NodeUpdate();
 
             if (!FollowerCombatActionBase.TryGetCurrentShotVector(

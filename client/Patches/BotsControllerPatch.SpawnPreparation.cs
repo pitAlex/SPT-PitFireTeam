@@ -1,4 +1,5 @@
 using System;
+using System.Text.Json;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
@@ -9,7 +10,9 @@ using Comfort.Common;
 using pitTeam.Components;
 using pitTeam.Modules;
 using pitTeam.Utils;
-using SPT.Common.Http;
+using SPTushonka.Common.Http;
+using SPTushonka.Reflection.Il2Cpp;
+using NativeStopwatch = Il2CppSystem.Diagnostics.Stopwatch;
 
 namespace pitTeam.Patches
 {
@@ -28,7 +31,7 @@ namespace pitTeam.Patches
                     if (!valid()) throw new OperationCanceledException("Raid ended during follower preflight");
                     var rows = FollowerSpawnMetadata.Read(json, required, requireSettings: true);
                     GameplayModeAddons.ConfirmSpawnSelection(json);
-                    return rows.ToDictionary(pair => pair.Key, pair => pair.Value.ToObject<BotDetails>()
+                    return rows.ToDictionary(pair => pair.Key, pair => pair.Value.Deserialize<BotDetails>(GameJson.Options)
                         ?? throw new InvalidOperationException("Follower settings deserialization failed"), StringComparer.Ordinal);
                 }
                 catch (OperationCanceledException) { throw; }
@@ -45,7 +48,7 @@ namespace pitTeam.Patches
         private static bool IsRegisteredSpawn(BotOwner bot, pitAIBossPlayer leader, BotFollowerPlayer follower) =>
             bot != null && bot.BotState == EBotState.Active && !bot.IsDead && bot.GetPlayer?.HealthController?.IsAlive == true &&
             follower != null && ReferenceEquals(BossPlayers.Instance?.GetFollower(bot), follower) &&
-            ReferenceEquals(bot.BotFollower?.BossToFollow, leader);
+            ReferenceEquals(BossPlayers.ResolveBoss(bot.BotFollower?.BossToFollow), leader);
 
         private static bool IsSpawnReady(BotOwner bot, pitAIBossPlayer leader, BotFollowerPlayer follower, string expectedRole) =>
             IsRegisteredSpawn(bot, leader, follower) &&
@@ -64,7 +67,7 @@ namespace pitTeam.Patches
         }
 
         private static void ActivatePitFireTeamBot(BotSpawner spawner, BotOwner bot, BotCreationData data,
-            Action<BotOwner> callback, bool nativeGroup, Stopwatch spawnWatch)
+            Action<BotOwner> callback, bool nativeGroup, NativeStopwatch spawnWatch)
         {
             // These spawns have no wave trigger. Older More Bots API hunt listeners
             // read the trigger ID during OnBotCreated and expect a string.
@@ -87,8 +90,13 @@ namespace pitTeam.Patches
             var game = creator._game;
             string profileId = profile.ProfileId;
             string expectedRole = profile.Info?.Settings?.Role.ToString();
-            using var nativeCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            var nativeToken = nativeCancellation.Token;
+            using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            var nativeCancellation = new Il2CppSystem.Threading.CancellationTokenSource();
+            using var cancelNative = cancellation.Token.Register(() =>
+            {
+                using var attachment = MainThread.AttachToIl2Cpp();
+                nativeCancellation.Cancel();
+            });
             var registration = new TaskCompletionSource<BotFollowerPlayer>(TaskCreationOptions.RunContinuationsAsynchronously);
             BotOwner bot = null;
             string watcherId = null;
@@ -96,10 +104,10 @@ namespace pitTeam.Patches
             bool pendingCount = false;
             bool nativeTracked = false;
             bool awaitingStartupActivation = false;
-            bool SameRaid() => ReferenceEquals(Controller, controller) && Singleton<GameWorld>.Instantiated &&
-                ReferenceEquals(Singleton<GameWorld>.Instance, world) &&
+            bool SameRaid() => Controller?.Pointer == controller.Pointer && Singleton<GameWorld>.Instantiated &&
+                Singleton<GameWorld>.Instance?.Pointer == world?.Pointer &&
                 ReferenceEquals(BossPlayers.GetBoss(leader.realPlayer.ProfileId), leader);
-            bool RaidValid() => SameRaid() && !nativeToken.IsCancellationRequested && !data.SpawnStopped &&
+            bool RaidValid() => SameRaid() && !cancellation.IsCancellationRequested && !data.SpawnStopped &&
                 leader.realPlayer.HealthController?.IsAlive == true &&
                 game.Status != GameStatus.Stopped && game.Status != GameStatus.Stopping && game.Status != GameStatus.SoftStopping;
             bool Started() => game.Status == GameStatus.Started;
@@ -116,7 +124,7 @@ namespace pitTeam.Patches
 
             void Register(BotOwner active)
             {
-                if (!ReferenceEquals(bot, active) || registration.Task.IsCompleted) return;
+                if (active == null || bot?.Pointer != active.Pointer || registration.Task.IsCompleted) return;
                 BotOwnerManualUpdatePatch.BotOwnerUpdate.Remove(watcherId);
                 try
                 {
@@ -157,15 +165,18 @@ namespace pitTeam.Patches
                 BossPlayers.ShallBeFollower(profileId);
                 spawner._inSpawnProcess++;
                 pendingCount = true;
-                var spawnWatch = Stopwatch.StartNew();
+                var spawnWatch = NativeStopwatch.StartNew();
+                var groupParams = new BotSpawnBossAndGroupParams(profile.Info.Settings.Role.IsBoss(), nativeGroup);
+                Func<BotOwner, BotZone, BotSpawnBossAndGroupParams, BotsGroup> selectGroup =
+                    (owner, botZone, _) => getGroup(owner, botZone);
 
                 // The single-profile ActivateBot overload schedules CreateBot without awaiting it.
                 // Await CreateBot itself and use the same native pre-activation callback as that overload.
-                creation = creator.CreateBot(profile, position, owner =>
+                Action<BotOwner> onCreated = owner =>
                 {
                     bot = owner;
                     if (!RaidValid()) throw new OperationCanceledException("Raid ended during native follower creation");
-                    creator.method_3(zone, owner, prepared =>
+                    Action<BotOwner> onPrepared = prepared =>
                     {
                         awaitingStartupActivation = !Started() && prepared.BotState == EBotState.NonActive;
                         watcherId = prepared.ProfileId;
@@ -186,8 +197,10 @@ namespace pitTeam.Patches
                         }
                         Modules.Logger.LogInfo($"[FollowerSpawn] Native creation complete: profile={watcherId}, role={expectedRole}, state={prepared.BotState}, game={game.Status}");
                         ObserveState(prepared.BotState);
-                    }, getGroup);
-                }, true, nativeToken);
+                    };
+                    creator.ActivationFaze(zone, owner, onPrepared, selectGroup, groupParams);
+                };
+                creation = creator.CreateBot(profile, position, onCreated, true, nativeCancellation.Token).AsManaged();
                 await FollowerSpawnReadiness.AwaitSignal(creation, RaidValid, () => Task.Delay(100),
                     onPending: PendingLog("native creation"));
                 if (watcherId == null) throw new InvalidOperationException("Native follower creation completed without an actor callback");
@@ -214,7 +227,7 @@ namespace pitTeam.Patches
             }
             catch (Exception ex)
             {
-                nativeCancellation.Cancel();
+                cancellation.Cancel();
                 if (creation?.IsFaulted == true) _ = creation.Exception;
                 else if (creation != null && !creation.IsCompleted) creation.HandleExceptions();
                 if (registration.Task.IsFaulted) _ = registration.Task.Exception;

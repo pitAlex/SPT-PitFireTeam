@@ -6,6 +6,11 @@ using EFT.InventoryLogic;
 using Newtonsoft.Json.Linq;
 using pitTeam.Modules;
 
+namespace Il2CppSystem.Collections.Generic
+{
+    public sealed class Dictionary<TKey, TValue> : System.Collections.Generic.Dictionary<TKey, TValue> { }
+}
+
 internal static class GearSwapItemCloneChecks
 {
     public static int Main()

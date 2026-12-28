@@ -1,7 +1,8 @@
 using pitTeam.GoingRogue.Quests;
 using EFT;
 using EFT.UI.Matchmaker;
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
+using pitTeam.Utils;
 using pitTeam.Modules;
 using pitTeam.Patches;
 
@@ -36,13 +37,20 @@ for(int mask=0;mask<8;mask++)
 }
 profile.QuestsData[0].CompletedConditions.Clear();settings.LocationId="woods";
 var controller = new MatchmakerPlayersController();
+Check(TeammateLocationAccess.ForGroup(controller).Count == 0, "missing route data grants no access");
 controller.CurrentPlayer = new RaidPlayer(new(){AccountId="player",Info=new(){Nickname="player",Level=43,SavageLockTime=123}});
 controller.GroupPlayers.Add(controller.CurrentPlayer);
-CompanionRaidPreparation.QuestProfile=JObject.FromObject(new EFT.ProfileDescriptor {Id="native-knight",AccountId="temporary-aid",Info=new(){Level=60,Nickname="Knight"}});
+controller.CurrentPlayer.Info.UnlockedLocations = new() { "Interchange" };
+Check(TeammateLocationAccess.ForGroup(controller).SetEquals(["Interchange"]), "group member routes are available before session binding");
+controller._eftSession = new() { Profile = new() { UnlockedLocations = new() { "Interchange", "Woods" } } };
+CompanionRaidPreparation.QuestProfile=GameJson.Descriptor(new EFT.ProfileDescriptor {Id="native-knight",AccountId="temporary-aid",Info=new(){Level=60,Nickname="Knight"}});
 QuestCompanionPreview.Refresh(controller,"bossKnight");
 Check(controller.GroupPlayers.Count==2 && controller.GroupPlayers[1].Id=="native-knight","native visual-only group contains the reserved Knight identity");
 Check(MainMenuControllerPatch.GroupPlayers.Count==0 && QuestCompanionPreview.RolesFor(profile,settings).Count==1,"visual membership never defeats solo eligibility");
 var bound=controller.GroupPlayers[1];
+Check(bound.Info.UnlockedLocations.SetEquals(["Interchange", "Woods"]) &&
+    !ReferenceEquals(bound.Info.UnlockedLocations, controller._eftSession.Profile.UnlockedLocations),
+    "automatic companion carries exactly the PMC routes in an independent snapshot");
 Check(bound.Info.SavageNickname=="player","automatic Knight supplies the ordinary teammate matchmaking nickname required even in PMC preview");
 Check(bound.Info.SavageLockTime==123,"automatic Knight carries the current player's matchmaking lock metadata");
 #if NATIVE_TRANSLITERATION
@@ -87,7 +95,7 @@ profile.QuestsData = [new(){Id=KnightQuestPolicy.BadgeBandit,Status=EFT.Quests.E
 settings.LocationId="tarkovstreets";
 var goonRoles=QuestCompanionPreview.RolesFor(profile,settings);
 Check(goonRoles.Count==3 && goonRoles.Contains("bossKnight") && goonRoles.Contains("followerBigPipe") && goonRoles.Contains("followerBirdEye"),"Badge Bandit selects all three Goons on Streets");
-foreach(var role in goonRoles) CompanionRaidPreparation.Profiles[role]=JObject.FromObject(new EFT.ProfileDescriptor {Id="quest-"+role,AccountId="quest-aid-"+role,Info=new(){Level=60,Nickname=role}});
+foreach(var role in goonRoles) CompanionRaidPreparation.Profiles[role]=GameJson.Descriptor(new EFT.ProfileDescriptor {Id="quest-"+role,AccountId="quest-aid-"+role,Info=new(){Level=60,Nickname=role}});
 QuestCompanionPreview.RefreshAll(controller,goonRoles);
 Check(controller.GroupPlayers.Count==4 && goonRoles.All(role=>QuestCompanionPreview.IsPreview("quest-aid-"+role)),"all three reserved Goon models appear without becoming invited roster members");
 QuestCompanionPreview.RefreshAll(controller,goonRoles);
@@ -133,6 +141,7 @@ namespace EFT
     public class ProfileDescriptor {public string Id,AccountId;public JsonType.PlayerInfo Info;}
     public class Profile
     {
+        public Il2CppSystem.Collections.Generic.HashSet<string> UnlockedLocations;
         public string Id,AccountId;public JsonType.PlayerInfo Info;
         public List<QuestData> QuestsData=[];public TraderInfo Trader=new();
         public Profile(){} public Profile(ProfileDescriptor data){Id=data.Id;AccountId=data.AccountId;Info=data.Info;}
@@ -145,28 +154,35 @@ namespace EFT
     public class PlayerVisualRepresentation {public JsonType.PlayerInfo Info;}
 }
 namespace EFT.Quests {public enum EQuestStatus {Started,Success}}
-namespace JsonType {public class PlayerInfo {public int Level,SavageLockTime;public string Nickname,GameVersion,SavageNickname;public bool HasCoopExtension;}}
+namespace Il2CppSystem.Collections.Generic {public class HashSet<T> : global::System.Collections.Generic.HashSet<T> {}}
+namespace JsonType {public class PlayerInfo {public Il2CppSystem.Collections.Generic.HashSet<string> UnlockedLocations;public int Level,SavageLockTime;public string Nickname,GameVersion,SavageNickname;public bool HasCoopExtension;}}
 namespace EFT.UI.Matchmaker
 {
     public class RaidPlayer:GroupPlayer {public RaidPlayer(GroupPlayer p){Id=p.Id;AccountId=p.AccountId;Info=p.Info;PlayerVisualRepresentation=p.PlayerVisualRepresentation;}}
-    public class MatchmakerPlayersController {public RaidPlayer CurrentPlayer;public List<RaidPlayer> GroupPlayers=[];public Group Group=new();}
+    public class MockSession {public EFT.Profile Profile;}
+    public class MatchmakerPlayersController {public MockSession _eftSession;private static int next;public int Pointer=++next;public RaidPlayer CurrentPlayer;public List<RaidPlayer> GroupPlayers=[];public Group Group=new();}
     public class Group {public void RemoveOwner(){}}
 }
 namespace pitTeam.Modules
 {
     internal static class GameplayModeRuntime {internal static bool IsGoingRogueActive=true;}
     internal static class GameplayModeAddons {internal static bool CanSpawnQuestCompanion(string quest,string map,Func<string,bool> completed)=>KnightQuestPolicy.NeedsCompanion(quest,map,completed);}
-    internal static class CompanionRaidPreparation {internal static JToken QuestProfile; internal static Dictionary<string,JToken> Profiles=new(); internal static JToken QuestProfileFor(string role)=>Profiles.TryGetValue(role,out var p)?p:null;}
+    internal static class CompanionRaidPreparation {internal static JsonNode QuestProfile; internal static Dictionary<string,JsonNode> Profiles=new(); internal static JsonNode QuestProfileFor(string role)=>Profiles.TryGetValue(role,out var p)?p:null;}
     internal static class Logger {internal static void LogInfo(string message){}}
 }
 namespace pitTeam.Patches
 {
     internal static class MainMenuControllerPatch {internal static List<RaidPlayer> GroupPlayers=[];}
-    internal static class OtherPlayerProfileScreenPatch {internal static Newtonsoft.Json.JsonConverter[] GetDefaultJsonConverters()=>[];}
     internal static class SyntheticTeammateAutoJoinLoader {internal static void EnsureLocalGroupOwner(MatchmakerPlayersController controller){}}
 }
 namespace pitTeam.Utils
 {
+    internal static class GameJson
+    {
+        private static readonly System.Text.Json.JsonSerializerOptions Options=new(){IncludeFields=true};
+        internal static JsonNode Descriptor(ProfileDescriptor value)=>System.Text.Json.JsonSerializer.SerializeToNode(value,Options);
+        internal static T DeserializeNative<T>(string value)=>System.Text.Json.JsonSerializer.Deserialize<T>(value,Options);
+    }
     internal static class Props
     {
         internal static string KnightTrader="knight";

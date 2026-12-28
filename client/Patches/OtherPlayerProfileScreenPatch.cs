@@ -1,3 +1,4 @@
+using Il2CppInterop.Runtime;
 using Arena.UI;
 using Comfort.Common;
 using EFT;
@@ -13,10 +14,9 @@ using EFT.UI.Settings;
 using pitTeam.Modules;
 using pitTeam.Utils;
 using HarmonyLib;
-using Newtonsoft.Json;
-using SPT.Common.Http;
-using SPT.Common.Utils;
-using SPT.Reflection.Patching;
+using SPTushonka.Common.Http;
+using SPTushonka.Common.Utils;
+using SPTushonka.Reflection.Patching;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -34,10 +34,6 @@ using ResultProfile = EFT.OtherPlayerProfile;
 
 namespace pitTeam.Patches
 {
-    internal class FriendlyProfileDropdownItem : dropDownItem
-    {
-    }
-
     internal class FriendlyTeammateBodyResponse<T>
     {
         public int err { get; set; }
@@ -118,6 +114,8 @@ namespace pitTeam.Patches
 
     internal sealed class ProfileOverlayHeaderDragHandle : MonoBehaviour, IBeginDragHandler, IDragHandler, IEndDragHandler
     {
+        public ProfileOverlayHeaderDragHandle(System.IntPtr pointer) : base(pointer) { }
+
         public RectTransform Target;
 
         private bool _dragging;
@@ -147,6 +145,8 @@ namespace pitTeam.Patches
 
     internal sealed class ProfileTooltipHoverController : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler
     {
+        public ProfileTooltipHoverController(System.IntPtr pointer) : base(pointer) { }
+
         private string tooltipText;
         private Vector2 tooltipOffset = new Vector2(5f, 7f);
 
@@ -180,127 +180,8 @@ namespace pitTeam.Patches
         }
     }
 
-    internal class FriendlyDropdownNamePatch : ModulePatch
-    {
-        protected override MethodBase GetTargetMethod()
-        {
-            return AccessTools.PropertyGetter(typeof(EFT.Customization.BaseCustomizationItem), "NameLocalizationKey");
-        }
-
-        [PatchPrefix]
-        private static bool PatchPrefix(EFT.Customization.BaseCustomizationItem __instance, ref string __result)
-        {
-            if (OtherPlayerProfileScreenPatch.CustomDropdownIds.Contains(__instance.Id))
-            {
-                __result = __instance.Name;
-                return false;
-            }
-
-            return true;
-        }
-    }
-
     internal partial class OtherPlayerProfileScreenPatch : ModulePatch
     {
-        private sealed class ProfileSkillsHealthController : IHealthController
-        {
-            private readonly Profile.HealthInfo _health;
-            private readonly EFT.HealthInfoAdapter _snapshot;
-            private readonly Func<float> _healthRate;
-
-            public ProfileSkillsHealthController(Profile.HealthInfo health, Func<float> healthRate = null)
-            {
-                _health = health ?? throw new ArgumentNullException(nameof(health));
-                _snapshot = new EFT.HealthInfoAdapter(health);
-                _healthRate = healthRate;
-            }
-
-            public event Action<EFT.HealthSystem.IHealthEffect> EffectAddedEvent { add { } remove { } }
-            public event Action<EFT.HealthSystem.IHealthEffect> EffectStartedEvent { add { } remove { } }
-            public event Action<EFT.HealthSystem.IHealthEffect> EffectUpdatedEvent { add { } remove { } }
-            public event Action<EFT.HealthSystem.IHealthEffect> EffectResidualEvent { add { } remove { } }
-            public event Action<EFT.HealthSystem.IHealthEffect> EffectRemovedEvent { add { } remove { } }
-            public event Action<EFT.HealthSystem.IHealthEffect> EffectStatusUpdateEvent { add { } remove { } }
-            public event Action<EBodyPart, float, EFT.Ballistics.DamageInfo> ApplyDamageEvent { add { } remove { } }
-            public event Action<EBodyPart, float, EFT.Ballistics.DamageInfo> HealthChangedEvent { add { } remove { } }
-            public event Action<float> EnergyChangedEvent { add { } remove { } }
-            public event Action<float> HydrationChangedEvent { add { } remove { } }
-            public event Action<float> TemperatureChangedEvent { add { } remove { } }
-            public event Action<EBodyPart, EDamageType> BodyPartDestroyedEvent { add { } remove { } }
-            public event Action<EBodyPart, ValueStruct> BodyPartRestoredEvent { add { } remove { } }
-            public event Action<EDamageType> DiedEvent { add { } remove { } }
-            public event Action<EFT.HealthSystem.IHealthEffect> HealerDoneEvent { add { } remove { } }
-            public event Action<Vector3, float, float> BurnEyesEvent { add { } remove { } }
-            public event Action<EFT.HealthSystem.IStimulatorBuff> StimulatorBuffEvent { add { } remove { } }
-            public event Action<EFT.HealthSystem.IStimulatorBuff> StimulatorBuffActivationEvent { add { } remove { } }
-
-            public float FallSafeHeight { set { } }
-            public bool IsAlive => GetBodyPartHealth(EBodyPart.Common).Current > 0f;
-            public float HealthRate => _healthRate?.Invoke() ?? 0f;
-            public float EnergyRate => 0f;
-            public float HydrationRate => 0f;
-            public float TemperatureRate => 0f;
-            public float DamageCoeff => 1f;
-            public float StaminaCoeff => 1f;
-            public int UpdateTime => _health.UpdateTime ?? 0;
-            public HealthEffects BodyPartEffects => default;
-            public float CarryingWeightAbsoluteModifier => 0f;
-            public float CarryingWeightRelativeModifier => 1f;
-            public ValueStruct Hydration => _snapshot.Hydration;
-            public ValueStruct Energy => _snapshot.Energy;
-            public ValueStruct Temperature => _snapshot.Temperature;
-            public ValueStruct Poison => _snapshot.Poison;
-
-            public bool IsBodyPartBroken(EBodyPart bodyPart) => false;
-            public bool IsBodyPartDestroyed(EBodyPart bodyPart) => GetBodyPartHealth(bodyPart).Current <= 0f;
-            public void GetBodyPartsInCriticalCondition(float threshold, out int all, out int vital)
-            {
-                all = 0;
-                vital = 0;
-            }
-
-            public void SetEncumbered(bool encumbered) { }
-            public void SetOverEncumbered(bool encumbered) { }
-            public void AddFatigue() { }
-            public void AddImmunityNotificationEffect() { }
-            public TEffect FindExistingEffect<TEffect>(EBodyPart bodyPart = EBodyPart.Common) where TEffect : EFT.HealthSystem.IHealthEffect => default;
-            public TEffect FindActiveEffect<TEffect>(EBodyPart bodyPart = EBodyPart.Common) where TEffect : EFT.HealthSystem.IHealthEffect => default;
-            public IEnumerable<TEffect> FindActiveEffects<TEffect>(EBodyPart bodyPart = EBodyPart.Common) where TEffect : EFT.HealthSystem.IHealthEffect => Enumerable.Empty<TEffect>();
-            public IEnumerable<EFT.HealthSystem.IHealthEffect> GetAllActiveEffects(EBodyPart bodyPart = EBodyPart.Common) => Enumerable.Empty<EFT.HealthSystem.IHealthEffect>();
-            public IEnumerable<EFT.HealthSystem.IHealthEffect> GetAllEffects(EBodyPart bodyPart = EBodyPart.Common) => Enumerable.Empty<EFT.HealthSystem.IHealthEffect>();
-            public IEnumerable<EFT.HealthSystem.IHealthEffect> GetAllResidualEffects(EBodyPart bodyPart = EBodyPart.Common) => Enumerable.Empty<EFT.HealthSystem.IHealthEffect>();
-            public EFT.NetworkPackets.OneAndList<EBodyPart> BodyPartsPriority(Item item, bool continuousHealEnabled) => default;
-            public bool IsItemForHealing(Item item) => false;
-            public IResult HasPartsToApply(Item item) => null;
-            public bool CanApplyItem(Item item, EBodyPart bodyPart) => false;
-            public bool ApplyItem(Item item, EFT.NetworkPackets.OneAndList<EBodyPart> bodyPart, float? amount = null) => false;
-            public bool ApplyItem(Item item, EBodyPart bodyPart, float? amount = null) => false;
-            public void CancelApplyingItem() { }
-            public void ManualUpdate(float deltaTime) { }
-            public void PropagateAllEffects() { }
-            public string[] ActiveBuffsNames() => Array.Empty<string>();
-            public void DisableMetabolism() { }
-
-            public ValueStruct GetBodyPartHealth(EBodyPart bodyPart, bool rounded = false)
-            {
-                if (bodyPart == EBodyPart.Common)
-                {
-                    return _snapshot.GetBodyPartHealth(bodyPart, rounded);
-                }
-
-                if (_health.BodyParts != null && _health.BodyParts.TryGetValue(bodyPart, out Profile.HealthInfo.BodyPartInfo part) && part?.Health != null)
-                {
-                    return new ValueStruct
-                    {
-                        Current = part.Health.Current,
-                        Maximum = part.Health.Maximum
-                    };
-                }
-
-                return default;
-            }
-        }
-
         private const string OptionsRoute = "/singleplayer/pitfireteam/teammate/profile/options";
         private const string SuitRoute = "/singleplayer/pitfireteam/teammate/profile/suit";
         private const string RenameRoute = "/singleplayer/pitfireteam/teammate/profile/rename";
@@ -311,53 +192,41 @@ namespace pitTeam.Patches
         private const string DefaultLoadoutId = "000000000000000000000000";
         private const string DefaultLoadoutName = "Default";
 
-        private static readonly FieldInfo PlayerModelWindowField = AccessTools.Field(typeof(OtherPlayerProfileScreen), "_playerModelWithStatsWindow");
-        private static readonly FieldInfo ClothingPanelField = AccessTools.Field(typeof(InventoryPlayerModelWithStatsWindow), "_clothingPanel");
-        private static readonly FieldInfo NicknameLabelField = AccessTools.Field(typeof(InventoryPlayerModelWithStatsWindow), "_nicknameLabel");
-        private static readonly FieldInfo ShortStatsPanelField = AccessTools.Field(typeof(InventoryPlayerModelWithStatsWindow), "_shortStatsPanel");
-        private static readonly FieldInfo NicknameFieldInputField = AccessTools.Field(typeof(NicknameField), "_inputField");
-        private static readonly FieldInfo NicknameFieldStatusLabelField = AccessTools.Field(typeof(NicknameField), "_statusLabel");
-        private static readonly FieldInfo NicknameFieldUsedSymbolsField = AccessTools.Field(typeof(NicknameField), "_usedSymbolsCount");
-        private static readonly FieldInfo BackButtonField = AccessTools.Field(typeof(OtherPlayerProfileScreen), "_backButton");
-        private static readonly FieldInfo HideoutButtonField = AccessTools.Field(typeof(OtherPlayerProfileScreen), "_hideoutButton");
-        private static readonly MethodInfo HideoutButtonHandlerMethod = AccessTools.Method(typeof(OtherPlayerProfileScreen), nameof(OtherPlayerProfileScreen.LoadHideout));
-        private static readonly FieldInfo SettingsScreenGameTabField = AccessTools.Field(typeof(SettingsScreen), "_gameSettingsScreen");
-        private static readonly FieldInfo GameSettingsSliderTemplateField = AccessTools.Field(typeof(GameSettingsTab), "_fov");
-        private static readonly FieldInfo NumberSliderValueInputField = AccessTools.Field(typeof(NumberSlider), "_valueInput");
-        private static RectTransform CachedSettingsSliderContainerTemplate { get; set; }
-        private static readonly FieldInfo ReportPanelField = AccessTools.Field(typeof(OtherPlayerProfileScreen), "_reportPanel");
-        private static readonly FieldInfo OverallStatsPanelField = AccessTools.Field(typeof(OtherPlayerProfileScreen), "_overallStatsPanel");
-        private static readonly FieldInfo AchievementsProgressBlockField = AccessTools.Field(typeof(OtherPlayerProfileScreen), "_achievementsProgressBlock");
-        private static readonly FieldInfo AchievementsBlockPlaceholderField = AccessTools.Field(typeof(OtherPlayerProfileScreen), "_achievementsBlockPlaceholder");
-        private static readonly FieldInfo WeaponsBlockPlaceholderField = AccessTools.Field(typeof(OtherPlayerProfileScreen), "_weaponsBlockPlaceholder");
-        private static readonly FieldInfo NonWeaponItemsBlockPlaceholderField = AccessTools.Field(typeof(OtherPlayerProfileScreen), "_nonWeaponItemsBlockPlaceholder");
-        private static readonly FieldInfo WeaponsGridLayoutGroupField = AccessTools.Field(typeof(OtherPlayerProfileScreen), "_weaponsGridLayoutGroup");
-        private static readonly FieldInfo NonWeaponItemsGridLayoutGroupField = AccessTools.Field(typeof(OtherPlayerProfileScreen), "_nonWeaponItemsGridLayoutGroup");
-        private static readonly FieldInfo SkillsScreenListTabField = AccessTools.Field(typeof(SkillsScreen), "_listTab");
-        private static readonly FieldInfo SkillsScreenThumbsTabField = AccessTools.Field(typeof(SkillsScreen), "_thumbsTab");
-        private static readonly FieldInfo SkillsScreenTabsControllerField = AccessTools.Field(typeof(SkillsScreen), "_skillViewTabGroup");
-        private static readonly MethodInfo SkillsScreenShowMethod = AccessTools.Method(typeof(SkillsScreen), "Show");
-        private static readonly FieldInfo SkillsAndMasteringSkillsScreenField = AccessTools.Field(typeof(SkillsAndMasteringScreen), "_skillsScreen");
-        private static readonly FieldInfo InventorySkillsAndMasteringScreenField = AccessTools.Field(typeof(InventoryScreen), "_skillsAndMasteringScreen");
-        private static readonly FieldInfo SkillManagerSkillsField = AccessTools.Field(typeof(SkillManager), nameof(SkillManager.Skills));
-        private static readonly FieldInfo SkillManagerDisplayListField = AccessTools.Field(typeof(SkillManager), nameof(SkillManager.DisplayList));
-        private static readonly FieldInfo UiField = AccessTools.Field(typeof(OtherPlayerProfileScreen), "UI");
-        private static readonly FieldInfo UpperDropdownField = AccessTools.Field(typeof(InventoryClothingSelectionPanel), "_upperButtonDropDown");
-        private static readonly FieldInfo LowerDropdownField = AccessTools.Field(typeof(InventoryClothingSelectionPanel), "_lowerButtonDropDown");
-        private static readonly FieldInfo TransferItemsScreenStashPanelField = AccessTools.Field(typeof(TransferItemsScreen), "_stashPanel");
-        private static readonly FieldInfo InventoryScreenItemsPanelField = AccessTools.Field(typeof(InventoryScreen), "_itemsPanel");
-        private static readonly FieldInfo ItemsPanelComplexStashPanelField = AccessTools.Field(typeof(ItemsPanel), "_complexStashPanel");
-        private static readonly FieldInfo ComplexStashPanelLootPanelField = AccessTools.Field(typeof(ComplexStashPanel), "_lootPanel");
-        private static readonly FieldInfo ComplexStashPanelContainersPanelField = AccessTools.Field(typeof(ComplexStashPanel), "_containersPanel");
-        private static readonly FieldInfo ComplexStashPanelEquipmentPanelSourceField = AccessTools.Field(typeof(ComplexStashPanel), "_equipmentPanelSource");
-        private static readonly FieldInfo ComplexStashPanelComplexPanelField = AccessTools.Field(typeof(ComplexStashPanel), "_complexPanel");
-        private static readonly FieldInfo ComplexStashPanelContainerNamePanelField = AccessTools.Field(typeof(ComplexStashPanel), "_containerNamePanel");
-        private static readonly FieldInfo ContainersPanelSlotViewsContainerField = AccessTools.Field(typeof(ContainersPanel), "_slotViewsContainer");
-        private static readonly FieldInfo ContainersPanelDictionaryField = AccessTools.Field(typeof(ContainersPanel), "_slotViews");
-        private static readonly FieldInfo ContainersPanelDogtagSlotViewField = AccessTools.Field(typeof(ContainersPanel), "_dogtagSlotView");
+        private static readonly PropertyInfo PlayerModelWindowField = AccessTools.Property(typeof(OtherPlayerProfileScreen), "_playerModelWithStatsWindow");
+        private static readonly PropertyInfo ClothingPanelField = AccessTools.Property(typeof(InventoryPlayerModelWithStatsWindow), "_clothingPanel");
+        private static readonly PropertyInfo NicknameLabelField = AccessTools.Property(typeof(InventoryPlayerModelWithStatsWindow), "_nicknameLabel");
+        private static readonly PropertyInfo ShortStatsPanelField = AccessTools.Property(typeof(InventoryPlayerModelWithStatsWindow), "_shortStatsPanel");
+        private static readonly PropertyInfo NicknameFieldInputField = AccessTools.Property(typeof(NicknameField), "_inputField");
+        private static readonly PropertyInfo NicknameFieldStatusLabelField = AccessTools.Property(typeof(NicknameField), "_statusLabel");
+        private static readonly PropertyInfo NicknameFieldUsedSymbolsField = AccessTools.Property(typeof(NicknameField), "_usedSymbolsCount");
+        private static readonly PropertyInfo BackButtonField = AccessTools.Property(typeof(OtherPlayerProfileScreen), "_backButton");
+        private static readonly PropertyInfo SettingsScreenGameTabField = AccessTools.Property(typeof(SettingsScreen), "_gameSettingsScreen");
+        private static readonly PropertyInfo ReportPanelField = AccessTools.Property(typeof(OtherPlayerProfileScreen), "_reportPanel");
+        private static readonly PropertyInfo OverallStatsPanelField = AccessTools.Property(typeof(OtherPlayerProfileScreen), "_overallStatsPanel");
+        private static readonly PropertyInfo AchievementsProgressBlockField = AccessTools.Property(typeof(OtherPlayerProfileScreen), "_achievementsProgressBlock");
+        private static readonly PropertyInfo AchievementsBlockPlaceholderField = AccessTools.Property(typeof(OtherPlayerProfileScreen), "_achievementsBlockPlaceholder");
+        private static readonly PropertyInfo WeaponsBlockPlaceholderField = AccessTools.Property(typeof(OtherPlayerProfileScreen), "_weaponsBlockPlaceholder");
+        private static readonly PropertyInfo NonWeaponItemsBlockPlaceholderField = AccessTools.Property(typeof(OtherPlayerProfileScreen), "_nonWeaponItemsBlockPlaceholder");
+        private static readonly PropertyInfo WeaponsGridLayoutGroupField = AccessTools.Property(typeof(OtherPlayerProfileScreen), "_weaponsGridLayoutGroup");
+        private static readonly PropertyInfo NonWeaponItemsGridLayoutGroupField = AccessTools.Property(typeof(OtherPlayerProfileScreen), "_nonWeaponItemsGridLayoutGroup");
+        private static readonly PropertyInfo SkillsScreenListTabField = AccessTools.Property(typeof(SkillsScreen), "_listTab");
+        private static readonly PropertyInfo SkillsScreenThumbsTabField = AccessTools.Property(typeof(SkillsScreen), "_thumbsTab");
+        private static readonly PropertyInfo SkillsScreenTabsControllerField = AccessTools.Property(typeof(SkillsScreen), "_skillViewTabGroup");
+        private static readonly PropertyInfo SkillsAndMasteringSkillsScreenField = AccessTools.Property(typeof(SkillsAndMasteringScreen), "_skillsScreen");
+        private static readonly PropertyInfo InventorySkillsAndMasteringScreenField = AccessTools.Property(typeof(InventoryScreen), "_skillsAndMasteringScreen");
+        private static readonly PropertyInfo SkillManagerSkillsField = AccessTools.Property(typeof(SkillManager), nameof(SkillManager.Skills));
+        private static readonly PropertyInfo SkillManagerDisplayListField = AccessTools.Property(typeof(SkillManager), nameof(SkillManager.DisplayList));
+        private static readonly PropertyInfo UiField = AccessTools.Property(typeof(OtherPlayerProfileScreen), "UI");
+        private static readonly PropertyInfo TransferItemsScreenStashPanelField = AccessTools.Property(typeof(TransferItemsScreen), "_stashPanel");
+        private static readonly PropertyInfo InventoryScreenItemsPanelField = AccessTools.Property(typeof(InventoryScreen), "_itemsPanel");
+        private static readonly PropertyInfo ItemsPanelComplexStashPanelField = AccessTools.Property(typeof(ItemsPanel), "_complexStashPanel");
+        private static readonly PropertyInfo ComplexStashPanelLootPanelField = AccessTools.Property(typeof(ComplexStashPanel), "_lootPanel");
+        private static readonly PropertyInfo ComplexStashPanelEquipmentPanelSourceField = AccessTools.Property(typeof(ComplexStashPanel), "_equipmentPanelSource");
+        private static readonly PropertyInfo ComplexStashPanelComplexPanelField = AccessTools.Property(typeof(ComplexStashPanel), "_complexPanel");
+        private static readonly PropertyInfo ComplexStashPanelContainerNamePanelField = AccessTools.Property(typeof(ComplexStashPanel), "_containerNamePanel");
+        private static readonly PropertyInfo ContainersPanelSlotViewsContainerField = AccessTools.Property(typeof(ContainersPanel), "_slotViewsContainer");
+        private static readonly PropertyInfo ContainersPanelDogtagSlotViewField = AccessTools.Property(typeof(ContainersPanel), "_dogtagSlotView");
         private static readonly string PluginDirectory = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location) ?? string.Empty;
-        private static readonly string GearIconPath = Path.Combine(PluginDirectory, "gear.png");
-        private static readonly string BrainIconPath = Path.Combine(PluginDirectory, "brain.png");
         private static readonly Vector2 SkillsScreenOffset = new Vector2(-38f, -100f);
         private static readonly Vector2 FactionBadgeFollowerOffset = new Vector2(0f, -60f);
         private static readonly EquipmentSlot[] LoadoutEditorContainerSlots =
@@ -427,12 +296,8 @@ namespace pitTeam.Patches
         public static Vector2? OriginalNicknameAnchoredPosition { get; set; }
         public static RectTransform FactionBadgeIconsContainer { get; set; }
         public static Vector2? OriginalFactionBadgeAnchoredPosition { get; set; }
-        public static string OriginalHideoutButtonText { get; set; }
-        public static int? OriginalHideoutButtonFontSize { get; set; }
         public static GameObject OriginalHideoutButtonPanel { get; set; }
         public static bool? OriginalHideoutButtonPanelActive { get; set; }
-        public static List<MongoID> CustomDropdownIds { get; } = new List<MongoID>();
-        private static List<GameObject> HiddenRenameButtonDecorations { get; } = new List<GameObject>();
         private static Dictionary<GameObject, bool> HiddenRightSideRoots { get; } = new Dictionary<GameObject, bool>();
         private static Dictionary<RectTransform, Vector2> ProfileScaleOriginalPositions { get; } = new Dictionary<RectTransform, Vector2>();
         private static Coroutine PendingAggressionPersistCoroutine { get; set; }
@@ -440,7 +305,11 @@ namespace pitTeam.Patches
         internal static Action PendingBackOverrideAction { get; set; }
         internal static Action ActiveBackOverrideAction { get; set; }
         private static string PendingRecruitProfileAccountId { get; set; }
-        private static bool TaskBarDisabledForReturnOverride { get; set; }
+        private const float DisabledTaskBarOpacityMultiplier = 0.45f;
+        private static CanvasGroup LockedProfileTaskBar { get; set; }
+        private static float ProfileTaskBarOriginalAlpha { get; set; }
+        private static bool ProfileTaskBarWasInteractable { get; set; }
+        private static bool ProfileTaskBarBlockedRaycasts { get; set; }
 
         internal static bool IsLoadoutEditorEquipmentContext(EFT.InventoryLogic.ItemContext context)
         {
@@ -452,7 +321,7 @@ namespace pitTeam.Patches
             EFT.InventoryLogic.ItemContext current = context;
             while (current != null)
             {
-                if (ReferenceEquals(current, LoadoutEditorEquipmentContext))
+                if (current == LoadoutEditorEquipmentContext)
                 {
                     return true;
                 }
@@ -838,17 +707,6 @@ namespace pitTeam.Patches
             }
         }
 
-        private static readonly Dictionary<EMenuType, EStateSwitcher> DisabledSettingsTaskBarButton =
-            new Dictionary<EMenuType, EStateSwitcher>
-            {
-                { EMenuType.Settings, EStateSwitcher.Disabled }
-            };
-        private static readonly Dictionary<EMenuType, EStateSwitcher> EnabledSettingsTaskBarButton =
-            new Dictionary<EMenuType, EStateSwitcher>
-            {
-                { EMenuType.Settings, EStateSwitcher.Enabled }
-            };
-
         private static void MarkSquadRosterDirty(string accountId = null)
         {
             if (!string.IsNullOrWhiteSpace(accountId))
@@ -858,6 +716,18 @@ namespace pitTeam.Patches
             }
 
             Components.SquadControlMenuUi.RequestRosterRefreshOnNextInject();
+        }
+
+        internal static bool HandleProfileEscape(OtherPlayerProfileScreen screen)
+        {
+            if (screen != ActiveProfileScreen) return false;
+            if (LoadoutRequestPending || InsurancePurchaseBusy || HealthPaymentBusy || LoadoutEditorBusy) return true;
+            if (ProfileRecoveryOverlayRoot != null) CloseProfileRecoveryOverlay();
+            else if (RenameOverlayRoot != null) CloseRenameOverlay();
+            else if (ProficiencyOverlayRoot != null) CloseProficiencyOverlay();
+            else if (LoadoutEditorOverlayRoot != null) CloseLoadoutEditorOverlay();
+            else return false;
+            return true;
         }
 
         internal static void PrepareReturnOverride(Action callback)
@@ -898,33 +768,13 @@ namespace pitTeam.Patches
 
         internal static void RestoreMenuTaskBarForReturnOverride()
         {
-            if (!TaskBarDisabledForReturnOverride)
-            {
-                return;
-            }
+            CanvasGroup taskBar = LockedProfileTaskBar;
+            LockedProfileTaskBar = null;
+            if (taskBar == null) return;
 
-            TaskBarDisabledForReturnOverride = false;
-
-            try
-            {
-                if (!MonoBehaviourSingleton<PreloaderUI>.Instantiated)
-                {
-                    return;
-                }
-
-                PreloaderUI preloaderUi = MonoBehaviourSingleton<PreloaderUI>.Instance;
-                if (preloaderUi?.MenuTaskBar == null)
-                {
-                    return;
-                }
-
-                preloaderUi.MenuTaskBar.SetButtonsInteractable(true);
-                preloaderUi.MenuTaskBar.SetCustomButtonsAvailability(EnabledSettingsTaskBarButton);
-            }
-            catch (Exception ex)
-            {
-                pitFireTeam.Log.LogWarning($"[UI] Failed to restore bottom navigation buttons after teammate profile: {ex.Message}");
-            }
+            taskBar.alpha = ProfileTaskBarOriginalAlpha;
+            taskBar.interactable = ProfileTaskBarWasInteractable;
+            taskBar.blocksRaycasts = ProfileTaskBarBlockedRaycasts;
         }
 
         protected override MethodBase GetTargetMethod()
@@ -932,13 +782,17 @@ namespace pitTeam.Patches
             return AccessTools.Method(
                 typeof(OtherPlayerProfileScreen),
                 "Show",
-                new Type[] { typeof(ResultProfile), typeof(InventoryController), typeof(EItemViewType), typeof(EFT.IEftSession) });
+                new Type[] { typeof(ResultProfile), typeof(InventoryController), typeof(EItemViewType), typeof(EFT.IEftSession), typeof(bool) });
         }
 
         [PatchPostfix]
         private static void PatchPostfix(OtherPlayerProfileScreen __instance, ResultProfile profile, InventoryController inventoryController, EItemViewType viewType, EFT.IEftSession session)
         {
+            bool returningToSquad = PendingBackOverrideAction != null;
+            if (returningToSquad) pitFireTeam.Log.LogInfo("[UI] Profile screen shown with a return action.");
             ConfigureBackOverride(__instance);
+            TeammateEquipmentBuildsScreenFlow.FinishReturnIfMatches(__instance, profile?.AccountId);
+            if (returningToSquad) pitFireTeam.Log.LogInfo("[UI] Profile return navigation prepared.");
             ApplyProfileScaleCompensation(__instance);
 
             InventoryPlayerModelWithStatsWindow playerModelWindow =
@@ -949,26 +803,27 @@ namespace pitTeam.Patches
             }
 
             RestoreProfileRightSideContent(__instance);
+            ClearProfileDropdowns();
             ResetTeammateProfileUi(playerModelWindow);
 
             if (session?.Profile != null
                 && session.Profile.AccountId == profile.AccountId)
             {
-                RestoreHideoutButtonVisuals(__instance, profile);
+                RestoreStockHideoutButtonPanel();
                 return;
             }
 
-            RestoreHideoutButtonVisuals(__instance, profile);
+            RestoreStockHideoutButtonPanel();
 
             if (TeammateHiringPreview.TryShow(__instance, profile, inventoryController, session))
             {
-                HideStockHideoutButtonPanel(HideoutButtonField?.GetValue(__instance) as DefaultUIButton);
+                HideStockHideoutButtonPanel(__instance._hideoutButton);
                 return;
             }
 
             if (ConsumePendingRecruitProfileView(profile.AccountId))
             {
-                HideStockHideoutButtonPanel(HideoutButtonField?.GetValue(__instance) as DefaultUIButton);
+                HideStockHideoutButtonPanel(__instance._hideoutButton);
                 HideProfileActions(__instance);
                 ClearProfileRightSideContent(__instance);
                 DisplaySkillsPanel(__instance, profile, session);
@@ -981,7 +836,7 @@ namespace pitTeam.Patches
                 return;
             }
             // Shared teammate presentation must run before the Proficiency-only layout returns.
-            HideStockHideoutButtonPanel(HideoutButtonField?.GetValue(__instance) as DefaultUIButton);
+            HideStockHideoutButtonPanel(__instance._hideoutButton);
             if (options.HideRaidStats)
                 HideProfileElement((ShortStatsPanelField?.GetValue(playerModelWindow) as Component)?.gameObject);
 
@@ -991,7 +846,7 @@ namespace pitTeam.Patches
                 return;
             }
 
-            if (!TryGetClothingPanel(__instance, playerModelWindow, out RectTransform clothingPanel, out InventoryClothingSelectionPanel clothingSelectionPanel, out Transform parent))
+            if (!TryGetClothingPanel(__instance, playerModelWindow, out RectTransform clothingPanel, out InventoryClothingSelectionPanel clothingSelectionPanel, out _))
             {
                 pitFireTeam.Log.LogWarning("[UI] Teammate profile patch aborted: clothing panel not found on profile screen.");
                 return;
@@ -999,7 +854,6 @@ namespace pitTeam.Patches
 
             Modules.Logger.LogInfo($"[UI] Applying teammate profile customization UI for '{profile.AccountId}'.");
             ViewedProfile = profile;
-            TeammateEquipmentBuildsScreenFlow.FinishReturnIfMatches(profile.AccountId);
             ActiveProfileScreen = __instance;
             ActiveProfileInventoryController = inventoryController;
             RememberActiveBackendInventoryController(session, inventoryController);
@@ -1011,9 +865,13 @@ namespace pitTeam.Patches
                 ClearProfileRightSideContent(__instance);
                 if (options.HideSkills) ClearSkillsPanel();
                 clothingPanel.gameObject.SetActive(false);
-                CreateProficiencyButton(__instance, clothingPanel, parent, profile, options);
-                if (ProficiencyButtonRoot is RectTransform proficiencyRow)
-                    proficiencyRow.anchoredPosition = clothingPanel.anchoredPosition;
+                RectTransform footer = CreateProfileControlsFooter(__instance, playerModelWindow, 1);
+                if (footer != null)
+                {
+                    LoadoutSelector = footer;
+                    RectTransform proficiencyRow = CreateProfileControlRow(footer, "pitFireTeam_ProficiencyButtonRow", 0);
+                    CreateProficiencyButton(__instance, proficiencyRow.Find("Upper") as RectTransform, profile, options);
+                }
                 if (!options.HideSkills) DisplaySkillsPanel(__instance, profile, session, options.VisibleSkills);
                 DisplayHealthPreview(__instance, profile, session);
                 return;
@@ -1023,53 +881,29 @@ namespace pitTeam.Patches
 
             HideProfileActions(__instance);
             ClearProfileRightSideContent(__instance);
-            ConfigureNicknameRenameUi(__instance, playerModelWindow, profile);
+            ConfigureNicknameRenameUi(playerModelWindow);
             MoveFactionBadgeForFollowerProfile(__instance, playerModelWindow);
 
             clothingPanel.gameObject.SetActive(true);
-            DisplayClothingOptions(profile.PlayerVisualRepresentation, playerModelWindow, inventoryController, clothingSelectionPanel, options);
+            DisplayClothingOptions(profile.PlayerVisualRepresentation, playerModelWindow, inventoryController, clothingSelectionPanel,
+                options, session.Profile.Info.GameVersion);
 
-            EFT.UI.UIParent ui = UiField?.GetValue(__instance) as EFT.UI.UIParent;
-            if (ui == null)
-            {
-                return;
-            }
-
-            if (LoadoutSelector != null)
-            {
-                GameObject.Destroy(LoadoutSelector.gameObject);
-                LoadoutSelector = null;
-            }
-
-            ResetProficiencyUi();
-            StopPendingAggressionPersist();
-
-            RectTransform clone = GameObject.Instantiate(clothingPanel, parent, true);
-            clone.name = "pitFireTeam_LoadoutSelector";
-            clone.anchoredPosition = clothingPanel.anchoredPosition + GetProfileControlRowOffset(clothingPanel, 1);
-
-            InventoryClothingSelectionPanel loadoutPanel = clone.GetComponent<InventoryClothingSelectionPanel>();
-            if (loadoutPanel == null)
-            {
-                GameObject.Destroy(clone.gameObject);
-                return;
-            }
-
-            ui.AddDisposable(loadoutPanel);
-            LoadoutSelector = clone;
+            ActiveTeammateLoadoutId = DefaultLoadoutId;
+            ActiveTeammateLoadoutName = DefaultLoadoutName;
             try
             {
-                ConfigureLoadoutPanel(loadoutPanel, clothingSelectionPanel);
-                DisplayLoadoutOptions(__instance, profile, inventoryController, session, loadoutPanel, playerModelWindow, options, replaceLoadoutDropdown: false);
-                ApplyLoadoutPanelLayout(loadoutPanel, clothingSelectionPanel);
-                ReplaceLoadoutDropdownWithEditButton(__instance, profile, loadoutPanel);
-
-                CreateProficiencyButton(__instance, clone, parent, profile, options);
-                CreateEditLoadoutButton(__instance, clone, parent, profile, 2);
-                CreateEditNameButton(__instance, clone, parent, profile, 3);
-                ArrangeProfileControlRows();
-                if (options.LockCombatSettings) SetProfileSelectorSectionActive(LoadoutSelector as RectTransform, "Lower", false);
-                DisplaySkillsPanel(__instance, profile, session);
+                RectTransform footer = CreateProfileControlsFooter(__instance, playerModelWindow, 3);
+                if (footer != null)
+                {
+                    LoadoutSelector = footer;
+                    RectTransform controlsRow = CreateProfileControlRow(footer, "pitFireTeam_LoadoutSelector", 0);
+                    CreateProficiencyButton(__instance, controlsRow.Find("Upper") as RectTransform, profile, options);
+                    DisplayTacticOptions(controlsRow, profile, inventoryController, playerModelWindow, options);
+                    CreateEditLoadoutButton(__instance, footer, profile);
+                    CreateEditNameButton(__instance, footer, profile);
+                }
+                PositionProfileClothing(playerModelWindow, clothingSelectionPanel);
+                if (!DisplaySkillsPanel(__instance, profile, session)) RestoreProfileRightSideContent(__instance);
                 DisplayHealthPreview(__instance, profile, session);
                 ShowProfileRecoveryOverlay(__instance, options.RecoveryNotice);
             }
@@ -1118,7 +952,7 @@ namespace pitTeam.Patches
                 18f,
                 TextAlignmentOptions.MidlineLeft);
 
-            NumberSlider slider = CloneStockNumberSlider(rowRoot);
+            NumberSlider slider = CreateProficiencySlider(rowRoot);
             if (slider == null)
             {
                 return;
@@ -1126,29 +960,11 @@ namespace pitTeam.Patches
 
             ProficiencyAggressionSlider = slider;
 
-            RectTransform sliderRoot = slider.transform as RectTransform;
-            if (sliderRoot != null)
-            {
-                float sliderHeight = sliderRoot.sizeDelta.y > 0f ? sliderRoot.sizeDelta.y : 36f;
-                sliderRoot.anchorMin = new Vector2(0f, 0.5f);
-                sliderRoot.anchorMax = new Vector2(0f, 0.5f);
-                sliderRoot.pivot = new Vector2(0f, 0.5f);
-                sliderRoot.anchoredPosition = new Vector2(243f, 42f);
-                sliderRoot.sizeDelta = new Vector2(300f, sliderHeight);
-                sliderRoot.localScale = Vector3.one;
-            }
-
-            Transform captionRoot = sliderRoot?.Find("Caption");
-            if (captionRoot != null)
-            {
-                GameObject.Destroy(captionRoot.gameObject);
-            }
-
             slider.Show(0f, 100f, "0");
             slider.UpdateValue(Mathf.Round(aggressionValue), false, 0f, 100f);
 
-            Slider stockSlider = slider.GetComponentInChildren<Slider>(true);
-            TMP_InputField valueInput = NumberSliderValueInputField?.GetValue(slider) as TMP_InputField;
+            Slider stockSlider = slider._slider;
+            TMP_InputField valueInput = slider._valueInput;
             ConfigureSliderValueInputChrome(valueInput);
             AddProficiencyPercentLabel(valueInput);
             if (stockSlider != null)
@@ -1195,7 +1011,7 @@ namespace pitTeam.Patches
             float fontSize,
             TextAlignmentOptions alignment)
         {
-            GameObject labelObject = new GameObject(name, typeof(RectTransform), typeof(CustomTextMeshProUGUI));
+            GameObject labelObject = new GameObject(name, Il2CppType.Of<RectTransform>(), Il2CppType.Of<CustomTextMeshProUGUI>());
             labelObject.transform.SetParent(parent, false);
 
             RectTransform rect = labelObject.GetComponent<RectTransform>();
@@ -1229,64 +1045,6 @@ namespace pitTeam.Patches
             return SettingsScreenGameTabField?.GetValue(settingsScreen) as GameSettingsTab;
         }
 
-        private static RectTransform ResolveSettingsSliderContainerTemplate()
-        {
-            if (CachedSettingsSliderContainerTemplate != null)
-            {
-                return CachedSettingsSliderContainerTemplate;
-            }
-
-            GameSettingsTab gameSettingsTab = ResolveGameSettingsTabTemplate();
-            if (gameSettingsTab == null)
-            {
-                return null;
-            }
-
-            Transform sliderRoot = gameSettingsTab.transform.Find("Image/Scroll View/Viewport/Other Settings/Scrolls/FOV");
-            if (sliderRoot is RectTransform sliderRect)
-            {
-                CachedSettingsSliderContainerTemplate = sliderRect;
-                return CachedSettingsSliderContainerTemplate;
-            }
-
-            NumberSlider fallbackSlider = ResolveSettingsSliderTemplate();
-            CachedSettingsSliderContainerTemplate = fallbackSlider?.transform as RectTransform;
-            return CachedSettingsSliderContainerTemplate;
-        }
-
-        private static NumberSlider ResolveSettingsSliderTemplate()
-        {
-            GameSettingsTab gameSettingsTab = ResolveGameSettingsTabTemplate();
-            return GameSettingsSliderTemplateField?.GetValue(gameSettingsTab) as NumberSlider;
-        }
-
-        private static NumberSlider CloneStockNumberSlider(RectTransform parent)
-        {
-            RectTransform templateRoot = ResolveSettingsSliderContainerTemplate();
-            if (templateRoot == null)
-            {
-                return null;
-            }
-
-            RectTransform sliderRoot = GameObject.Instantiate(templateRoot, parent, false);
-            NumberSlider slider = sliderRoot.GetComponent<NumberSlider>() ?? sliderRoot.GetComponentInChildren<NumberSlider>(true);
-            if (slider == null)
-            {
-                GameObject.Destroy(sliderRoot.gameObject);
-                return null;
-            }
-
-            slider.name = "pitFireTeam_ProfileAggressionSlider";
-            sliderRoot.localScale = Vector3.one;
-
-            TMP_InputField valueInput = NumberSliderValueInputField?.GetValue(slider) as TMP_InputField;
-            ConfigureSliderValueInputChrome(valueInput);
-            HideStockLabelContainers(sliderRoot, valueInput?.transform);
-
-            slider.gameObject.SetActive(true);
-            return slider;
-        }
-
         private static void ConfigureSliderValueInputChrome(TMP_InputField valueInput)
         {
             if (valueInput == null)
@@ -1318,80 +1076,6 @@ namespace pitTeam.Patches
                 new Vector2(1f, .5f), new Vector2(1f, .5f), new Vector2(0f, .5f),
                 new Vector2(4f, 0f), new Vector2(22f, 28f), 18f, TextAlignmentOptions.MidlineLeft);
             label.raycastTarget = false;
-        }
-
-        private static void HideStockLabelContainers(Transform root, Transform exemptRoot)
-        {
-            if (root == null)
-            {
-                return;
-            }
-
-            HashSet<GameObject> hiddenObjects = new HashSet<GameObject>();
-
-            foreach (TMP_Text label in root.GetComponentsInChildren<TMP_Text>(true))
-            {
-                HideStockLabelContainer(root, exemptRoot, label?.transform, hiddenObjects);
-            }
-
-            foreach (Text label in root.GetComponentsInChildren<Text>(true))
-            {
-                HideStockLabelContainer(root, exemptRoot, label?.transform, hiddenObjects);
-            }
-
-            foreach (TMP_Text label in root.GetComponentsInChildren<TMP_Text>(true))
-            {
-                DestroyStockLabelObject(exemptRoot, label?.transform);
-            }
-
-            foreach (Text label in root.GetComponentsInChildren<Text>(true))
-            {
-                DestroyStockLabelObject(exemptRoot, label?.transform);
-            }
-        }
-
-        private static void HideStockLabelContainer(Transform root, Transform exemptRoot, Transform labelTransform, HashSet<GameObject> hiddenObjects)
-        {
-            if (root == null || labelTransform == null)
-            {
-                return;
-            }
-
-            if (exemptRoot != null && (labelTransform == exemptRoot || labelTransform.IsChildOf(exemptRoot)))
-            {
-                return;
-            }
-
-            Transform current = labelTransform;
-            while (current != null && current != root)
-            {
-                if (current.TryGetComponent(out LayoutElement _))
-                {
-                    if (hiddenObjects.Add(current.gameObject))
-                    {
-                        current.gameObject.SetActive(false);
-                    }
-
-                    return;
-                }
-
-                current = current.parent;
-            }
-        }
-
-        private static void DestroyStockLabelObject(Transform exemptRoot, Transform labelTransform)
-        {
-            if (labelTransform == null)
-            {
-                return;
-            }
-
-            if (exemptRoot != null && (labelTransform == exemptRoot || labelTransform.IsChildOf(exemptRoot)))
-            {
-                return;
-            }
-
-            GameObject.Destroy(labelTransform.gameObject);
         }
 
         private static void ScheduleAggressionPersist(string accountId, int aggression)
@@ -1487,90 +1171,28 @@ namespace pitTeam.Patches
             return tactic;
         }
 
-        private static void CreateEditLoadoutButton(OtherPlayerProfileScreen screen, RectTransform loadoutSelector, Transform parent, ResultProfile profile, int rowOffset = 1)
+        private static void CreateEditLoadoutButton(OtherPlayerProfileScreen screen, RectTransform footer, ResultProfile profile)
         {
-            if (screen == null || loadoutSelector == null || parent == null || profile == null)
-            {
-                return;
-            }
+            if (EditLoadoutButtonRoot != null) GameObject.Destroy(EditLoadoutButtonRoot.gameObject);
 
-            if (EditLoadoutButton != null)
-            {
-                if (EditLoadoutButtonRoot != null)
+            RectTransform row = CreateProfileControlRow(footer, "pitFireTeam_EquipmentButtons", 1);
+            EditLoadoutButtonRoot = row;
+            CreateProfileRowButton(screen, row.Find("Upper") as RectTransform,
+                "pitFireTeam_LoadoutDropdownEditButton", GetSocialUiText("EditLoadout"), () =>
                 {
-                    GameObject.Destroy(EditLoadoutButtonRoot.gameObject);
-                    EditLoadoutButtonRoot = null;
-                }
-
-                EditLoadoutButton = null;
-            }
-
-            RectTransform rowClone = GameObject.Instantiate(loadoutSelector, parent, true);
-            rowClone.name = "pitFireTeam_LoadoutEdit";
-            rowClone.anchoredPosition = loadoutSelector.anchoredPosition + GetProfileControlRowOffset(loadoutSelector, Mathf.Max(1, rowOffset));
-            rowClone.gameObject.SetActive(true);
-
-            Transform upperRoot = rowClone.Find("Upper");
-            if (upperRoot != null)
-            {
-                upperRoot.gameObject.SetActive(false);
-            }
-
-            Transform lowerRoot = rowClone.Find("Lower");
-            if (lowerRoot != null)
-            {
-                lowerRoot.gameObject.SetActive(false);
-            }
-
-            DefaultUIButton buttonTemplate = HideoutButtonField?.GetValue(screen) as DefaultUIButton;
-            if (buttonTemplate == null)
-            {
-                GameObject.Destroy(rowClone.gameObject);
-                pitFireTeam.Log.LogWarning("[UI] Edit Loadout button aborted: hideout button template not found.");
-                return;
-            }
-
-            DefaultUIButton button = GameObject.Instantiate(buttonTemplate, rowClone, false);
-            if (button == null)
-            {
-                GameObject.Destroy(rowClone.gameObject);
-                pitFireTeam.Log.LogWarning("[UI] Edit Loadout button aborted: cloned hideout button not found.");
-                return;
-            }
-
-            button.name = "pitFireTeam_EditLoadoutButton";
-            button.gameObject.SetActive(true);
-            button.Interactable = true;
-            button.SetRawText(GetSocialUiText("BuyGearLoadout"), 18);
-            HideProfileButtonIconContainer(button);
-            button.OnClick.RemoveAllListeners();
-            button.OnClick.AddListener(() =>
-            {
-                TeammateEquipmentBuildsScreenFlow.Open(profile, session: ActiveProfileSession, inventoryController: ActiveProfileInventoryController);
-            });
-
-            if (button.transform is RectTransform buttonRect && buttonTemplate.transform is RectTransform templateRect)
-            {
-                buttonRect.anchorMin = new Vector2(0.5f, 0.5f);
-                buttonRect.anchorMax = new Vector2(0.5f, 0.5f);
-                buttonRect.pivot = new Vector2(0.5f, 0.5f);
-                buttonRect.anchoredPosition = Vector2.zero;
-                buttonRect.sizeDelta = templateRect.sizeDelta;
-                buttonRect.localScale = Vector3.one;
-            }
-
-            EditLoadoutButtonRoot = rowClone;
-            EditLoadoutButton = button;
+                    ActiveTeammateLoadoutId = DefaultLoadoutId;
+                    ActiveTeammateLoadoutName = DefaultLoadoutName;
+                    ShowLoadoutEditorOverlay(screen, profile);
+                });
+            EditLoadoutButton = CreateProfileRowButton(screen, row.Find("Lower") as RectTransform,
+                "pitFireTeam_EditLoadoutButton", GetSocialUiText("BuyGearLoadout"), () =>
+                    TeammateEquipmentBuildsScreenFlow.Open(profile, session: ActiveProfileSession, inventoryController: ActiveProfileInventoryController));
         }
 
-        internal static IHealthController CreateProfileHealthController(Profile.HealthInfo health, Func<float> healthRate = null)
+        internal static OfflineHealthController CreateProfileHealthController(Profile snapshot)
         {
-            return new ProfileSkillsHealthController(health ?? new Profile.HealthInfo(), healthRate);
-        }
-
-        private static Vector2 GetProfileControlRowOffset(RectTransform reference, int rowOffset)
-        {
-            return new Vector2(0f, -72f * Mathf.Max(1, rowOffset) * ResolveUiScaleCompensation(reference));
+            var inventory = new InventoryController(snapshot, false);
+            return new OfflineHealthController(snapshot.Health, inventory, snapshot.Skills, false);
         }
 
         private static void ApplyProfileScaleCompensation(OtherPlayerProfileScreen screen)
@@ -1637,38 +1259,21 @@ namespace pitTeam.Patches
 
         internal static void DisableMenuTaskBarForReturnOverride()
         {
-            if (TaskBarDisabledForReturnOverride)
-            {
-                return;
-            }
+            if (LockedProfileTaskBar != null || !MonoBehaviourSingleton<PreloaderUI>.Instantiated) return;
 
-            try
-            {
-                if (!MonoBehaviourSingleton<PreloaderUI>.Instantiated)
-                {
-                    return;
-                }
+            MenuTaskBar taskBar = MonoBehaviourSingleton<PreloaderUI>.Instance?.MenuTaskBar;
+            if (taskBar == null || !taskBar.gameObject.activeSelf) return;
 
-                PreloaderUI preloaderUi = MonoBehaviourSingleton<PreloaderUI>.Instance;
-                if (preloaderUi?.MenuTaskBar == null)
-                {
-                    return;
-                }
+            CanvasGroup canvasGroup = taskBar.CanvasGroup;
+            if (canvasGroup == null) return;
 
-                if (!preloaderUi.MenuTaskBar.gameObject.activeSelf)
-                {
-                    return;
-                }
-
-                TaskBarDisabledForReturnOverride = true;
-                preloaderUi.MenuTaskBar.SetButtonsInteractable(false, "Taskbar/Unavailable");
-                preloaderUi.MenuTaskBar.SetCustomButtonsAvailability(DisabledSettingsTaskBarButton);
-            }
-            catch (Exception ex)
-            {
-                TaskBarDisabledForReturnOverride = false;
-                pitFireTeam.Log.LogWarning($"[UI] Failed to disable bottom navigation buttons for teammate profile: {ex.Message}");
-            }
+            ProfileTaskBarOriginalAlpha = canvasGroup.alpha;
+            ProfileTaskBarWasInteractable = canvasGroup.interactable;
+            ProfileTaskBarBlockedRaycasts = canvasGroup.blocksRaycasts;
+            LockedProfileTaskBar = canvasGroup;
+            canvasGroup.interactable = false;
+            canvasGroup.blocksRaycasts = false;
+            canvasGroup.alpha = ProfileTaskBarOriginalAlpha * DisabledTaskBarOpacityMultiplier;
         }
 
         private static bool TryGetClothingPanel(
@@ -1705,13 +1310,9 @@ namespace pitTeam.Patches
             return clothingPanel != null && clothingSelectionPanel != null && parent != null;
         }
 
-        private static void ResetTeammateProfileUi(InventoryPlayerModelWithStatsWindow playerModelWindow)
+        internal static void ClearActiveTeammateProfile()
         {
-            CloseHealthPreview();
-            CloseLoadoutEditorInsurance();
-            CloseProfileRecoveryOverlay();
-            ResetProficiencyUi();
-            playerModelWindow.OnCustomizationChanged -= PlayerModelWithStatsWindow_OnCustomizationChanged;
+            System.Threading.Interlocked.Increment(ref ProfilePreviewGeneration);
             ViewedProfile = null;
             ActiveProfileScreen = null;
             ActiveProfileInventoryController = null;
@@ -1719,6 +1320,17 @@ namespace pitTeam.Patches
             ActiveProfilePlayerModelWindow = null;
             ActiveTeammateLoadoutId = null;
             ActiveTeammateLoadoutName = null;
+        }
+
+        private static void ResetTeammateProfileUi(InventoryPlayerModelWithStatsWindow playerModelWindow)
+        {
+            RestoreProfileModelLayout();
+            CloseHealthPreview();
+            CloseLoadoutEditorInsurance();
+            CloseProfileRecoveryOverlay();
+            ResetProficiencyUi();
+            playerModelWindow.OnCustomizationChanged -= PlayerModelWithStatsWindow_OnCustomizationChanged;
+            ClearActiveTeammateProfile();
             RestoreFactionBadgePosition();
 
             if (LoadoutSelector != null)
@@ -1847,6 +1459,26 @@ namespace pitTeam.Patches
 
     }
 
+    internal class TeammateClothingTooltipEnterPatch : ModulePatch
+    {
+        protected override MethodBase GetTargetMethod() =>
+            AccessTools.Method(typeof(InventoryCustomizationSelectorButton), nameof(InventoryCustomizationSelectorButton.OnPointerEnter));
+
+        [PatchPrefix]
+        private static bool PatchPrefix(InventoryCustomizationSelectorButton __instance) =>
+            OtherPlayerProfileScreenPatch.PrepareTeammateClothingTooltip(__instance);
+    }
+
+    internal class TeammateClothingTooltipExitPatch : ModulePatch
+    {
+        protected override MethodBase GetTargetMethod() =>
+            AccessTools.Method(typeof(InventoryCustomizationSelectorButton), nameof(InventoryCustomizationSelectorButton.OnPointerExit));
+
+        [PatchPrefix]
+        private static bool PatchPrefix(InventoryCustomizationSelectorButton __instance) =>
+            OtherPlayerProfileScreenPatch.PrepareTeammateClothingTooltip(__instance);
+    }
+
     internal class OtherPlayerProfileScreenClosePatch : ModulePatch
     {
         protected override MethodBase GetTargetMethod()
@@ -1870,23 +1502,15 @@ namespace pitTeam.Patches
             }
 
             InventoryPlayerModelWithStatsWindow playerModelWindow =
-                AccessTools.Field(typeof(OtherPlayerProfileScreen), "_playerModelWithStatsWindow")?.GetValue(__instance)
-                as InventoryPlayerModelWithStatsWindow;
+                __instance._playerModelWithStatsWindow;
             if (playerModelWindow != null)
             {
                 playerModelWindow.OnCustomizationChanged -= OtherPlayerProfileScreenPatch.PlayerModelWithStatsWindow_OnCustomizationChanged;
             }
 
             OtherPlayerProfileScreenPatch.CloseLoadoutEditorOverlay();
-            OtherPlayerProfileScreenPatch.ViewedProfile = null;
-            OtherPlayerProfileScreenPatch.ActiveProfileScreen = null;
-            OtherPlayerProfileScreenPatch.ActiveProfileInventoryController = null;
-            OtherPlayerProfileScreenPatch.ActiveProfileSession = null;
-            OtherPlayerProfileScreenPatch.ActiveProfilePlayerModelWindow = null;
-            OtherPlayerProfileScreenPatch.ActiveTeammateLoadoutId = null;
-            OtherPlayerProfileScreenPatch.ActiveTeammateLoadoutName = null;
+            OtherPlayerProfileScreenPatch.ClearActiveTeammateProfile();
             OtherPlayerProfileScreenPatch.ClearPendingRecruitProfileView();
-            OtherPlayerProfileScreenPatch.CustomDropdownIds.Clear();
             OtherPlayerProfileScreenPatch.StopPendingAggressionPersist();
             OtherPlayerProfileScreenPatch.ResetProficiencyUi();
             OtherPlayerProfileScreenPatch.CloseRenameOverlay();
@@ -1928,7 +1552,9 @@ namespace pitTeam.Patches
                 OtherPlayerProfileScreenPatch.EditLoadoutButton = null;
             }
 
-            OtherPlayerProfileScreenPatch.RestoreHideoutButtonVisuals(__instance);
+            OtherPlayerProfileScreenPatch.ClearProfileDropdowns();
+            OtherPlayerProfileScreenPatch.RestoreProfileModelLayout();
+            OtherPlayerProfileScreenPatch.RestoreStockHideoutButtonPanel();
             OtherPlayerProfileScreenPatch.RestoreProfileRightSideContent(__instance);
 
             if (OtherPlayerProfileScreenPatch.LoadoutSelector != null)

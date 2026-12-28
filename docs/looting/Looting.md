@@ -76,6 +76,8 @@ Once body/container searching begins, normal replacement commands are ignored un
 
 ## Loot action menu
 
+EFT builds the action list when the player targets a corpse. The client checks the displayed commands every 250 ms and requests a rebuild only if follower eligibility or weapon availability changes the available rows. It identifies the active menu and corpse by native identity so a new managed wrapper leaves the scrolled selection intact. A command selected after looking away cannot order a search of a different body.
+
 The native center-screen interaction menu appends follower actions only for corpses when the local player has at least one living follower. **CMD : Check Him** and both gear actions always appear, while the two weapon actions appear only while the corpse inventory contains a weapon (including carried guns, excluding knives). Containers and loose items have no added CMD menu actions; their vanilla player interactions and existing follower quick/voice commands remain available. Spawned teammates retain add-only acquisition. Recruited followers have the explicit Give Gear upgrade bridge described below. Visibility refreshes when the target, follower availability, or corpse weapon availability changes. Assignment retains existing follower eligibility, combat, reservation, and reachable-distance checks.
 
 All corpse action labels have a `CMD:` prefix to distinguish follower commands from player interactions. Every mode uses the player `CheckHim` voice. The synchronous player phrase event dispatches the captured target and selected mode exactly once; its temporary routing context clears in `finally`, without changing later quick-menu phrases. Existing container and loose-item quick/voice commands keep their original phrases and behavior.
@@ -347,6 +349,8 @@ Items transferred through `View Backpack` have a separate strict-cargo provenanc
 - backpack inspection remains active until this provenance is recorded, preventing the idle weapon evaluator from racing the close callback
 
 Equipped gear and return eligibility
+
+The courier and the escape notification share the sender format from `NpcMessage.PostRaidMember`. Both normal pickup and transit restoration send `member.Info.Side` as a faction name. The server validates this field before it handles the item list.
 
 - Only add into empty equipment slots. Raw acquisition tracking remains available if the item later becomes cargo.
 - A seated magazine and its loaded ammunition stay with the weapon. Exact magazines registered to a retained first-primary, second-primary or holster weapon also stay in the kit while directly in the equipped vest or normal pocket grids, even when empty or previously tracked as player-owned cargo. Their loaded rounds follow the magazine. Registration for a weapon no longer equipped does not qualify. Backpack, secure-container, nested-container and unregistered magazines remain cargo; nested-root checks prevent duplicate delivery. The same final filter supplies return mail and equipment/death-escape snapshots, preventing retained magazines from also being returned.

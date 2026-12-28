@@ -1,17 +1,16 @@
+using System.Text.Json.Nodes;
+using System.Text.Json;
+using pitTeam.Utils;
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 using Comfort.Common;
 using EFT;
 using EFT.UI;
-using HarmonyLib;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
 using pitTeam.Shared;
-using SPT.Common.Http;
+using SPTushonka.Common.Http;
 
 namespace pitTeam.Modules
 {
@@ -23,7 +22,6 @@ namespace pitTeam.Modules
         private static readonly HashSet<string> Recruits = new HashSet<string>(StringComparer.Ordinal);
         private static readonly object RequestQueue = new object();
         private static Task lastRequest = Task.CompletedTask;
-        private static readonly FieldInfo KarmaField = AccessTools.Field(typeof(Profile), nameof(Profile.KarmaValue));
         private static string raidId;
         private static bool hadFriendlies, recruitedAny, ended, allegiance;
         private static SynchronizationContext gameContext;
@@ -123,7 +121,7 @@ namespace pitTeam.Modules
             var profile = human?.Profile;
             var context = SynchronizationContext.Current ?? gameContext;
             // The shared DTO's property names are also the backend's exact JSON names.
-            var json = JsonConvert.SerializeObject(report);
+            var json = GameJson.Serialize(report);
             Task previous;
             var finished = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             lock (RequestQueue)
@@ -141,9 +139,9 @@ namespace pitTeam.Modules
                     {
                         try
                         {
-                            var body = JObject.Parse(RequestHandler.PostJson("/singleplayer/pitfireteam/pmc-karma", json));
-                            if (body["err"]?.Value<int?>() != 0) throw new InvalidOperationException("PMC karma report rejected.");
-                            var result = body["data"].ToObject<PmcKarmaResult>();
+                            var body = JsonNode.Parse(RequestHandler.PostJson("/singleplayer/pitfireteam/pmc-karma", json));
+                            if (body["err"]?.GetValue<int>() != 0) throw new InvalidOperationException("PMC karma report rejected.");
+                            var result = body["data"].Deserialize<PmcKarmaResult>(GameJson.Options);
                             if (result == null || result.KarmaValue < 0d || result.KarmaValue > 1d ||
                                 double.IsNaN(result.KarmaValue)) throw new InvalidOperationException("Invalid PMC karma response.");
                             // No Unity access from the HTTP worker. The native GUI sound also works
@@ -152,7 +150,7 @@ namespace pitTeam.Modules
                             {
                                 try
                                 {
-                                    if (profile != null) KarmaField.SetValue(profile, (float)result.KarmaValue);
+                                    if (profile != null) profile.KarmaValue = (float)result.KarmaValue;
                                     if (result.Sound != 0) Singleton<GUISounds>.Instance?.PlayKarmaSound(result.Sound > 0);
                                 }
                                 catch (Exception ex) { Logger.LogError("[PmcKarma] Client feedback failed: " + ex); }

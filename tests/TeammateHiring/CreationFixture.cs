@@ -86,6 +86,10 @@ namespace pitTeam.Server.Services
 {
     public partial class FriendlyTeammateService
     {
+        public int? PinnedAid;
+        private record FixturePolicy(bool PinnedRoster);
+        private FixturePolicy? CompanionPolicy(BotBase teammate) =>
+            PinnedAid.HasValue && PinnedAid == teammate.Aid ? new(true) : null;
         public readonly FixtureStorage storage;
         public readonly FixtureSave saveServer;
         public readonly FixtureFile fileUtil;
@@ -292,7 +296,13 @@ namespace pitTeam.Server.Services
     public sealed class FixtureJson { public string Serialize<T>(T value) => JsonSerializer.Serialize(value); public T? Deserialize<T>(string value) => JsonSerializer.Deserialize<T>(value); }
     public sealed class FixtureLog { public void Info(string _) {} public void Warning(string _) {} }
     public static class FriendlyCourierTraderProfile { public static readonly MongoId CourierTraderId = new("dddddddddddddddddddddddd"); }
-    public sealed class FixtureProfileHelper(FixtureSave save) { public SptProfile GetFullProfile(MongoId _) => save.Profile; }
+    public sealed class FixtureProfileHelper(FixtureSave save)
+    {
+        public int FailOnRead;
+        private int reads;
+        public SptProfile GetFullProfile(MongoId _) =>
+            ++reads == FailOnRead ? throw new IOException("Injected profile read failure") : save.Profile;
+    }
     public sealed class FixtureLanguage
     {
         public Dictionary<string, string> GetStringMap(MongoId _, string __) => new() { ["RemovedTeammateEquipmentDelivery"] = "Equipment from the removed teammate is ready for pickup." };

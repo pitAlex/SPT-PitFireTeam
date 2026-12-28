@@ -175,7 +175,7 @@ namespace pitTeam.BigBrain.Actions
                     return;
                 }
 
-                if (mover.HasPathAndNoComplete && mover.TargetPoint is Vector3 activeTarget &&
+                if (mover.HasPathAndNoComplete && mover.TargetPoint.AsNullable() is Vector3 activeTarget &&
                     formationDestination is Vector3 current &&
                     (activeTarget - current).sqrMagnitude <= FormationSampleRadius * FormationSampleRadius &&
                     (point - current).sqrMagnitude < FormationTargetRefreshDistance * FormationTargetRefreshDistance)
@@ -202,7 +202,7 @@ namespace pitTeam.BigBrain.Actions
                 return;
             }
             UpdateFollowPath(leaderPosition);
-            if (!mover.HasPathAndNoComplete || mover.TargetPoint is not Vector3 retainedTarget ||
+            if (!mover.HasPathAndNoComplete || mover.TargetPoint.AsNullable() is not Vector3 retainedTarget ||
                 formationDestination is not Vector3 previousTarget ||
                 (retainedTarget - previousTarget).sqrMagnitude > FormationSampleRadius * FormationSampleRadius)
             {

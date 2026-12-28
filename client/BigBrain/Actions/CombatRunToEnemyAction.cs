@@ -606,7 +606,7 @@ namespace pitTeam.BigBrain.Actions
             }
 
             if (BotOwner.GoToPoint(targetPoint, true, -1f, false, false) == NavMeshPathStatus.PathComplete &&
-                BotOwner.Mover.TargetPoint is Vector3 curPathLastPoint &&
+                BotOwner.Mover.TargetPoint.AsNullable() is Vector3 curPathLastPoint &&
                 (targetPoint - curPathLastPoint).magnitude < 2f)
             {
                 CommitRunPoint(curPathLastPoint);
@@ -624,7 +624,7 @@ namespace pitTeam.BigBrain.Actions
             List<CustomNavigationPoint> closePoints = Covers.GetCoverPoints(BotOwner, targetPoint, 20f, searchTypeOverride: searchType);
             if (closePoints.Count > 0)
             {
-                fallbackPoint = closePoints.RandomElement();
+                fallbackPoint = closePoints[UnityEngine.Random.Range(0, closePoints.Count)];
             }
 
             if (fallbackPoint == null)
@@ -848,7 +848,7 @@ namespace pitTeam.BigBrain.Actions
                 GetReason(data),
                 mode,
                 gate,
-                BotOwner.Mover?.TargetPoint);
+                BotOwner.Mover?.TargetPoint.AsNullable());
         }
 
         private static Vector3 Flatten(Vector3 value)

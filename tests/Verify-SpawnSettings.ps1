@@ -7,9 +7,11 @@ $fixture = @'
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json;
 using System.Threading.Tasks;
 using pitTeam.Modules;
 public class BotDetails {public string Role;public float Aggression,SelfDetermination;public Dictionary<string,float> Proficiency;}
+internal static class GameJson {internal static readonly JsonSerializerOptions Options=new(){IncludeFields=true,PropertyNameCaseInsensitive=true};}
 public static class RequestHandler {
     public static Queue<Func<string>> Responses=new();public static int Calls;
     public static string GetJson(string route){Calls++;return Responses.Dequeue()();}
@@ -57,8 +59,7 @@ $temporary = Join-Path $fixtureRoot ('spawn-settings-' + [Guid]::NewGuid().ToStr
 New-Item -ItemType Directory -Path $temporary | Out-Null
 try {
     $metadata = [Security.SecurityElement]::Escape((Join-Path $RepositoryRoot 'client/Modules/FollowerSpawnMetadata.cs'))
-    $json = [Security.SecurityElement]::Escape((Join-Path $RepositoryRoot 'client/libs4.1/Newtonsoft.Json.dll'))
-    $project = '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework></PropertyGroup><ItemGroup><Compile Include="' + $metadata + '" Link="FollowerSpawnMetadata.cs"/><Reference Include="Newtonsoft.Json"><HintPath>' + $json + '</HintPath></Reference></ItemGroup></Project>'
+    $project = '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework></PropertyGroup><ItemGroup><Compile Include="' + $metadata + '" Link="FollowerSpawnMetadata.cs"/></ItemGroup></Project>'
     [IO.File]::WriteAllText((Join-Path $temporary 'Fixture.csproj'), $project)
     [IO.File]::WriteAllText((Join-Path $temporary 'Fixture.cs'), $fixture.Replace('__METHOD__', $method))
     & dotnet run --project (Join-Path $temporary 'Fixture.csproj') -p:UseSharedCompilation=false -p:NuGetAudit=false --verbosity quiet

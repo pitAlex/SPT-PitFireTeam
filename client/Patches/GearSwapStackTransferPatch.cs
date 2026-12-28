@@ -3,7 +3,7 @@ using Diz.LanguageExtensions;
 using EFT.InventoryLogic;
 using HarmonyLib;
 using pitTeam.Modules;
-using SPT.Reflection.Patching;
+using SPTushonka.Reflection.Patching;
 
 namespace pitTeam.Patches
 {
@@ -18,7 +18,8 @@ namespace pitTeam.Patches
         private static bool Prefix(Item source, Item target, ItemController itemController,
             ref OperationResult<TransferResult> __result)
         {
-            if (!(itemController is GearSwapInventoryController draft) ||
+            var draft = GearSwapInventoryController.ResolveDraft(itemController);
+            if (draft == null ||
                 draft.Session?.CanCombineDraftStacks(source, target) == true) return true;
 
             // Merge, partial transfer and magazine top-off share this native boundary.

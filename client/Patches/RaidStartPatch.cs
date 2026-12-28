@@ -1,3 +1,5 @@
+using System.Text.Json.Nodes;
+using System.Text.Json;
 using EFT;
 using EFT.Game.Spawning;
 using Comfort.Common;
@@ -6,11 +8,9 @@ using EFT.UI.Matchmaker;
 using pitTeam.Modules;
 using pitTeam.Utils;
 using HarmonyLib;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
-using SPT.Common.Http;
-using SPT.Common.Utils;
-using SPT.Reflection.Patching;
+using SPTushonka.Common.Http;
+using SPTushonka.Common.Utils;
+using SPTushonka.Reflection.Patching;
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -117,7 +117,7 @@ namespace pitTeam.Patches
 
             if (sourceHealth.BodyParts != null)
             {
-                foreach (KeyValuePair<EBodyPart, Profile.HealthInfo.BodyPartInfo> bodyPart in sourceHealth.BodyParts)
+                foreach (var bodyPart in sourceHealth.BodyParts)
                 {
                     Profile.HealthInfo.BodyPartInfo clonedBodyPart = CloneBodyPart(bodyPart.Value);
                     if (clonedBodyPart != null)
@@ -144,12 +144,12 @@ namespace pitTeam.Patches
                 Temperature = CloneValueInfo(source.Temperature) ?? new Profile.HealthInfo.ValueInfo(),
                 Poison = CloneValueInfo(source.Poison) ?? new Profile.HealthInfo.ValueInfo(),
                 UpdateTime = source.UpdateTime,
-                BodyParts = new Dictionary<EBodyPart, Profile.HealthInfo.BodyPartInfo>()
+                BodyParts = new Il2CppSystem.Collections.Generic.Dictionary<EBodyPart, Profile.HealthInfo.BodyPartInfo>()
             };
 
             if (source.BodyParts != null)
             {
-                foreach (KeyValuePair<EBodyPart, Profile.HealthInfo.BodyPartInfo> bodyPart in source.BodyParts)
+                foreach (var bodyPart in source.BodyParts)
                 {
                     Profile.HealthInfo.BodyPartInfo clonedBodyPart = CloneBodyPart(bodyPart.Value);
                     if (clonedBodyPart != null)
@@ -189,7 +189,7 @@ namespace pitTeam.Patches
             Profile.HealthInfo.BodyPartInfo bodyPart = new Profile.HealthInfo.BodyPartInfo
             {
                 Health = CloneValueInfo(source.Health) ?? new Profile.HealthInfo.ValueInfo(),
-                Effects = new Dictionary<string, Profile.HealthInfo.EffectInfo>()
+                Effects = new Il2CppSystem.Collections.Generic.Dictionary<string, Profile.HealthInfo.EffectInfo>()
             };
 
             if (source.Effects == null)
@@ -197,7 +197,7 @@ namespace pitTeam.Patches
                 return bodyPart;
             }
 
-            foreach (KeyValuePair<string, Profile.HealthInfo.EffectInfo> effect in source.Effects)
+            foreach (var effect in source.Effects)
             {
                 if (string.IsNullOrWhiteSpace(effect.Key) || effect.Value == null)
                 {
@@ -214,10 +214,27 @@ namespace pitTeam.Patches
         }
     }
 
+    internal static class TeammateProfileRequest
+    {
+        private const string ProfileRoute = "/singleplayer/pitfireteam/teammate/profile";
+
+        internal static string Fetch(string accountId) =>
+            RequestHandler.PostJson(ProfileRoute, GameJson.Serialize(new { accountId }));
+
+        // Only the HTTP request runs on the worker. EFT descriptor conversion stays
+        // on the main thread with the portrait and preview that consume it.
+        internal static Task<string> FetchAsync(string accountId) => Task.Run(() => Fetch(accountId));
+
+        internal static OtherProfileResult Read(string json, string accountId)
+        {
+            var body = GameJson.Deserialize<FriendlyTeammateBodyResponse<OtherProfileResult>>(json);
+            return body?.err == 0 && body.data?.AccountId == accountId ? body.data : null;
+        }
+    }
+
     internal static class SyntheticTeammateAutoJoinLoader
     {
         private const string AutoJoinRoute = "/singleplayer/autoteam";
-        private const string ProfileRoute = "/singleplayer/pitfireteam/teammate/profile";
 
         public static void EnsureLoaded(EFT.UI.Matchmaker.MatchmakerPlayersController controller)
         {
@@ -229,7 +246,7 @@ namespace pitTeam.Patches
             bool addedSyntheticTeammate = false;
             foreach (string accountId in LoadAutoJoinAccountIds())
             {
-                EFT.UI.Matchmaker.RaidPlayer teammate = BuildGroupPlayer(accountId, controller.CurrentPlayer);
+                EFT.UI.Matchmaker.RaidPlayer teammate = BuildGroupPlayer(accountId, controller);
                 if (teammate == null)
                 {
                     continue;
@@ -275,7 +292,7 @@ namespace pitTeam.Patches
 
             foreach (string accountId in accountIds)
             {
-                EFT.UI.Matchmaker.RaidPlayer refreshed = BuildGroupPlayer(accountId, controller.CurrentPlayer);
+                EFT.UI.Matchmaker.RaidPlayer refreshed = BuildGroupPlayer(accountId, controller);
                 if (refreshed == null)
                 {
                     continue;
@@ -357,14 +374,14 @@ namespace pitTeam.Patches
                     return Array.Empty<string>();
                 }
 
-                JToken root = JToken.Parse(response);
-                JToken dataToken = root.Type == JTokenType.Array ? root : root["data"];
-                if (dataToken is not JArray ids)
+                JsonNode root = JsonNode.Parse(response);
+                JsonNode dataToken = root is JsonArray ? root : root["data"];
+                if (dataToken is not JsonArray ids)
                 {
                     return Array.Empty<string>();
                 }
 
-                return TeammateAutoJoinRuntime.FilterInviteCandidates(ids.Values<string>());
+                return TeammateAutoJoinRuntime.FilterInviteCandidates(ids.Select(node => (string)node));
             }
             catch (Exception ex)
             {
@@ -374,8 +391,9 @@ namespace pitTeam.Patches
             }
         }
 
-        private static EFT.UI.Matchmaker.RaidPlayer BuildGroupPlayer(string accountId, EFT.UI.Matchmaker.RaidPlayer currentPlayer)
+        private static EFT.UI.Matchmaker.RaidPlayer BuildGroupPlayer(string accountId, EFT.UI.Matchmaker.MatchmakerPlayersController controller)
         {
+            var currentPlayer = controller?.CurrentPlayer;
             if (string.IsNullOrWhiteSpace(accountId) || currentPlayer?.Info == null)
             {
                 return null;
@@ -383,19 +401,10 @@ namespace pitTeam.Patches
 
             try
             {
-                string responseJson = RequestHandler.PostJson(ProfileRoute, JsonConvert.SerializeObject(new { accountId }));
-                FriendlyTeammateBodyResponse<OtherProfileResult> body =
-                    JsonConvert.DeserializeObject<FriendlyTeammateBodyResponse<OtherProfileResult>>(responseJson);
-
-                if (body?.err != 0)
-                {
-                    pitFireTeam.Log.LogWarning($"[UI] Failed to build auto-join teammate '{accountId}': {body?.errmsg}");
-                    return null;
-                }
-
-                OtherProfileResult profileResult = body?.data;
+                OtherProfileResult profileResult = TeammateProfileRequest.Read(TeammateProfileRequest.Fetch(accountId), accountId);
                 if (profileResult == null)
                 {
+                    pitFireTeam.Log.LogWarning($"[UI] Invalid auto-join profile for '{accountId}'.");
                     return null;
                 }
 
@@ -409,6 +418,7 @@ namespace pitTeam.Patches
                 Profile.HealthInfo normalizedHealth =
                     SyntheticTeammateVisualHealth.Normalize(playerVisualization.Info.Health, currentPlayer.Info.Health);
                 playerVisualization.Info.Health = normalizedHealth;
+                playerVisualization.Info.UnlockedLocations = TeammateLocationAccess.ForGroup(controller);
 
                 JsonType.PlayerInfo previewInfo = new JsonType.PlayerInfo
                 {
@@ -422,6 +432,7 @@ namespace pitTeam.Patches
                     SavageNickname = currentPlayer.Info.Nickname,
                     GameVersion = currentPlayer.Info.GameVersion,
                     HasCoopExtension = currentPlayer.Info.HasCoopExtension,
+                    UnlockedLocations = playerVisualization.Info.UnlockedLocations,
                     Health = SyntheticTeammateVisualHealth.CloneHealth(normalizedHealth)
                 };
 
@@ -429,20 +440,7 @@ namespace pitTeam.Patches
                 {
                     AccountId = accountId,
                     Id = accountId,
-                    Info = new JsonType.PlayerInfo
-                    {
-                        Level = previewInfo.Level,
-                        PrestigeLevel = previewInfo.PrestigeLevel,
-                        MemberCategory = previewInfo.MemberCategory,
-                        SelectedMemberCategory = previewInfo.SelectedMemberCategory,
-                        Nickname = previewInfo.Nickname,
-                        Side = previewInfo.Side,
-                        SavageLockTime = currentPlayer.Info.SavageLockTime,
-                        SavageNickname = currentPlayer.Info.Nickname,
-                        GameVersion = currentPlayer.Info.GameVersion,
-                        HasCoopExtension = currentPlayer.Info.HasCoopExtension,
-                        Health = previewInfo.Health
-                    },
+                    Info = previewInfo,
                     PlayerVisualRepresentation = playerVisualization
                 });
             }
@@ -481,7 +479,7 @@ namespace pitTeam.Patches
                 string accountId = player?.AccountId ?? string.Empty;
                 bool isTeammate = !string.IsNullOrWhiteSpace(accountId)
                     && (QuestCompanionPreview.IsPreview(accountId) || MainMenuControllerPatch.GroupPlayers.Any(groupPlayer => groupPlayer?.AccountId == accountId));
-                TextMeshProUGUI statusField = AccessTools.Field(typeof(MatchMakerPlayerPreview), "_groupStatusField")?.GetValue(__instance) as TextMeshProUGUI;
+                TextMeshProUGUI statusField = __instance._groupStatusField;
                 if (statusField != null)
                 {
                     statusField.gameObject.SetActive(!isTeammate);
@@ -514,39 +512,7 @@ namespace pitTeam.Patches
         [PatchPostfix]
         private static void PatchPostfix(EFT.EftClientBackendSession __instance, RaidSettings settings)
         {
-            Utils.SpawnHelper.spawnMemberIds.Clear();
-            Utils.SpawnHelper.spawnMemberIdsScav.Clear();
-            Utils.SpawnHelper.spawnMemberIdsBoss.Clear();
-            // has members selected for spawn
-            if (MainMenuControllerPatch.GroupPlayers != null)
-            {
-                foreach (var player in MainMenuControllerPatch.GroupPlayers)
-                {
-                    if (player.Id == "677c4e0cc7a538c4210d4d47")
-                    {
-                        Utils.SpawnHelper.spawnMemberIdsBoss.Add(WildSpawnType.bossKnight);
-                    }
-                    else if (player.Id == "677c4e0cc7a538c4210d4d48")
-                    {
-                        SpawnHelper.spawnMemberIdsBoss.Add(WildSpawnType.followerBigPipe);
-                    }
-                    else if (player.Id == "677c4e0cc7a538c4210d4d49")
-                    {
-                        SpawnHelper.spawnMemberIdsBoss.Add(WildSpawnType.followerBirdEye);
-                    }
-                    else
-                    {
-                        if (!settings.IsPmc)
-                        {
-                            if (Utils.SpawnHelper.ScavSquad) Utils.SpawnHelper.spawnMemberIdsScav.AddRange(MainMenuControllerPatch.GroupPlayers.Select(x => x.AccountId));
-                        }
-                        else
-                            Utils.SpawnHelper.spawnMemberIds.AddRange(MainMenuControllerPatch.GroupPlayers.Select(x => x.AccountId));
-
-                        break;
-                    }
-                }
-            }
+            TeammateRaidGroup.SelectForSpawn(settings.IsPmc);
 
             // Legacy boss companions retain their policy; Going Rogue uses encounter diplomacy.
             bool badGuy = GameplayModeRuntime.GetEffectiveValue(pitFireTeam.badGuy);
@@ -587,135 +553,99 @@ namespace pitTeam.Patches
                 });
             }
 
-            // patch raid settings to that we can change the settings without restarting the game
-            var converterClass = typeof(AbstractGame).Assembly.GetTypes()
-                .First(t => t.GetField("Converters", BindingFlags.Static | BindingFlags.Public) != null);
-
-            var _defaultJsonConverters = Traverse.Create(converterClass).Field<JsonConverter[]>("Converters").Value;
-
-            /* string pitConfig = RequestHandler.PostJson("/client/raid/pitconfig", new
-            {
-                Config = new Dictionary<string, object>
-                {
-                    { "pitFireTeam", GameplayModeRuntime.GetEffectiveValue(pitFireTeam.pitFireTeamFLAG) },
-                    { "badGuy", badGuy },
-                    { "pmcArmbands", pitFireTeam.pmcArmbands.Value },
-                    { "englishBear", pitFireTeam.englishBear.Value },
-                    { "location", settings.LocationId }
-                }
-
-            }.ToJson(_defaultJsonConverters));
-
-            PitConfig config = Json.Deserialize<PitConfig>(pitConfig);
-
-            Utils.SpawnHelper.ScavSquad = config.ScavSquad;
-            Utils.SpawnHelper.ScavSquadSize = config.ScavSquadSize;
-            Utils.SpawnHelper.Pickups = config.Pickups;
-            Utils.SpawnHelper.Restrictions = config.Restrictions;
-
-            // - when restrictions are enabled, maxium scav squad size will be determined based on fence standing
-            if (config.Restrictions)
-            {
-                double fenceStanding = profile.FenceInfo.Standing;
-                int minScavSize = 1;
-                int maxScavSize = 10;
-                int inputMaxScavSize = Utils.SpawnHelper.ScavSquadSize;
-                double minStanding = 1.0;
-                double maxStanding = 6.0;
-
-                if (fenceStanding < minStanding) Utils.SpawnHelper.ScavSquadSize = 0;
-                else
-                {
-                    double standingRange = maxStanding - minStanding;
-                    double scavSizeRange = maxScavSize - minScavSize;
-                    double standingRatio = (fenceStanding - minStanding) / standingRange;
-                    double scavSize = minScavSize + (standingRatio * scavSizeRange);
-
-                    int scavSquadSize = (int)Math.Round(scavSize, 0);
-                    if (scavSquadSize > inputMaxScavSize)
-                    {
-                        Utils.SpawnHelper.ScavSquadSize = inputMaxScavSize;
-                    }
-                    else
-                    {
-                        Utils.SpawnHelper.ScavSquadSize = inputMaxScavSize;
-                    }
-                }
-            }
- */
-            //if (Utils.SpawnHelper.ScavSquadSize < 1) Utils.SpawnHelper.ScavSquad = false;
-
             if (GameplayModeRuntime.GetEffectiveValue(pitFireTeam.badGuy)) Utils.Utils.FlagSet("isBadGuy", true);
             if (GameplayModeRuntime.GetEffectiveValue(pitFireTeam.pitFireTeamFLAG)) Utils.Utils.FlagSet("pitFireTeam", true);
         }
     }
-    /**
-     * Ensure the game does not see player having a group which would switch the game mode to Online - position #1
-     */
-    internal class MainMenuControllerPatch : ModulePatch
+    internal static class MainMenuControllerPatch
     {
         public static playerGroup GroupPlayers = new playerGroup();
         public static readonly playerGroup TransitPlayers = new playerGroup();
-
-        protected override MethodBase GetTargetMethod()
-        {
-            return AccessTools.Method(typeof(EFT.MainMenuShowOperation), "method_49");
-        }
-
-        [PatchPrefix]
-        private static void PatchPrefix(EFT.MainMenuShowOperation __instance)
-        {
-        }
     }
-    /**
-     * Stay in sync with what bots the player adds to the raid group
-     */
-    internal class MatchmakerPlayerControllerClassAddMemberPatch : ModulePatch
+
+    // EFT can inline AddPlayerToGroup. Reconcile actual membership by account,
+    // before native preview construction and on changes during confirmation.
+    internal static class TeammateRaidGroup
     {
-        private const string TeammatesRoute = "/singleplayer/pitfireteam/teammates";
-        private static readonly HashSet<string> TeammateAccountIds = new HashSet<string>(StringComparer.Ordinal);
-        private static float _nextRefreshTime;
-
-        protected override MethodBase GetTargetMethod()
+        internal static bool Synchronize(MatchmakerPlayersController controller, string confirmedInvite = null)
         {
-            return AccessTools.Method(typeof(EFT.UI.Matchmaker.BaseMatchmakerController<RaidSettings>), nameof(EFT.UI.Matchmaker.BaseMatchmakerController<RaidSettings>.AddPlayerToGroup));
-        }
+            var current = controller?.CurrentPlayer;
+            var live = controller?.GroupPlayers;
+            if (live == null || string.IsNullOrWhiteSpace(current?.AccountId)) return false;
 
-        [PatchPrefix]
-        private static void PatchPrefix(EFT.UI.Matchmaker.RaidPlayer player)
-        {
-            if (QuestCompanionPreview.IsPreview(player?.AccountId)) return;
-            // Native collection insertion can render the panel immediately.
-            NormalizeTeammateIconCategory(player);
-        }
-
-        [PatchPostfix]
-        private static void PatchPostfix(EFT.UI.Matchmaker.MatchmakerPlayersController __instance, EFT.UI.Matchmaker.RaidPlayer player)
-        {
-            if (QuestCompanionPreview.IsPreview(player?.AccountId)) return;
-            EnsureTeammateVisualHealth(__instance, player);
-            TeammateAutoJoinRuntime.ClearSuppression(player?.AccountId);
-            if (__instance.CurrentPlayer != player &&
-                MainMenuControllerPatch.GroupPlayers.All(x => x.AccountId != player.AccountId))
+            var selected = MainMenuControllerPatch.GroupPlayers;
+            var next = new playerGroup();
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            bool joined = false;
+            for (int i = 0; i < live.Count; i++)
             {
-                MainMenuControllerPatch.GroupPlayers.Add(player);
+                var player = live[i];
+                string id = player?.AccountId;
+                if (string.IsNullOrWhiteSpace(id) || id == current.AccountId ||
+                    QuestCompanionPreview.IsPreview(id) || !seen.Add(id)) continue;
+
+                var previous = selected.FirstOrDefault(member => member?.AccountId == id);
+                bool existing = previous != null;
+                bool legacy = LegacyRole(player).HasValue;
+                if (!existing && id != confirmedInvite && !legacy &&
+                    !TeammateGroupContextMenuButtonsPatch.IsTeammateAccountId(id)) continue;
+
+                if (!existing)
+                {
+                    TeammateAutoJoinRuntime.ClearSuppression(id);
+                    joined = true;
+                }
+                next.Add(player);
+                if (!legacy && previous?.Pointer != player.Pointer)
+                {
+                    NormalizeTeammateIconCategory(player);
+                    if (current.Info?.Health != null && player.PlayerVisualRepresentation?.Info != null)
+                        SyntheticTeammateVisualHealth.Ensure(player, current.Info.Health);
+                }
             }
-            CompanionAcceptScreenPreparation.MemberAdded(__instance);
+
+            bool changed = joined || selected.Count != next.Count;
+            // Keep the live wrappers even if EFT rebuilt the same group.
+            selected.Clear();
+            selected.AddRange(next);
+            if (joined)
+            {
+                QuestCompanionPreview.Remove();
+                CompanionRaidPreparation.InvalidateQuest();
+            }
+            if (changed) Modules.Logger.LogInfo($"[Raid] Synced raid group. selectedMembers={next.Count}");
+            return changed;
+        }
+
+        private static WildSpawnType? LegacyRole(RaidPlayer player) => player?.Id switch
+        {
+            "677c4e0cc7a538c4210d4d47" => WildSpawnType.bossKnight,
+            "677c4e0cc7a538c4210d4d48" => WildSpawnType.followerBigPipe,
+            "677c4e0cc7a538c4210d4d49" => WildSpawnType.followerBirdEye,
+            _ => null
+        };
+
+        internal static void ClearSpawnSelection()
+        {
+            SpawnHelper.spawnMemberIds.Clear();
+            SpawnHelper.spawnMemberIdsScav.Clear();
+            SpawnHelper.spawnMemberIdsBoss.Clear();
+        }
+
+        internal static void SelectForSpawn(bool isPmc)
+        {
+            ClearSpawnSelection();
+            foreach (var player in MainMenuControllerPatch.GroupPlayers)
+            {
+                if (LegacyRole(player) is { } role) SpawnHelper.spawnMemberIdsBoss.Add(role);
+                else if (isPmc) SpawnHelper.spawnMemberIds.Add(player.AccountId);
+                else if (SpawnHelper.ScavSquad) SpawnHelper.spawnMemberIdsScav.Add(player.AccountId);
+            }
+            Modules.Logger.LogInfo($"[Raid] Selected for spawn. pmc={SpawnHelper.spawnMemberIds.Count} scav={SpawnHelper.spawnMemberIdsScav.Count} legacy={SpawnHelper.spawnMemberIdsBoss.Count}");
         }
 
         private static void NormalizeTeammateIconCategory(EFT.UI.Matchmaker.RaidPlayer player)
         {
-            if (player == null || string.IsNullOrWhiteSpace(player.AccountId))
-            {
-                return;
-            }
-
-            RefreshTeammateCacheIfNeeded();
-            if (!TeammateAccountIds.Contains(player.AccountId))
-            {
-                return;
-            }
-
             // GroupCharacter carries MemberCategory; an absent selected field deserializes as Default.
             EMemberCategory category = player.Info?.MemberCategory ??
                 player.PlayerVisualRepresentation?.Info?.MemberCategory ?? EMemberCategory.Unheard;
@@ -731,67 +661,8 @@ namespace pitTeam.Patches
                 player.PlayerVisualRepresentation.Info.SelectedMemberCategory = category;
             }
         }
-
-        private static void EnsureTeammateVisualHealth(EFT.UI.Matchmaker.MatchmakerPlayersController controller, EFT.UI.Matchmaker.RaidPlayer player)
-        {
-            if (controller?.CurrentPlayer?.Info?.Health == null || player?.PlayerVisualRepresentation?.Info == null)
-            {
-                return;
-            }
-
-            RefreshTeammateCacheIfNeeded();
-            if (!TeammateAccountIds.Contains(player.AccountId))
-            {
-                return;
-            }
-
-            SyntheticTeammateVisualHealth.Ensure(player, controller.CurrentPlayer.Info.Health);
-        }
-
-        private static void RefreshTeammateCacheIfNeeded()
-        {
-            if (Time.time < _nextRefreshTime)
-            {
-                return;
-            }
-
-            _nextRefreshTime = Time.time + 5f;
-
-            try
-            {
-                string response = RequestHandler.GetJson(TeammatesRoute);
-                if (string.IsNullOrWhiteSpace(response))
-                {
-                    return;
-                }
-
-                JToken root = JToken.Parse(response);
-                JToken dataToken = root.Type == JTokenType.Array ? root : root["data"];
-                if (dataToken is not JArray teammates)
-                {
-                    return;
-                }
-
-                TeammateAccountIds.Clear();
-                foreach (JToken teammate in teammates)
-                {
-                    string? accountId = teammate?["Aid"]?.ToString() ?? teammate?["aid"]?.ToString();
-                    if (!string.IsNullOrWhiteSpace(accountId))
-                    {
-                        TeammateAccountIds.Add(accountId);
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                pitFireTeam.Log.LogWarning("[UI] Failed to refresh teammate cache for matchmaker icon normalization.");
-                pitFireTeam.Log.LogError(ex);
-            }
-        }
     }
-    /**
-     * Clear the raid group when the player disbands the orignal group
-     */
+
     internal class MatchmakerPlayerControllerClassDisbandGroupPatch : ModulePatch
     {
         protected override MethodBase GetTargetMethod()
@@ -800,99 +671,95 @@ namespace pitTeam.Patches
         }
 
         [PatchPrefix]
-        private static void PatchPrefix(EFT.UI.Matchmaker.MatchmakerPlayersController __instance, bool revertSettings = true)
+        private static void PatchPrefix(BaseMatchmakerController<RaidSettings> __instance)
         {
+            if (__instance.TryCast<MatchmakerPlayersController>() is not { } matchmaker) return;
             MainMenuControllerPatch.GroupPlayers.Clear();
-            CompanionAcceptScreenPreparation.GroupRemoved(__instance);
+            CompanionAcceptScreenPreparation.GroupRemoved(matchmaker);
         }
+
         [PatchPostfix]
-        private static void PatchPostfix(EFT.UI.Matchmaker.MatchmakerPlayersController __instance) => CompanionAcceptScreenPreparation.Refresh(__instance);
-    }
-
-    /**
-     * Keep both settings copies local for companion confirmation. The launch guard
-     * rechecks current admission after native Ready has applied offline settings.
-     */
-    internal class MainMenuControllerReadyScreenGatePatch : ModulePatch
-    {
-        protected override MethodBase GetTargetMethod()
+        private static void PatchPostfix(BaseMatchmakerController<RaidSettings> __instance)
         {
-            return AccessTools.Method(typeof(EFT.MainMenuShowOperation), "method_52");
-        }
-
-        [PatchPrefix]
-        private static void PatchPrefix(EFT.MainMenuShowOperation __instance)
-        {
-            if (Modules.SquadSideSelectionFlow.SquadModeActive)
+            if (__instance.TryCast<MatchmakerPlayersController>() is { } matchmaker)
             {
-                Modules.SquadSideSelectionFlow.Deactivate("play-ready-screen");
+                CompanionAcceptScreenPreparation.Refresh(matchmaker);
+                CompanionAcceptScreenPreparation.Observe(matchmaker);
             }
-
-            RaidSettings raidSettings = __instance.raidSettings_0;
-            SyntheticTeammateRaidGuard.KeepLocal(__instance.iEftSession?.Profile, raidSettings, __instance.raidSettings_1);
         }
     }
-    /**
-     * Clear the raid group when the player aborts the matchmaking
-     */
+
     internal class MatchmakerPlayerControllerClassAbortPatch : ModulePatch
     {
         protected override MethodBase GetTargetMethod()
         {
-            return AccessTools.Method(typeof(EFT.UI.Matchmaker.BaseMatchmakerController<RaidSettings>), "MatchingAbort");
+            return AccessTools.DeclaredMethod(typeof(MatchmakerPlayersController), nameof(MatchmakerPlayersController.MatchingAbort));
         }
 
         [PatchPrefix]
-        private static void PatchPrefix(EFT.UI.Matchmaker.MatchmakerPlayersController __instance)
+        private static void PatchPrefix(MatchmakerPlayersController __instance)
         {
-            MainMenuControllerPatch.GroupPlayers.Clear();
+            CompanionAcceptScreenPreparation.Abort(__instance);
         }
     }
-    /**
-     * When a player is removed from the original group, remove them from the raid group as well
-     */
+
     internal class ContextInteractionsPlayerRemovePatch : ModulePatch
     {
-        protected override MethodBase GetTargetMethod()
-        {
-            return AccessTools.Method(typeof(EFT.UI.Matchmaker.RaidGroupContextInteractions), nameof(EFT.UI.Matchmaker.RaidGroupContextInteractions.RemovePlayer));
-        }
+        protected override MethodBase GetTargetMethod() =>
+            AccessTools.DeclaredMethod(typeof(RaidGroupContextInteractions), nameof(RaidGroupContextInteractions.ExecuteInteractionInternal),
+                new[] { typeof(ERaidPlayerButton) });
 
         [PatchPrefix]
-        private static bool PatchPrefix(EFT.UI.Matchmaker.RaidGroupContextInteractions __instance)
+        private static bool PatchPrefix(RaidGroupContextInteractions __instance, ERaidPlayerButton __0)
         {
-            string id = __instance._selectedPlayer.AccountId;
-            if (QuestCompanionPreview.IsPreview(id)) return false;
-            if (string.IsNullOrWhiteSpace(id))
-            {
-                return true;
-            }
+            if (__0 != ERaidPlayerButton.RemovePlayer) return true;
+            return !TryRemove(__instance);
+        }
 
-            bool isFriendlyTeammate = MainMenuControllerPatch.GroupPlayers.Any(player => player?.AccountId == id);
-            if (!isFriendlyTeammate)
+        // EFT inlines RemovePlayer into ExecuteInteractionInternal. My Squad
+        // enters here directly after its own confirmation.
+        internal static bool TryRemove(RaidGroupContextInteractions context, string confirmedTeammate = null)
+        {
+            string id = context?._selectedPlayer?.AccountId;
+            if (QuestCompanionPreview.IsPreview(id)) return true;
+            var controller = context?._matchmakerPlayersController?.TryCast<MatchmakerPlayersController>();
+            if (string.IsNullOrWhiteSpace(id) || controller?.GroupPlayers == null ||
+                controller.CurrentPlayer?.AccountId == id) return false;
+
+            var selected = MainMenuControllerPatch.GroupPlayers;
+            if (id != confirmedTeammate && !selected.Any(player => player?.AccountId == id) &&
+                !TeammateGroupContextMenuButtonsPatch.IsTeammateAccountId(id)) return false;
+
+            return RemoveConfirmed(controller, id);
+        }
+
+        internal static bool RemoveConfirmed(MatchmakerPlayersController controller, string id, bool permanentlyDeleted = false)
+        {
+            if (string.IsNullOrWhiteSpace(id) || controller?.CurrentPlayer?.AccountId == id) return false;
+            var group = controller?.GroupPlayers;
+            // Remove duplicate wrappers before the final removal. ItemsChanged can
+            // otherwise observe a second copy as a new invitation and re-enable auto-join.
+            int index = -1;
+            for (int i = (group?.Count ?? 0) - 1; i >= 0; i--)
             {
-                return true;
+                if (group[i]?.AccountId != id) continue;
+                if (index >= 0) group.RemoveAt(index);
+                index = i;
             }
+            if (index < 0 && !permanentlyDeleted) return false;
 
             TeammateAutoJoinRuntime.MarkSuppressed(id);
-            MainMenuControllerPatch.GroupPlayers.RemoveFirst(x => x?.AccountId == id);
+            MainMenuControllerPatch.GroupPlayers.RemoveAll(player => player?.AccountId == id);
+            SpawnHelper.spawnMemberIds.RemoveAll(account => account == id);
+            SpawnHelper.spawnMemberIdsScav.RemoveAll(account => account == id);
             CompanionRaidPreparation.Remove(id);
+            if (index < 0) return true;
 
-            EFT.UI.Matchmaker.IMatchmakerController controller = __instance._matchmakerPlayersController;
-            if (controller?.GroupPlayers == null || controller.GroupPlayers.All(player => player?.AccountId != id))
-            {
-                return true;
-            }
-
-            controller.GroupPlayers.RemoveFirst(player => player?.AccountId == id);
-            if (controller.GroupPlayers.Count <= 1)
-            {
-                controller.Group?.RemoveOwner();
-            }
-
+            group.RemoveAt(index);
+            if (group.Count <= 1) controller.Group?.RemoveOwner();
             EFT.UI.BaseContextInteractions.RequestGlobalRedraw();
-            CompanionAcceptScreenPreparation.Refresh(controller as EFT.UI.Matchmaker.MatchmakerPlayersController);
-            return false;
+            CompanionAcceptScreenPreparation.Refresh(controller);
+            return true;
         }
     }
 
@@ -900,39 +767,111 @@ namespace pitTeam.Patches
     {
         private static MatchMakerAcceptScreen _screen;
         private static RaidSettings _settings, _offlineSettings;
-        private static EFT.UI.Matchmaker.MatchmakerPlayersController _controller;
+        private static MatchmakerPlayersController _controller;
         private static Profile _profile;
-        internal static void Begin(MatchMakerAcceptScreen screen, RaidSettings settings, RaidSettings offlineSettings, EFT.UI.Matchmaker.MatchmakerPlayersController controller, Profile profile)
-        { _screen = screen; _settings = settings; _offlineSettings = offlineSettings; _controller = controller; _profile = profile; }
-        internal static void End(MatchMakerAcceptScreen screen)
-        { if (ReferenceEquals(_screen, screen)) { _screen = null; _settings = null; _offlineSettings = null; _controller = null; _profile = null; QuestCompanionPreview.Remove(); } }
-        internal static void MemberAdded(EFT.UI.Matchmaker.MatchmakerPlayersController controller)
+        private static Il2CppSystem.Action _unsubscribe;
+        private static bool _refreshing;
+        private static ERaidMode? _priorMode, _priorOfflineMode;
+
+        internal static void Begin(MatchMakerAcceptScreen screen, RaidSettings settings, RaidSettings offlineSettings,
+            MatchmakerPlayersController controller, Profile profile)
         {
-            // Invitations may arrive after backing out of confirmation. Invalidate
-            // the automatic ally then too, without preparing gear for the old map.
-            if (MainMenuControllerPatch.GroupPlayers.Count > 0)
+            Detach();
+            _screen = screen;
+            _settings = settings;
+            _offlineSettings = offlineSettings;
+            _controller = controller?.CurrentPlayer?.Info != null ? controller : null;
+            _profile = profile;
+            _priorMode = _priorOfflineMode = null;
+        }
+
+        internal static void Observe(MatchmakerPlayersController controller)
+        {
+            if (_screen == null || controller?.GroupPlayers == null) return;
+            if (controller.Pointer != _controller?.Pointer)
             {
-                QuestCompanionPreview.Remove();
-                CompanionRaidPreparation.InvalidateQuest();
+                // Some menu paths only initialize the controller during Show.
+                Detach();
+                _controller = controller;
+                SyntheticTeammateAutoJoinLoader.EnsureLoaded(controller);
+                Refresh(controller);
             }
-            if (_screen != null && GameplayModeAddons.Current == GameplayMode.Allegiance) Refresh(controller);
+            if (_unsubscribe == null)
+                _unsubscribe = controller.GroupPlayers.ItemsChanged.Subscribe(OnGroupChanged);
+            OnGroupChanged();
         }
-        internal static void GroupRemoved(EFT.UI.Matchmaker.MatchmakerPlayersController controller)
+
+        private static void OnGroupChanged() => Refresh(_controller, onlyIfChanged: true);
+
+        private static void Detach()
         {
-            if (_screen != null && ReferenceEquals(controller, _controller)) CompanionRaidPreparation.RemoveAll();
+            var unsubscribe = _unsubscribe;
+            _unsubscribe = null;
+            try { unsubscribe?.Invoke(); }
+            catch (Exception ex) { Modules.Logger.LogError("[Raid] Group unsubscribe failed: " + ex); }
         }
-        internal static void Refresh(EFT.UI.Matchmaker.MatchmakerPlayersController controller)
+
+        internal static void End(MatchMakerAcceptScreen screen)
         {
-            if (_screen == null || _settings == null || controller?.CurrentPlayer == null || !ReferenceEquals(controller, _controller)) return;
+            if (_screen == null || _screen.Pointer != screen?.Pointer) return;
+            _screen = null;
+            _settings = _offlineSettings = null;
+            _priorMode = _priorOfflineMode = null;
+            _controller = null;
+            _profile = null;
+            Detach();
+            QuestCompanionPreview.Remove();
+        }
+
+        internal static void Abort(MatchmakerPlayersController controller)
+        {
+            if (_controller != null && controller?.Pointer != _controller.Pointer) return;
+            RestoreModes();
+            if (_screen != null) End(_screen);
+            else QuestCompanionPreview.Remove(); // Loading has a separate preview.
+            MainMenuControllerPatch.GroupPlayers.Clear();
+            TeammateRaidGroup.ClearSpawnSelection();
+            CompanionRaidPreparation.RemoveAll();
+            CompanionRaidPreparation.Reset();
+        }
+
+        internal static void GroupRemoved(MatchmakerPlayersController controller)
+        {
+            if (controller?.Pointer == _controller?.Pointer) Detach();
+            CompanionRaidPreparation.RemoveAll();
+        }
+
+        private static void RestoreModes()
+        {
+            if (_priorMode.HasValue && _settings?.RaidMode == ERaidMode.Local) _settings.RaidMode = _priorMode.Value;
+            if (_priorOfflineMode.HasValue && _offlineSettings?.RaidMode == ERaidMode.Local) _offlineSettings.RaidMode = _priorOfflineMode.Value;
+            _priorMode = _priorOfflineMode = null;
+        }
+
+        internal static void Refresh(MatchmakerPlayersController controller, bool onlyIfChanged = false)
+        {
+            if (_refreshing || _screen == null || _settings == null || controller?.CurrentPlayer == null ||
+                controller.Pointer != _controller?.Pointer) return;
+            // Quest previews and refreshed visuals can themselves raise ItemsChanged.
+            _refreshing = true;
             try
             {
-                SyntheticTeammateRaidGuard.KeepLocal(_profile, _settings, _offlineSettings);
+                if (!TeammateRaidGroup.Synchronize(controller) && onlyIfChanged) return;
+                var mode = _settings.RaidMode;
+                var offlineMode = _offlineSettings?.RaidMode;
+                if (SyntheticTeammateRaidGuard.KeepLocal(_profile, _settings, _offlineSettings))
+                {
+                    _priorMode ??= mode;
+                    _priorOfflineMode ??= offlineMode;
+                }
+                else RestoreModes();
                 var questRoles = QuestCompanionPreview.RolesFor(_profile, _settings);
-                CompanionRaidPreparation.Prepare(_settings, MainMenuControllerPatch.GroupPlayers.Where(player => player != null).Select(player => player.AccountId), questRoles: questRoles);
+                CompanionRaidPreparation.Prepare(_settings, MainMenuControllerPatch.GroupPlayers.Select(player => player.AccountId), questRoles: questRoles);
                 QuestCompanionPreview.RefreshAll(controller, questRoles);
                 SyntheticTeammateAutoJoinLoader.RefreshLoadedTeammateVisuals(controller, preserveVisualBindings: true);
             }
             catch (Exception ex) { Modules.Logger.LogError("[CompanionRaidKit] Accept-screen group refresh failed: " + ex); }
+            finally { _refreshing = false; }
         }
     }
 
@@ -948,16 +887,16 @@ namespace pitTeam.Patches
     {
         protected override MethodBase GetTargetMethod()
         {
-            return AccessTools.Method(typeof(MatchmakerTimeHasCome), "Show", new Type[]
-            {
-                typeof(EFT.IEftSession),
-                typeof(RaidSettings),
-                typeof(EFT.UI.Matchmaker.MatchmakerPlayersController)
-            });
+            return AccessTools.Method(typeof(MatchmakerTimeHasCome), nameof(MatchmakerTimeHasCome.Show),
+                new[] { typeof(MatchmakerTimeHasCome.TimeHasComeScreenController) });
         }
         [PatchPrefix]
-        private static void PatchPrefix(MatchmakerTimeHasCome __instance, EFT.IEftSession session, RaidSettings raidSettings, EFT.UI.Matchmaker.MatchmakerPlayersController matchmaker)
+        private static void PatchPrefix(MatchmakerTimeHasCome.TimeHasComeScreenController controller)
         {
+            RaidSettings raidSettings = controller?.RaidSettings;
+            IEftSession session = controller?.Session;
+            MatchmakerPlayersController matchmaker = controller?.Matchmaker;
+            if (raidSettings == null || session == null || matchmaker == null) return;
             if (!raidSettings.IsPmc) MainMenuControllerPatch.GroupPlayers.Clear();
             SyntheticTeammateAutoJoinLoader.RefreshLoadedTeammateVisuals(matchmaker);
             if (!raidSettings.isInTransition && !Utils.Utils.FlagGet("RaidTransit"))
@@ -968,11 +907,17 @@ namespace pitTeam.Patches
                 return;
             }
 
-            List<EFT.UI.Matchmaker.RaidPlayer> raidGroup = matchmaker.GroupPlayers.List;
+            var raidGroup = matchmaker.GroupPlayers.List;
             EFT.UI.Matchmaker.RaidPlayer currentPlayer = matchmaker.CurrentPlayer;
             if (currentPlayer != null)
             {
-                int currentIndex = raidGroup.FindIndex(x => x?.AccountId == currentPlayer.AccountId);
+                int currentIndex = -1;
+                for (int i = 0; i < raidGroup.Count; i++)
+                {
+                    if (raidGroup[i]?.AccountId != currentPlayer.AccountId) continue;
+                    currentIndex = i;
+                    break;
+                }
                 if (currentIndex < 0)
                 {
                     raidGroup.Insert(0, currentPlayer);
@@ -1057,27 +1002,21 @@ namespace pitTeam.Patches
     {
         protected override MethodBase GetTargetMethod()
         {
-            return AccessTools.Method(typeof(PartyInfoPanel), nameof(PartyInfoPanel.CG_method_3));
+            return AccessTools.Method(typeof(PartyInfoPanel), nameof(PartyInfoPanel.Show),
+                new[] { typeof(Diz.Binding.BindableList<RaidPlayer>), typeof(Profile), typeof(bool) });
         }
 
         [PatchPrefix]
-        private static void PatchPrefix(PartyInfoPanel __instance, EFT.UI.Matchmaker.RaidPlayer raidPlayer)
+        private static void PatchPrefix(Diz.Binding.BindableList<RaidPlayer> __0, Profile __1)
         {
             try
             {
-                if (raidPlayer == null)
+                if (__0?.List == null || __1?.Health == null) return;
+                foreach (var player in __0.List)
                 {
-                    return;
+                    if (player != null && MainMenuControllerPatch.GroupPlayers.Any(p => p.AccountId == player.AccountId))
+                        SyntheticTeammateVisualHealth.Ensure(player, __1.Health);
                 }
-
-                Profile currentProfile = AccessTools.Field(typeof(PartyInfoPanel), "_profile").GetValue(__instance) as Profile;
-                Profile.HealthInfo referenceHealth = currentProfile?.Health;
-                if (referenceHealth == null)
-                {
-                    return;
-                }
-
-                SyntheticTeammateVisualHealth.Ensure(raidPlayer, referenceHealth);
             }
             catch (Exception ex)
             {
@@ -1089,7 +1028,6 @@ namespace pitTeam.Patches
 
     internal class MatchMakerAcceptScreenPatch : ModulePatch
     {
-        private static readonly FieldInfo UiLifetimeField = AccessTools.Field(typeof(MatchMakerAcceptScreen), "UI");
         protected override MethodBase GetTargetMethod()
         {
             return AccessTools.Method(typeof(MatchMakerAcceptScreen), "Show", new Type[] { typeof(EFT.IEftSession), typeof(RaidSettings), typeof(RaidSettings) });
@@ -1101,43 +1039,12 @@ namespace pitTeam.Patches
         {
             try
             {
-                EFT.UI.Matchmaker.MatchmakerPlayersController controller = AccessTools.Field(typeof(MatchMakerAcceptScreen), "MatchmakerPlayersController")?.GetValue(__instance) as EFT.UI.Matchmaker.MatchmakerPlayersController;
+                EFT.UI.Matchmaker.MatchmakerPlayersController controller = __instance.MatchmakerPlayersController;
+                // SetReadyStatus is inlined here in the SPT 5 client.
+                if (SquadSideSelectionFlow.SquadModeActive) SquadSideSelectionFlow.Deactivate("play-ready-screen");
                 CompanionAcceptScreenPreparation.Begin(__instance, raidSettings, offlineRaidSettings, controller, session.Profile);
                 SyntheticTeammateAutoJoinLoader.EnsureLoaded(controller);
                 CompanionAcceptScreenPreparation.Refresh(controller);
-
-                if (!SyntheticTeammateRaidGuard.HasSyntheticTeammates())
-                {
-                    return;
-                }
-
-                raidSettings.RaidMode = ERaidMode.Local;
-
-                // CRITICAL: Add teammates to controller BEFORE the game populates previews
-                if (controller != null && MainMenuControllerPatch.GroupPlayers.Count > 0)
-                {
-                    foreach (var teammate in MainMenuControllerPatch.GroupPlayers)
-                    {
-                        int existingIndex = -1;
-                        for (int i = 0; i < controller.GroupPlayers.Count; i++)
-                        {
-                            if (controller.GroupPlayers[i]?.AccountId == teammate.AccountId)
-                            {
-                                existingIndex = i;
-                                break;
-                            }
-                        }
-
-                        if (existingIndex >= 0)
-                        {
-                            controller.GroupPlayers[existingIndex] = teammate;
-                            continue;
-                        }
-
-                        controller.GroupPlayers.Add(teammate);
-                        Modules.Logger.LogInfo($"[UI] Added teammate {teammate.AccountId} to controller before preview population");
-                    }
-                }
             }
             catch (Exception ex)
             {
@@ -1151,12 +1058,13 @@ namespace pitTeam.Patches
         {
             try
             {
-                // Teammates are injected into controller via Prefix.
-                // Now rebuild the preview group to use updated controller.GroupPlayers
-                EFT.UI.Matchmaker.MatchmakerPlayersController controller = AccessTools.Field(typeof(MatchMakerAcceptScreen), "MatchmakerPlayersController")?.GetValue(__instance) as EFT.UI.Matchmaker.MatchmakerPlayersController;
-                MatchMakerGroupPreview groupPreview = AccessTools.Field(typeof(MatchMakerAcceptScreen), "_groupPreview").GetValue(__instance) as MatchMakerGroupPreview;
-                RaidSettings raidSettings_0 = AccessTools.Field(typeof(MatchMakerAcceptScreen), "_raidSettings").GetValue(__instance) as RaidSettings;
-                string string_2 = AccessTools.Field(typeof(MatchMakerAcceptScreen), "_currentProfileAid").GetValue(__instance) as string;
+                // Show can finish initializing the controller or replace a settings copy.
+                EFT.UI.Matchmaker.MatchmakerPlayersController controller = __instance.MatchmakerPlayersController;
+                CompanionAcceptScreenPreparation.Observe(controller);
+                SyntheticTeammateRaidGuard.KeepLocal(session.Profile, __instance._raidSettings, offlineRaidSettings);
+                MatchMakerGroupPreview groupPreview = __instance._groupPreview;
+                RaidSettings raidSettings_0 = __instance._raidSettings;
+                string string_2 = __instance._currentProfileAid;
 
                 if (controller == null || groupPreview == null || raidSettings_0 == null)
                 {
@@ -1164,12 +1072,14 @@ namespace pitTeam.Patches
                 }
 
                 // Rebuild the entire group preview with updated controller.GroupPlayers
-                groupPreview.Show(string_2, controller, raidSettings_0, new Func<EFT.UI.Matchmaker.RaidPlayer, bool, bool, EFT.UI.Matchmaker.RaidGroupContextInteractions>(controller.GetContextInteractions));
+                groupPreview.Show(string_2, controller, raidSettings_0,
+                    new Func<RaidPlayer, bool, bool, EFT.UI.Matchmaker.RaidGroupContextInteractions>(
+                        (player, showProfile, inLobby) => controller.GetContextInteractions(player, showProfile, inLobby, false)));
                 // EFT only owns this disposable in its non-local branch. We reopen
                 // the local group preview above, so give it the same close lifetime.
                 if (raidSettings_0.Local)
                 {
-                    var lifetime = UiLifetimeField?.GetValue(__instance) as EFT.UI.UIParent;
+                    var lifetime = __instance.UI;
                     if (lifetime == null) throw new InvalidOperationException("Confirmation screen UI lifetime is unavailable.");
                     lifetime.AddDisposable<MatchMakerGroupPreview>(groupPreview);
                 }

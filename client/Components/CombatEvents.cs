@@ -272,12 +272,12 @@ namespace pitTeam.Components
             float spacingSqr = spacing * spacing;
             if (includeFollowerPositions)
             {
-                List<BotOwner>? followers = boss.Followers;
+                var followers = boss.Followers;
                 if (followers != null)
                 {
                     for (int i = 0; i < followers.Count; i++)
                     {
-                        BotOwner follower = followers[i];
+                        var follower = followers[i] as BotOwner;
                         if (follower == null ||
                             follower == owner ||
                             follower.IsDead ||
@@ -506,7 +506,7 @@ namespace pitTeam.Components
 
         private static bool TryGetBoss(BotOwner owner, out pitAIBossPlayer? boss)
         {
-            boss = owner?.BotFollower?.BossToFollow as pitAIBossPlayer;
+            boss = BossPlayers.ResolveBoss(owner?.BotFollower?.BossToFollow);
             return boss != null;
         }
 

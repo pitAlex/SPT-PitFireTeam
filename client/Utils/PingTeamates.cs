@@ -68,6 +68,8 @@ namespace pitTeam.Utils
 
     internal class PingTeamates : MonoBehaviour, IDisposable
     {
+        public PingTeamates(System.IntPtr pointer) : base(pointer) { }
+
 
         public List<BotData> botMap = new List<BotData>();
         private readonly Dictionary<string, BotData> botDataCache = new Dictionary<string, BotData>(StringComparer.Ordinal);
@@ -112,7 +114,7 @@ namespace pitTeam.Utils
 
         public static PingTeamates Instance = null;
 
-        private static RadioSound radioSound;
+        private RadioSound radioSound;
         private const float MaxSpatialPingDistance = 40f;
         private const float MaxEnemyMarkerWorldCoordinate = 100000f;
         private const float EnemyMarkerHeightOffset = 1.6f;
@@ -140,6 +142,7 @@ namespace pitTeam.Utils
 
         public void Ping(pitAIBossPlayer player)
         {
+            Modules.Logger.LogInfo("[Ping] Status Report requested.");
             float now = Time.time;
             bool statusReportWasActive = _statusReportUntil > now;
             bool killedMarkerWasActive = IsEnemyKilledMarkerDisplayActive(now);
@@ -201,7 +204,8 @@ namespace pitTeam.Utils
                 }
             }
 
-            if (radioSound != null && locationPing)
+            EnsureRadioSound();
+            if (locationPing)
             {
                 Vector3 position = GetLimitedPosition(player.Position, closestReportedEnemyPosition, MaxSpatialPingDistance);
                 radioSound.PlayLocationSound(position);
@@ -212,7 +216,7 @@ namespace pitTeam.Utils
                 TrySpeakBossRelativeEnemyDirection(closestEnemySpeaker, player.realPlayer, closestReportedEnemyPosition);
             }
 
-            if (radioSound != null && !locationPing)
+            if (!locationPing)
             {
                 if (HasAnyAliveFollower())
                 {
@@ -395,12 +399,10 @@ namespace pitTeam.Utils
             }
             nextUpdateTime = Time.time + 1.0f;
 
-            if (EFT.CameraControl.CameraManager.Instance.SSAA != null && EFT.CameraControl.CameraManager.Instance.SSAA.isActiveAndEnabled)
-            {
-                int outputWidth = EFT.CameraControl.CameraManager.Instance.SSAA.GetOutputWidth();
-                float inputWidth = EFT.CameraControl.CameraManager.Instance.SSAA.GetInputWidth();
-                screenScale = outputWidth / inputWidth;
-            }
+            Camera camera = EFT.CameraControl.CameraManager.Instance?.Camera;
+            screenScale = camera != null && camera.pixelWidth > 0
+                ? (float)Screen.width / camera.pixelWidth
+                : 1f;
         }
 
         private bool RefreshAlwaysHighlightRoster()
@@ -1628,7 +1630,7 @@ namespace pitTeam.Utils
             var decision = bot.Brain?.Agent?.LastResult();
             if (decision != null)
             {
-                string reason = decision.Value.Reason ?? string.Empty;
+                string reason = decision.Reason ?? string.Empty;
                 if (string.Equals(reason, "runToHeal", StringComparison.Ordinal) ||
                     string.Equals(reason, "moveToHeal", StringComparison.Ordinal))
                 {
@@ -1647,10 +1649,17 @@ namespace pitTeam.Utils
                 var gameWorld = Singleton<GameWorld>.Instance;
 
                 Instance = gameWorld.GetOrAddComponent<PingTeamates>();
-                radioSound = gameWorld.GetOrAddComponent<RadioSound>();
-                radioSound.Enable();
+                Instance.EnsureRadioSound();
             }
         }
+
+        private void EnsureRadioSound()
+        {
+            if (radioSound != null) return;
+            radioSound = this.GetOrAddComponent<RadioSound>();
+            radioSound.Enable();
+        }
+
         private Vector3 GetLimitedPosition(Vector3 origin, Vector3 target, float maxDistance)
         {
             Vector3 delta = target - origin;

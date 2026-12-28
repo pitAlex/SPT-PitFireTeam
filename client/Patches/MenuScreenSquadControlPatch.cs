@@ -2,7 +2,7 @@ using EFT;
 using EFT.UI;
 using pitTeam.Components;
 using HarmonyLib;
-using SPT.Reflection.Patching;
+using SPTushonka.Reflection.Patching;
 using System;
 using System.Reflection;
 
@@ -10,24 +10,23 @@ namespace pitTeam.Patches
 {
     internal class MenuScreenShowSquadControlPatch : ModulePatch
     {
-        private static readonly FieldInfo PlayerButtonField = AccessTools.Field(typeof(MenuScreen), "_playerButton");
-        private static readonly FieldInfo TradeButtonField = AccessTools.Field(typeof(MenuScreen), "_tradeButton");
-        private static readonly FieldInfo HideScreenButtonField = AccessTools.Field(typeof(MenuScreen), "_hideScreenButton");
 
         protected override MethodBase GetTargetMethod()
         {
             return AccessTools.Method(
                 typeof(MenuScreen),
                 "Show",
-                new Type[] { typeof(Profile), typeof(EFT.UI.Matchmaker.MatchmakerPlayersController), typeof(ESessionMode) });
+                new[] { typeof(EFT.UI.Matchmaker.MatchmakerPlayersController),
+                    typeof(EFT.Expansions.ExpansionsPlayerInfo), typeof(EFT.GameModeDescriptor), typeof(Profile),
+                    typeof(EFT.SeasonalRewards.SeasonalRewardController) });
         }
 
         [PatchPostfix]
         private static void PatchPostfix(MenuScreen __instance)
         {
-            DefaultUIButton playerButton = PlayerButtonField?.GetValue(__instance) as DefaultUIButton;
-            DefaultUIButton tradeButton = TradeButtonField?.GetValue(__instance) as DefaultUIButton;
-            DefaultUIButton hideScreenButton = HideScreenButtonField?.GetValue(__instance) as DefaultUIButton;
+            DefaultUIButton playerButton = __instance._playerButton;
+            DefaultUIButton tradeButton = __instance._tradeButton;
+            DefaultUIButton hideScreenButton = __instance._hideScreenButton;
             if (playerButton == null)
             {
                 return;

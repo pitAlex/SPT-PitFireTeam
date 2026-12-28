@@ -4,7 +4,7 @@ using EFT;
 using EFT.UI.DragAndDrop;
 using Diz.LanguageExtensions;
 using HarmonyLib;
-using SPT.Reflection.Patching;
+using SPTushonka.Reflection.Patching;
 using System.Collections.Generic;
 using System.Reflection;
 
@@ -21,11 +21,11 @@ namespace pitTeam.Patches
         }
 
         [PatchPrefix]
-        public static bool PatchPrefix(UnlootableComponent __instance, ref bool __result, EFT.UI.DragAndDrop.IContainerView container)
+        public static bool PatchPrefix(UnlootableComponent __instance, ref bool __result)
         {
             bool isBotEquipment = false;
 
-            Modules.InteractableObjects.GetStoredEquipment().ExecuteForEach((id, items) =>
+            foreach (var items in Modules.InteractableObjects.GetStoredEquipment().Values)
             {
                 foreach (var itemId in items)
                 {
@@ -35,7 +35,7 @@ namespace pitTeam.Patches
                         break;
                     }
                 }
-            });
+            }
 
             if (isBotEquipment)
             {
@@ -88,43 +88,4 @@ namespace pitTeam.Patches
         }
     }
 
-    internal class ItemSpecificationPanelPatch : ModulePatch
-    {
-        protected override MethodBase GetTargetMethod()
-        {
-            return AccessTools.Method(typeof(ItemSpecificationPanel), nameof(ItemSpecificationPanel.GetModLockedState));
-        }
-
-        [PatchPrefix]
-        public static bool PatchPrefix(ItemSpecificationPanel __instance, ref KeyValuePair<EModLockedState, ModSlotViewTP> __result, Slot slot)
-        {
-            string itemName = (slot.ContainedItem != null) ? slot.ContainedItem.Name.Localized(null) : string.Empty;
-            string id = (slot.ContainedItem != null) ? slot.ContainedItem.Id : null;
-
-            if (slot.Locked)
-            {
-                bool isBotEquipment = false;
-
-                foreach (var stack in Modules.InteractableObjects.GetStoredEquipment())
-                {
-                    foreach (var itemId in stack.Value)
-                    {
-                        if (itemId == id)
-                        {
-                            isBotEquipment = true;
-                            break;
-                        }
-                    }
-
-                    if (isBotEquipment) break;
-                }
-
-                if (!isBotEquipment) return true;
-
-                return true;
-            }
-
-            return true;
-        }
-    }
 }

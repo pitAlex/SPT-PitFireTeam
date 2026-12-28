@@ -5,6 +5,7 @@ using EFT;
 using EFT.InventoryLogic;
 using pitTeam.BigBrain.Actions;
 using UnityEngine;
+using Grid = EFT.InventoryLogic.Grid;
 
 namespace pitTeam.Modules
 {
@@ -110,33 +111,27 @@ namespace pitTeam.Modules
                         Diagnose(() => $"phase=plan category=primary candidate={ItemLabel(candidate)} rejected=slotFilter");
                         continue;
                     }
-                    float candidateScore = WeaponScore(candidate), currentScore = WeaponScore(primary);
-                    Diagnose(() => $"phase=plan category=primary candidate={ItemLabel(candidate)} score={candidateScore} current={ItemLabel(primary)} currentScore={currentScore} required={currentScore * 1.10f + 1f}");
-                    if (primary != null && candidateScore <= currentScore * 1.10f + 1f)
+                    float candidateScore = WeaponScore(candidate);
+                    float currentScore = currentPrimarySupported ? ScorePackage(primary, SupplyBudget()) : WeaponScore(primary);
+                    float required = primary == null || (checkedCurrentResupply && !currentPrimarySupported)
+                        ? 0f : UpgradeThreshold(currentScore);
+                    Diagnose(() => $"phase=plan category=primary candidate={ItemLabel(candidate)} score={candidateScore} current={ItemLabel(primary)} currentScore={currentScore} required={required}");
+                    if ((required == 0f || candidateScore > required) && TryPrimary(candidate, required)) break;
+                    if (primary == null) continue;
+
+                    // A trial may lose its score advantage once real magazines and space are known.
+                    // Waive the comparison only after the current gun fails its own supply trial.
+                    if (!checkedCurrentResupply)
                     {
-                        if (!checkedCurrentResupply)
-                        {
-                            checkedCurrentResupply = true;
-                            // Keep the stronger gun if carried/offered supplies can actually make
-                            // it operational, including through a suitable offered outfit.
-                            currentPrimarySupported = Try(() => { DeferSupportWeapons(); Support(primary, true); }) ||
-                                TryOutfit(primary, armoredRig: false) || TryOutfit(primary, armoredRig: true);
-                            currentScore = WeaponScore(primary);
-                            candidateScore = WeaponScore(candidate);
-                        }
-                        if (currentPrimarySupported && candidateScore <= currentScore * 1.10f + 1f)
-                        {
-                            Diagnose(() => $"phase=plan category=primary candidate={ItemLabel(candidate)} rejected=notBetter currentReady={currentPrimarySupported}");
-                            continue;
-                        }
+                        checkedCurrentResupply = true;
+                        currentPrimarySupported = Try(() => { DeferSupportWeapons(); Support(primary, true); }) ||
+                            TryOutfit(primary, armoredRig: false) || TryOutfit(primary, armoredRig: true);
+                        required = currentPrimarySupported ? UpgradeThreshold(ScorePackage(primary, SupplyBudget())) : 0f;
+                        candidateScore = WeaponScore(candidate);
+                        if ((required == 0f || candidateScore > required) && TryPrimary(candidate, required)) break;
                     }
-                    if (Try(() =>
-                    {
-                        Stow(primary); DeferSupportWeapons();
-                        Equip(candidate, EquipmentSlot.FirstPrimaryWeapon); Support(candidate, true);
-                    }, "primary.currentOutfit")) break;
-                    // Three bounded arrangements, not a cross-product outfit search.
-                    if (TryOutfit(candidate, armoredRig: false) || TryOutfit(candidate, armoredRig: true)) break;
+                    if (currentPrimarySupported && candidateScore <= required)
+                        Diagnose(() => $"phase=plan category=primary candidate={ItemLabel(candidate)} rejected=notBetter currentReady={currentPrimarySupported}");
                 }
                 // Armor upgrades are independent of a successful weapon upgrade.
                 TryOutfit(null, armoredRig: false);
@@ -214,6 +209,7 @@ namespace pitTeam.Modules
                 }
                 // No offering may survive in the temporary UI container after submission.
                 foreach (Item item in _offer.Grids.SelectMany(g => g.Items).ToArray()) Stow(item);
+                PreservePrimarySupport(finalPrimary, preservePrimaryReadiness);
                 foreach (var edit in _edits) _record(edit);
             }
             catch { Rollback(); throw; }
@@ -300,7 +296,29 @@ namespace pitTeam.Modules
             }
         }
 
-        private bool TryOutfit(Weapon candidate, bool armoredRig)
+        private static float UpgradeThreshold(float currentScore) => currentScore * 1.10f + 1f;
+
+        private bool TryPrimary(Weapon candidate, float required)
+        {
+            return Try(() =>
+            {
+                Stow(Equipped(EquipmentSlot.FirstPrimaryWeapon)); DeferSupportWeapons();
+                Equip(candidate, EquipmentSlot.FirstPrimaryWeapon);
+                Support(candidate, true);
+                RequireUpgrade(candidate, required);
+            }, "primary.currentOutfit") ||
+                TryOutfit(candidate, false, required) || TryOutfit(candidate, true, required);
+        }
+
+        private void RequireUpgrade(Weapon candidate, float required)
+        {
+            if (required <= 0f) return;
+            float actual = ScorePackage(candidate, SupplyBudget());
+            if (actual <= required)
+                throw new InvalidOperationException($"Supported primary score {actual} does not exceed {required}.");
+        }
+
+        private bool TryOutfit(Weapon candidate, bool armoredRig, float required = 0f)
         {
             Item oldArmor = Equipped(EquipmentSlot.ArmorVest), oldRig = Equipped(EquipmentSlot.TacticalVest);
             BodyArmorProtection oldProtection = EvaluateBodyProtection(oldArmor, oldRig);
@@ -315,7 +333,10 @@ namespace pitTeam.Modules
             if (!armoredRig) rigs.Add(null);
             var previousPrimary = Equipped(EquipmentSlot.FirstPrimaryWeapon) as Weapon;
             var previousReadiness = previousPrimary == null ? null : FollowerWeaponPrimaryReadiness.EvaluateActual(_controller, previousPrimary);
-            bool wasUsable = previousReadiness?.InsertedRounds > 0 || ProjectedReady(previousPrimary);
+            // Staging the old rig temporarily removes its spare magazines from the budget.
+            // Capture the requirement before that move, including refills from loose rounds.
+            bool wasReady = previousReadiness?.PrimaryReady == true || ProjectedReady(previousPrimary);
+            bool wasUsable = previousReadiness?.InsertedRounds > 0 || wasReady;
             foreach (Item rig in rigs)
             {
                 if (!armoredRig && armor == null && rig == null) continue;
@@ -353,7 +374,7 @@ namespace pitTeam.Modules
                     var current = Equipped(EquipmentSlot.FirstPrimaryWeapon) as Weapon;
                     bool primaryFirst = current != null && (candidate != null || wasUsable);
                     if (primaryFirst)
-                        Support(current, candidate != null || previousReadiness?.PrimaryReady == true || ProjectedReady(current));
+                        Support(current, candidate != null || wasReady);
                     foreach (Item item in contents.Where(i => !InKit(i)))
                     {
                         // Do not refill the new vest with the deferred weapon's spares before its
@@ -363,6 +384,8 @@ namespace pitTeam.Modules
                         else if (!Try(() => Carry(item))) Stow(item);
                     }
                     RequireReloadSpace();
+                    PreservePrimarySupport(current, candidate != null || wasReady);
+                    RequireUpgrade(current, required);
                 }, "outfit.nativeFitAndPrimarySupport")) return true;
             }
             return false;
@@ -463,11 +486,8 @@ namespace pitTeam.Modules
             }
             if (!FollowerWeaponLooseFeedReadiness.IsSupported(weapon))
             {
-                var magazines = _supplies.Concat(FastGrids().SelectMany(grid => grid.Items)).OfType<Magazine>().Distinct().Where(m =>
-                    (!resupplyOnly || !InKit(m)) &&
-                    FollowerWeaponMagazineCompatibility.IsMechanicallyCompatible(weapon, m) &&
-                    FollowerWeaponMagazineCompatibility.AreLoadedCartridgesCompatible(weapon, m))
-                    .OrderByDescending(m => m.Count).ThenBy(m => (string)m.Id).ToList();
+                var magazines = RankedMagazines(weapon, _supplies.Concat(FastGrids().SelectMany(grid => grid.Items)))
+                    .Where(m => !resupplyOnly || !InKit(m)).ToList();
                 var current = weapon.GetCurrentMagazine();
                 if (!resupplyOnly && current != null && !FollowerWeaponMagazineCompatibility.AreLoadedCartridgesCompatible(weapon, current))
                 {
@@ -528,11 +548,12 @@ namespace pitTeam.Modules
         private void PreservePrimarySupport(Weapon primary, bool preservePrimaryReadiness)
         {
             if (preservePrimaryReadiness && !ProjectedReady(primary))
-                throw new InvalidOperationException("Optional support consumed required primary supplies.");
+                throw new InvalidOperationException("Equipment change consumed required primary supplies.");
         }
         private bool ProjectedReady(Weapon weapon) => weapon != null &&
             FollowerWeaponAmmoReadinessPolicy.GetRequiredRounds(weapon.AmmoCaliber) > 0 &&
-            (weapon.GetCurrentMagazine() == null || FastGrids().Any(grid => grid.FindLocationForItem(weapon.GetCurrentMagazine()) != null)) &&
+            (FollowerWeaponLooseFeedReadiness.IsSupported(weapon) || weapon.GetCurrentMagazine() == null ||
+             FastGrids().Any(grid => grid.FindLocationForItem(weapon.GetCurrentMagazine()) != null)) &&
             SupplyBudget().Rounds(weapon) >= FollowerWeaponAmmoReadinessPolicy.GetRequiredRounds(weapon.AmmoCaliber);
 
         private IEnumerable<Grid> FastGrids() => new[] { EquipmentSlot.TacticalVest, EquipmentSlot.Pockets }
@@ -706,23 +727,67 @@ namespace pitTeam.Modules
             }
             return new BodyArmorProtection(front, back);
         }
-        private float WeaponScore(Weapon weapon)
+        private static IEnumerable<Magazine> RankedMagazines(Weapon weapon, IEnumerable<Item> supplies)
+        {
+            // A previous trial may have seated a magazine from the original supply snapshot.
+            // Never remove it to support a different gun, even if its rounds still count as spares.
+            return supplies.OfType<Magazine>().Distinct().Where(m =>
+                    m.CurrentAddress?.Container.ParentItem is not Weapon &&
+                    FollowerWeaponMagazineCompatibility.IsMechanicallyCompatible(weapon, m) &&
+                    FollowerWeaponMagazineCompatibility.AreLoadedCartridgesCompatible(weapon, m))
+                .OrderByDescending(m => m.Count)
+                .ThenByDescending(m => AmmoQuality(m.Cartridges.Items.OfType<Ammo>()))
+                .ThenBy(m => (string)m.Id, StringComparer.Ordinal);
+        }
+
+        private static float AmmoQuality(IEnumerable<Ammo> ammo, Func<Ammo, int> allocated = null)
+        {
+            float total = 0f;
+            int rounds = 0;
+            foreach (var stack in ammo)
+            {
+                int count = allocated?.Invoke(stack) ?? stack.StackObjectsCount;
+                if (count <= 0) continue;
+                total += count * (stack.PenetrationPower * 2f + stack.Damage * 0.2f);
+                rounds += count;
+            }
+            return rounds > 0 ? total / rounds : 0f;
+        }
+
+        private float WeaponScore(Weapon weapon) => ScorePackage(weapon, null);
+
+        private float ScorePackage(Weapon weapon, FollowerWeaponSupplyBudget budget)
         {
             if (!FunctionalWeapon(weapon)) return 0;
-            var ammo = _supplies.OfType<Ammo>().Where(a => FollowerWeaponLooseAmmoSupport.IsCompatible(weapon, a))
-                .Concat(_supplies.OfType<Magazine>().Where(m => FollowerWeaponMagazineCompatibility.IsMechanicallyCompatible(weapon, m))
-                    .SelectMany(m => m.Cartridges.Items).OfType<Ammo>())
-                .Concat(TeammateGearSwap.Tree(weapon).OfType<Ammo>())
-                .Where(a => FollowerWeaponLooseAmmoSupport.IsCartridgeCompatible(weapon, a)).Distinct().ToArray();
-            if (ammo.Length == 0) return 0;
-            var loaded = weapon.GetCurrentMagazine()?.Cartridges.Items.OfType<Ammo>()
-                .FirstOrDefault(a => FollowerWeaponLooseAmmoSupport.IsCartridgeCompatible(weapon, a));
-            float quality = loaded == null ? ammo.Max(a => a.PenetrationPower * 2f + a.Damage * 0.2f) :
-                loaded.PenetrationPower * 2f + loaded.Damage * 0.2f;
+            // Rank offers with the same magazine preference used by Support. Once fitted,
+            // score only supplies allocated to this gun in the actual draft.
+            var supplies = budget == null ? _supplies : CarriedSupplies().ToArray();
+            var magazines = RankedMagazines(weapon, supplies)
+                .Where(m => budget == null || budget.Owns(weapon, m)).ToArray();
+            var seated = weapon.GetCurrentMagazine();
+            var loaded = seated?.Count > 0 && FollowerWeaponMagazineCompatibility.AreLoadedCartridgesCompatible(weapon, seated)
+                ? seated : magazines.FirstOrDefault(m => m.Count > 0);
+            bool looseFeed = FollowerWeaponLooseFeedReadiness.IsSupported(weapon);
+            var loose = supplies.OfType<Ammo>().Where(a => !AllegianceScavCargo.HasMixedStack(_bot, a) &&
+                (looseFeed ? FollowerWeaponLooseFeedReadiness.IsCompatibleLooseAmmo(weapon, a) :
+                    FollowerWeaponLooseAmmoSupport.IsCompatible(weapon, a)));
+            var installed = TeammateGearSwap.Tree(weapon).OfType<Ammo>()
+                .Where(a => FollowerWeaponLooseAmmoSupport.IsCartridgeCompatible(weapon, a));
+            int rounds = budget?.Rounds(weapon) ?? loose.Concat(magazines.SelectMany(m => m.Cartridges.Items).OfType<Ammo>())
+                .Concat(installed).Distinct().Sum(a => a.StackObjectsCount);
+            if (rounds <= 0) return 0;
+            float quality;
+            if (loaded != null)
+                quality = AmmoQuality(loaded.Cartridges.Items.OfType<Ammo>());
+            else if (budget != null && !looseFeed)
+                quality = AmmoQuality(loose.Concat(installed), a => FollowerWeaponLooseAmmoSupport.IsCompatible(weapon, a)
+                    ? budget.Fill(seated, a) + magazines.Sum(m => budget.Fill(m, a)) : a.StackObjectsCount);
+            else
+                quality = AmmoQuality(loose.Concat(installed));
             // Combat capability, not market value. Bounded ammo quantity cannot outweigh
             // ammunition quality indefinitely; native readiness remains a separate hard gate.
             float score = Math.Max(1, quality +
-                Math.Min(90, ammo.Sum(a => a.StackObjectsCount)) * 0.4f +
+                Math.Min(90, rounds) * 0.4f +
                 weapon.ErgonomicsTotal * 0.4f - weapon.RecoilTotal * 0.05f);
             return Math.Max(1, score * GetWeaponCadenceMultiplier(weapon, out _) +
                 GetWeaponRangeBonus(weapon, out _));

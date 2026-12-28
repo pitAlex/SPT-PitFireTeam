@@ -1,10 +1,11 @@
+using pitTeam.Utils;
 using System;
 using System.Reflection;
 using EFT;
 using EFT.InventoryLogic;
 using HarmonyLib;
 using pitTeam.Modules;
-using SPT.Reflection.Patching;
+using SPTushonka.Reflection.Patching;
 
 namespace pitTeam.Patches
 {
@@ -37,7 +38,7 @@ namespace pitTeam.Patches
                     !ReferenceEquals(hands.Item, item) || hands.CurrentOperation == null ||
                     hands.CurrentOperation.State == Player.EOperationState.Finished) return;
 
-                hands._failedToApply = true;
+                hands.FailedToApply = true;
                 hands.CurrentOperation.State = Player.EOperationState.Finished;
             }
             catch (Exception ex)
@@ -83,7 +84,7 @@ namespace pitTeam.Patches
             {
                 if (reported) return;
                 reported = true;
-                Logger.LogError($"[Medical] Could not select follower fracture treatment; retaining native selection. {ex}");
+                Logger.LogError($"[Medical] First-aid target selection failed for '{__instance._owner?.Profile?.Nickname}'. {ex}");
             }
         }
     }
@@ -118,24 +119,26 @@ namespace pitTeam.Patches
         private static void PatchPostfix(BotSurgicalKit __instance)
         {
             if (!BossPlayers.IsFollower(__instance._owner) ||
-                (__instance._bodyPartToHeal != EBodyPart.Head && __instance._bodyPartToHeal != EBodyPart.Chest) ||
+                (__instance._bodyPartToHeal.AsNullable() != EBodyPart.Head && __instance._bodyPartToHeal.AsNullable() != EBodyPart.Chest) ||
                 __instance._health == null || !__instance._owner.HealthController.IsAlive ||
                 !__instance._owner.Settings.FileSettings.Mind.CAN_USE_MEDS) return;
 
             // Native selection has no side effects beyond these fields. Keep its part
             // ordering and item/cooldown checks without modifying the bot's parts array.
-            __instance._bodyPartToHeal = null;
-            __instance.Damaged = false;
-            if (__instance.parts == null) return;
-            foreach (EBodyPart part in __instance.parts)
+            if (__instance.parts != null)
             {
-                if (part != EBodyPart.Stomach && part != EBodyPart.LeftArm &&
-                    part != EBodyPart.RightArm && part != EBodyPart.LeftLeg && part != EBodyPart.RightLeg) continue;
-                if (!__instance._health.IsBodyPartDestroyed(part)) continue;
-                __instance._bodyPartToHeal = part;
-                __instance.Damaged = true;
-                break;
+                foreach (EBodyPart part in __instance.parts)
+                {
+                    if (part != EBodyPart.Stomach && part != EBodyPart.LeftArm &&
+                        part != EBodyPart.RightArm && part != EBodyPart.LeftLeg && part != EBodyPart.RightLeg) continue;
+                    if (!__instance._health.IsBodyPartDestroyed(part)) continue;
+                    __instance._bodyPartToHeal = part;
+                    __instance.Damaged = true;
+                    return;
+                }
             }
+            __instance._bodyPartToHeal = new Il2CppSystem.Nullable<EBodyPart>();
+            __instance.Damaged = false;
         }
     }
 }

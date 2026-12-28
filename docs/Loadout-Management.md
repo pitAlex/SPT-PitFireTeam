@@ -315,8 +315,11 @@ Important behavior:
 - bot-to-player transfers become `new` entries into the live stash
 - when a returned item is placed inside an existing nested container, the client replaces the containing top-level container tree: delete the live container tree, then add the server-saved container tree
 - this nested-container replacement is required because EFT's backend updater can add a top-level item tree into an existing container, but cannot target an existing nested live container for a standalone `new` item
+- the editor, delta builder and live verification compare grid rotations by value. EFT’s horizontal and vertical rotation names match SPT’s 0 and 1. A redundant boolean rotation must agree with the numeric value. A default searched flag may be absent from the client grid. A changed coordinate, orientation, parent, slot or cartridge index still counts as a move.
 - after EFT applies the delta, the client verifies the full live stash against the server-saved snapshot; silent partial updater failures therefore enter the fallback instead of being treated as success
 - if the stock backend-style delta refresh cannot represent the change, the client rebuilds the live stash from the server-saved snapshot and attaches it through the active inventory controller so the normal stash grid retains a valid owner/address
+
+After a confirmed save, Unity’s main thread starts the EFT profile request, checks its progress each frame and updates the teammate model. Closing or switching profiles or starting a newer refresh invalidates outstanding results. A failed preview leaves the confirmed transfer intact and never retries the save.
 
 ## Spawn Preparation
 

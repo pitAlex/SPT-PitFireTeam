@@ -1,4 +1,4 @@
-using BepInEx.Bootstrap;
+using BepInEx.Unity.IL2CPP;
 using Comfort.Common;
 using Diz.LanguageExtensions;
 using EFT;
@@ -62,6 +62,7 @@ namespace pitTeam.Components
         protected BotOwner _bot;
         private readonly FollowerPostCombatDiagnostics postCombatDiagnostics = new FollowerPostCombatDiagnostics();
         private Utils.FollowerBloodLossRecovery? bloodLossRecovery;
+        private Action? restoreKnightLoyalty;
         protected pitAIBossPlayer _player;
 
         protected BotSettingsInGameModif settingModif;
@@ -107,7 +108,7 @@ namespace pitTeam.Components
                 // Recruits take over body/container orders only after the boss has no living
                 // spawned teammate. Busy, distant or inactive living teammates still count.
                 return _player?.Followers != null && BossPlayers.Instance != null &&
-                       !_player.Followers.Any(bot => bot != null && !bot.IsDead &&
+                       !_player.FollowerBots.Any(bot => bot != null && !bot.IsDead &&
                            BossPlayers.Instance.GetFollower(bot)?.IsSpawnedSquadMate == true);
             }
         }
@@ -524,7 +525,7 @@ namespace pitTeam.Components
             }
 
             // remove looting brain, if present
-            /*if (Chainloader.PluginInfos.ContainsKey("me.skwizzy.lootingbots"))
+            /*if (IL2CPPChainloader.Instance.Plugins.ContainsKey("me.skwizzy.lootingbots"))
             {
                 Type lootingBrain = Type.GetType("LootingBots.Patch.Components.LootingBrain, skwizzy.LootingBots");
 
@@ -581,24 +582,22 @@ namespace pitTeam.Components
                 if (_player.bossGroup == null)
                 {
                     BotZone zone = _bot.BotsController.BotSpawner.GetClosestZone(_bot.GetPlayer.Transform.position, out var zoneDist);
-                    var pmcGroup = new BotsGroupPlayer(zone, _bot.BotsController.BotGame, _bot,
-                        new List<BotOwner>(), _bot.BotsController.BotSpawner._deadBodiesController,
-                        _bot.BotsController.BotSpawner._allPlayers, _player);
+                    var pmcGroup = GroupRelations.CreateOwnedGroup(_bot, zone, _player);
                     BossPlayers.AddGroupToBoss(_player, pmcGroup);
                 }
                 isPickedUp = true;
             }
             else if (_player.bossGroup != null)
             {
-                Dictionary<IPlayer, EnemyInfo>? enemyInfos = _bot.EnemiesController?.EnemyInfos;
+                var enemyInfos = _bot.EnemiesController?.EnemyInfos;
                 BotsGroup currentGroup = _bot.BotsGroup;
 
                 // clear the player's followers from being enemies to the bot
                 _player.Followers.ForEach(bt =>
                 {
-                    if (enemyInfos != null && enemyInfos.TryGetValue(bt, out _))
+                    if (bt?.GetPlayer is { } member && enemyInfos != null && enemyInfos.ContainsKey(member))
                     {
-                        enemyInfos.Remove(bt);
+                        _bot.Memory.DeleteInfoAboutEnemy(member);
                     }
                 });
                 // clear the player from being an enemy to the bot
@@ -628,14 +627,14 @@ namespace pitTeam.Components
                         _player.bossGroup.RemoveEnemy(_bot.GetPlayer);
                     }
 
-                    var botEnemies = enemyInfos?.ToList();
+                    var botEnemies = enemyInfos?.Keys.ToArray();
                     if (botEnemies == null)
                     {
-                        botEnemies = new List<KeyValuePair<IPlayer, EnemyInfo>>();
+                        botEnemies = Array.Empty<IPlayer>();
                     }
                     foreach (var item in botEnemies)
                     {
-                        _bot.Memory.DeleteInfoAboutEnemy(item.Key);
+                        _bot.Memory.DeleteInfoAboutEnemy(item);
                     }
 
                     isPickedUp = true;
@@ -644,7 +643,7 @@ namespace pitTeam.Components
                     Utils.Enemy.ForceIgnoreUntilAggressionOff(_player.bossGroup);
                     foreach (var en in _player.bossGroup.Enemies)
                     {
-                        _bot.Memory.AddEnemy(en.Key, en.Value, false);
+                        _bot.Memory.AddEnemyInfo(en.Key, en.Value, false);
                     }
                     Utils.Enemy.ForceIgnoreUntilAggressionOff(_bot);
                 }
@@ -656,19 +655,15 @@ namespace pitTeam.Components
 
                 _bot.BotsGroup.RemoveAlly(_bot);
 
-                _bot.Settings.GetEnemyBotTypes().RemoveAll(x => Utils.Props.friendlyBotTypes.Contains(x));
-                _bot.Settings.GetFriendlyBotTypes().AddRange(Utils.Props.friendlyBotTypes);
+                foreach (var role in Utils.Props.friendlyBotTypes)
+                {
+                    _bot.Settings.GetEnemyBotTypes().Remove(role);
+                    _bot.Settings.GetFriendlyBotTypes().Add(role);
+                }
 
                 BotZone zone = _bot.BotsController.BotSpawner.GetClosestZone(_bot.GetPlayer.Transform.position, out var zoneDist);
 
-                List<BotOwner> activeEnemies = new List<BotOwner>();
-                foreach (BotOwner item2 in _bot.BotsController.BotSpawner.GetBotEnemiesList(_bot))
-                {
-                    if (!Utils.Props.friendlyBotTypes.Contains(item2.Profile.Info.Settings.Role))
-                        activeEnemies.Add(item2);
-                }
-
-                BotsGroup group = new BotsGroupPlayer(zone, _bot.BotsController.BotGame, _bot, activeEnemies, _bot.BotsController.BotSpawner._deadBodiesController, _bot.BotsController.BotSpawner._allPlayers, _player);
+                BotsGroup group = GroupRelations.CreateOwnedGroup(_bot, zone, _player);
 
                 _bot.BotsGroup = group;
                 RefreshSainEnemyListAfterGroupReassign();
@@ -720,8 +715,11 @@ namespace pitTeam.Components
             if (friendsWithRogue)
             {
 
-                _bot.Settings.GetEnemyBotTypes().RemoveAll(x => _rougeTypes.Contains(x));
-                _bot.Settings.GetFriendlyBotTypes().AddRange(_rougeTypes);
+                foreach (var role in _rougeTypes)
+                {
+                    _bot.Settings.GetEnemyBotTypes().Remove(role);
+                    _bot.Settings.GetFriendlyBotTypes().Add(role);
+                }
             }
 
             foreach (var item in _bots.BotOwners)
@@ -732,7 +730,7 @@ namespace pitTeam.Components
                 // ensure the new member sees zombies as enemies
                 if (Utils.Props.ZombieTypes.Contains(itemRole))
                 {
-                    _bot.BotsGroup.AddEnemy(item, EBotEnemyCause.addPlayerToBoss);
+                    _bot.BotsGroup.AddEnemy(item, GroupEnemyReason.SquadShare);
                 }
                 // ensure Rogues see the new member as ally and vice versa
                 else if (friendsWithRogue)
@@ -873,8 +871,8 @@ namespace pitTeam.Components
             settings.GetWarnBotTypes().Clear();
             settings.FileSettings.Mind.WARN_BOT_TYPES = new WildSpawnType[] { };
             settings.FileSettings.Mind.REVENGE_BOT_TYPES = new WildSpawnType[] { };
-            List<WildSpawnType> friendList = settings.GetFriendlyBotTypes();
-            friendList.AddRange(Utils.Props.friendlyBotTypes);
+            var friendList = settings.GetFriendlyBotTypes();
+            foreach (var role in Utils.Props.friendlyBotTypes) friendList.Add(role);
             settings.FileSettings.Mind.FRIENDLY_BOT_TYPES = Utils.Props.friendlyBotTypes.ToArray();
 
             // opposing sides are always enemies
@@ -895,7 +893,7 @@ namespace pitTeam.Components
                     settings.FileSettings.Mind.DEFAULT_USEC_BEHAVIOUR = EWarnBehaviour.AlwaysEnemies;
                     settings.FileSettings.Mind.DEFAULT_BEAR_BEHAVIOUR = EWarnBehaviour.AlwaysEnemies;
 
-                    List<WildSpawnType> enemyList = settings.GetEnemyBotTypes();
+                    var enemyList = settings.GetEnemyBotTypes();
 
                     if (!enemyList.Contains(WildSpawnType.pmcUSEC))
                         enemyList.Add(WildSpawnType.pmcUSEC);
@@ -1052,24 +1050,13 @@ namespace pitTeam.Components
             bot.Tactic.AggressionChange(1f);
 
             // - take on the new vision values
-            AccessTools.Field(typeof(LookSensor), "VISIBLE_ANGLE").SetValue(bot.LookSensor, Mathf.Cos(settings.FileSettings.Core.VisibleAngle * 0.017453292f));
-            AccessTools.Field(typeof(LookSensor), "VISIBLE_ANGLE_LIGHT").SetValue(bot.LookSensor, Mathf.Cos(settings.FileSettings.Look.VISIBLE_ANG_LIGHT * 0.017453292f));
-            AccessTools.Field(typeof(LookSensor), "VISIBLE_ANGLE_NIGHTVISION").SetValue(bot.LookSensor, Mathf.Cos(settings.FileSettings.Look.VISIBLE_ANG_NIGHTVISION * 0.017453292f));
+            bot.LookSensor.VISIBLE_ANGLE = Mathf.Cos(settings.FileSettings.Core.VisibleAngle * 0.017453292f);
+            bot.LookSensor.VISIBLE_ANGLE_LIGHT = Mathf.Cos(settings.FileSettings.Look.VISIBLE_ANG_LIGHT * 0.017453292f);
+            bot.LookSensor.VISIBLE_ANGLE_NIGHTVISION = Mathf.Cos(settings.FileSettings.Look.VISIBLE_ANG_NIGHTVISION * 0.017453292f);
 
             _bot.LookSensor.ManualUpdate();
 
-            // force bosses to not warn the follower (these will be exUsec and the Goons)
-            if (_player.realPlayer.Side != EPlayerSide.Savage && Utils.Utils.PlayerHasKnightQuest(_player.realPlayer.Profile))
-            {
-                var field = typeof(FenceLoyaltyLevel).GetField("HostileBosses", BindingFlags.Public | BindingFlags.Instance);
-                if (field != null)
-                {
-                    FieldInfo attrField = typeof(FieldInfo).GetField("m_fieldAttributes", BindingFlags.NonPublic | BindingFlags.Instance);
-                    attrField?.SetValue(field, field.Attributes & ~FieldAttributes.InitOnly);
-
-                    field.SetValue(_bot.Profile.FenceInfo.FenceLoyalty, false);
-                }
-            }
+            restoreKnightLoyalty ??= BossPlayers.ApplyKnightLoyalty(_player.realPlayer, _bot.Profile);
 
             // SAIN plugin keeps its own ForgetEnemyTime property (private setter) that drives
             // EnemyKnownChecker independently of the vanilla TIME_TO_FORGOR_ABOUT_ENEMY_SEC field.
@@ -1155,6 +1142,8 @@ namespace pitTeam.Components
 
         internal void RestoreProfileIdentity()
         {
+            restoreKnightLoyalty?.Invoke();
+            restoreKnightLoyalty = null;
             if (!_profileIdentityAssigned || _bot?.GetPlayer?.Profile?.Info == null) return;
             _bot.GetPlayer.Profile.Info.GroupId = _grouId;
             _bot.GetPlayer.Profile.Info.TeamId = _teamId;
@@ -1176,7 +1165,7 @@ namespace pitTeam.Components
                 // - ensure bot no longer follows the player
                 if (_bot.BotFollower.HaveBoss)
                 {
-                    if (_bot.BotFollower.BossToFollow is pitAIBossPlayer followerBoss)
+                    if (BossPlayers.ResolveBoss(_bot.BotFollower.BossToFollow) is { } followerBoss)
                     {
                         followerBoss.NotifyFollowerCombatLayerReleased(_bot, "followerDismissed");
                     }
@@ -1197,7 +1186,8 @@ namespace pitTeam.Components
                 // -- bot needs a new group
                 BotZone zone = _bot.BotsController.BotSpawner.GetClosestZone(_bot.GetPlayer.Transform.position, out var zoneDist);
                 BotsGroup group = AllegianceScavRelations.DepartureGroup(_bot) ??
-                    _bot.BotsController.BotSpawner.GetGroupAndSetEnemies(_bot, zone);
+                    _bot.BotsController.BotSpawner.GetGroupAndSetEnemies(_bot, zone,
+                        new BotSpawnBossAndGroupParams(_bot.Role.IsBoss(), false));
 
                 _bot.BotsGroup = group;
 
@@ -1224,7 +1214,7 @@ namespace pitTeam.Components
                         {
                             _bot.Memory.DeleteInfoAboutEnemy(fl.GetPlayer);
                         }
-                        _bot.BotsGroup.AddEnemy(fl.GetPlayer, EBotEnemyCause.addPlayer);
+                        _bot.BotsGroup.AddEnemy(fl.GetPlayer, GroupEnemyReason.Contact);
                     });
 
                     if (_bot.EnemiesController.EnemyInfos.TryGetValue(_player.Player(), out var plinfo))
@@ -1232,11 +1222,13 @@ namespace pitTeam.Components
                         _bot.Memory.DeleteInfoAboutEnemy(_player.Player());
                     }
 
-                    _bot.BotsGroup.CheckAndAddEnemy(_player.Player());
-                    _bot.BotsGroup.Enemies.ExecuteForEach((key, value) =>
+                    _bot.BotsGroup.AddEnemy(_player.Player(), GroupEnemyReason.Contact);
+                    foreach (var relation in _bot.BotsGroup.Enemies)
                     {
+                        var key = relation.Key;
+                        var value = relation.Value;
                         value.IsHaveSeen = key.ProfileId == _player.Player().ProfileId || BossPlayers.GetFollowers().Find(fl => fl.GetBot().ProfileId == key.ProfileId) != null;
-                        _bot.Memory.AddEnemy(key, value, false);
+                        _bot.Memory.AddEnemyInfo(key, value, false);
 
                         if (key.ProfileId == _player.Player().ProfileId && _bot.EnemiesController.EnemyInfos.TryGetValue(_player.Player(), out var eninfo))
                         {
@@ -1246,7 +1238,7 @@ namespace pitTeam.Components
                             }
                             Modules.Logger.LogInfo("Make player the enemy");
                         }
-                    });
+                    }
                 }
 
             }
@@ -3024,9 +3016,11 @@ namespace pitTeam.Components
             // Remove peaceful/patrol style layers
             RemoveBrainLayer(baseBrain, layer =>
             {
-                if (layer == null) return false;
+                if (layer == null || layer.GetType().Assembly != typeof(BotOwner).Assembly) return false;
                 string name = layer.Name();
-                return name.Contains("Utility") || name.Contains("Patrol") || name == "PtrlBirdEye";
+                // BigBrain has already registered our patrol layer before conversion.
+                return !string.IsNullOrEmpty(name) && name != "pitTeam.FollowerPatrol"
+                    && (name.Contains("Utility") || name.Contains("Patrol") || name == "PtrlBirdEye");
             });
 
             // Force decision to end so new layer can take over
@@ -3046,8 +3040,7 @@ namespace pitTeam.Components
             {
                 if (baseBrain == null) return;
 
-                var dictField = AccessTools.Field(typeof(AICoreStrategy<BotLogicDecision>), "_layers");
-                var layers = dictField?.GetValue(baseBrain) as Dictionary<int, AICoreLayer<BotLogicDecision>>;
+                var layers = baseBrain._layers;
                 if (layers == null) return;
 
                 var toRemove = new List<int>();
@@ -3059,7 +3052,7 @@ namespace pitTeam.Components
                     }
                 }
 
-                var brainHelpersType = AccessTools.TypeByName("DrakiaXYZ.BigBrain.Internal.BrainHelpers");
+                var brainHelpersType = typeof(BrainManager).Assembly.GetType("DrakiaXYZ.BigBrain.Internal.BrainHelpers");
                 var removeLayerForBot = brainHelpersType != null
                     ? AccessTools.Method(brainHelpersType, "RemoveLayerForBot", new[] { typeof(BotOwner), typeof(string) })
                     : null;
@@ -3076,8 +3069,8 @@ namespace pitTeam.Components
                         else
                         {
                             _bot.Brain.Agent.Deactivate(name);
+                            if (baseBrain.IsLayerActive(layer)) baseBrain.DeactivateLayer(index);
                             layer.IsActive = false;
-                            baseBrain._activeLayers.Remove(layer);
                             layers.Remove(index);
                         }
                     }
@@ -3253,7 +3246,7 @@ namespace pitTeam.Components
                 $"destination=FirstPrimaryWeapon decisionReason=ready {readiness.ToDiagnosticString()}");
             inventory.RunNetworkTransaction(
                 moveResult.Value,
-                new Callback(result => CompleteLootedWeaponPromotion(owner, weapon, evaluation, result)));
+                new Action<Comfort.Common.IResult>(result => CompleteLootedWeaponPromotion(owner, weapon, evaluation, result)));
         }
 
         private bool TryFindReadyLootedWeaponPromotionCandidate(
@@ -3488,7 +3481,7 @@ namespace pitTeam.Components
 
                 if (_player.Followers != null)
                 {
-                    friendlyPlayers.AddRange(_player.Followers);
+                    friendlyPlayers.AddRange(_player.FollowerBots.Select(member => member.GetPlayer).Where(member => member != null));
                 }
 
                 HashSet<string> protectedIds = new HashSet<string>(StringComparer.Ordinal);
@@ -3667,7 +3660,7 @@ namespace pitTeam.Components
         private void SuppressLootingBotsLooting()
         {
             if (!pitFireTeam.LegacyOptionalModHooksEnabled ||
-                !Chainloader.PluginInfos.ContainsKey("me.skwizzy.lootingbots"))
+                !IL2CPPChainloader.Instance.Plugins.ContainsKey("me.skwizzy.lootingbots"))
             {
                 return;
             }
@@ -3713,43 +3706,28 @@ namespace pitTeam.Components
                 }
             }
 
-            var customEntry = BrainManager.CustomLayersReadOnly
-                .FirstOrDefault(x => x.Value.customLayerType.FullName == "pitTeam.BigBrain.FollowerPatrolLayer");
+            var entry = BrainManager.CustomLayersReadOnly.Values
+                .FirstOrDefault(info => info.customLayerType == typeof(FollowerPatrolLayer));
+            if (entry == null) return;
 
-            if (customEntry.Value == null) return;
-
-            var wrapperType = AccessTools.TypeByName("DrakiaXYZ.BigBrain.Internal.CustomLayerWrapper");
-            if (wrapperType == null) return;
-
-            object wrapper = Activator.CreateInstance(
-                wrapperType,
-                new object[] { customEntry.Value.customLayerType, _bot, customEntry.Value.customLayerPriority }
-            );
-            if (wrapper == null) return;
-
-            AccessTools
-                .Method(typeof(AICoreStrategy<BotLogicDecision>), nameof(AICoreStrategy<BotLogicDecision>.TryAddLayer))
-                ?.Invoke(brain, new object[] { customEntry.Key, wrapper, true });
+            // BigBrain 2 owns the wrapper, its per-bot state, priority and agent registration.
+            var manager = AccessTools.Property(typeof(BrainManager), "Instance")?.GetValue(null);
+            var state = AccessTools.Method(typeof(BrainManager), "GetState", new[] { typeof(BotOwner) })
+                ?.Invoke(manager, new object[] { _bot });
+            var addLayer = state == null ? null : AccessTools.Method(state.GetType(), "AddLayer", new[] { entry.GetType() });
+            if (addLayer == null)
+                throw new InvalidOperationException("BigBrain could not register the missing follower patrol layer.");
+            addLayer.Invoke(state, new object[] { entry });
         }
 
         private void ClearActiveLayerPointers(BaseBrain brain, AICoreAgent<BotLogicDecision> agent)
         {
             try
             {
-                var activeLayerField = AccessTools.Field(typeof(AICoreStrategy<BotLogicDecision>), "aICoreLayer");
-                activeLayerField?.SetValue(brain, null);
-
-                var agentActiveLayerField = AccessTools.Field(typeof(AICoreAgent<BotLogicDecision>), "_lastActiveLayer");
-                agentActiveLayerField?.SetValue(agent, null);
-
+                brain.CurLayer = null;
+                agent._lastActiveLayer = null;
                 agent.UsingLayer = string.Empty;
-
-                var lastResultField = AccessTools.Field(typeof(AICoreAgent<BotLogicDecision>), "_lastResult");
-                if (lastResultField != null)
-                {
-                    var defaultResult = default(AICoreActionResult<BotLogicDecision, CoreActionResultParams>);
-                    lastResultField.SetValue(agent, defaultResult);
-                }
+                agent._lastResult = new AICoreActionResult<BotLogicDecision, CoreActionResultParams>();
             }
             catch (Exception ex)
             {

@@ -1,21 +1,16 @@
 using Comfort.Common;
+using Il2CppInterop.Runtime;
 using EFT;
 using EFT.InventoryLogic;
 using EFT.UI;
-using HarmonyLib;
-using Newtonsoft.Json;
-using SPT.Common.Http;
-using SPT.Common.Utils;
+using pitTeam.Utils;
+using SPTushonka.Common.Http;
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
-using System.Reflection;
-using System.Threading.Tasks;
 using UnityEngine;
-using UnityEngine.UI;
 using dropDownItem = EFT.Customization.CustomizationSuite;
-using OtherProfileResult = EFT.OtherPlayerProfileDescriptor;
+using MainThread = SPTushonka.Reflection.Il2Cpp.MainThread;
 using ResultProfile = EFT.OtherPlayerProfile;
 
 namespace pitTeam.Patches
@@ -42,7 +37,7 @@ namespace pitTeam.Patches
             FriendlyTeammateBodyResponse<T> body = null;
             try
             {
-                body = JsonConvert.DeserializeObject<FriendlyTeammateBodyResponse<T>>(responseJson, GetDefaultJsonConverters());
+                body = GameJson.Deserialize<FriendlyTeammateBodyResponse<T>>(responseJson);
             }
             catch
             {
@@ -63,14 +58,15 @@ namespace pitTeam.Patches
             {
                 string responseJson = RequestHandler.PostJson(OptionsRoute, SerializeBody(new { aid = accountId }));
                 FriendlyTeammateBodyResponse<FriendlyTeammateProfileOptions> body =
-                    JsonConvert.DeserializeObject<FriendlyTeammateBodyResponse<FriendlyTeammateProfileOptions>>(responseJson);
+                    GameJson.Deserialize<FriendlyTeammateBodyResponse<FriendlyTeammateProfileOptions>>(responseJson);
 
+                if (body != null && body.err != 0) return null;
                 if (body?.data != null)
                 {
                     return body.data;
                 }
 
-                return JsonConvert.DeserializeObject<FriendlyTeammateProfileOptions>(responseJson);
+                return GameJson.Deserialize<FriendlyTeammateProfileOptions>(responseJson);
             }
             catch (Exception ex)
             {
@@ -82,17 +78,9 @@ namespace pitTeam.Patches
 
         private static string SerializeBody(object body)
         {
-            return body.ToJson(GetDefaultJsonConverters());
+            return GameJson.Serialize(body);
         }
 
-        internal static JsonConverter[] GetDefaultJsonConverters()
-        {
-            Type converterClass = typeof(AbstractGame).Assembly
-                .GetTypes()
-                .First(type => type.GetField("Converters", BindingFlags.Static | BindingFlags.Public) != null);
-
-            return Traverse.Create(converterClass).Field<JsonConverter[]>("Converters").Value;
-        }
 
         private static void HideProfileActions(OtherPlayerProfileScreen screen)
         {
@@ -181,124 +169,13 @@ namespace pitTeam.Patches
             return current == screenRoot ? null : current.gameObject;
         }
 
-        private static void ConfigureLoadoutPanel(InventoryClothingSelectionPanel panel, InventoryClothingSelectionPanel sourcePanel)
-        {
-            DropDownBox upperDropdown = UpperDropdownField?.GetValue(panel) as DropDownBox;
-            DropDownBox lowerDropdown = LowerDropdownField?.GetValue(panel) as DropDownBox;
-
-            if (upperDropdown != null && lowerDropdown != null)
-            {
-                ReplaceDropdownIcon(panel.transform, "Upper/Icon", GearIconPath);
-                ReplaceDropdownIcon(panel.transform, "Lower/Icon", BrainIconPath);
-                upperDropdown.gameObject.SetActive(true);
-                lowerDropdown.gameObject.SetActive(true);
-            }
-        }
-
-        private static void ApplyLoadoutPanelLayout(InventoryClothingSelectionPanel panel, InventoryClothingSelectionPanel sourcePanel, bool useLowerSource = false)
-        {
-            ApplyDropdownLayout(
-                UpperDropdownField?.GetValue(panel) as DropDownBox,
-                UpperDropdownField?.GetValue(sourcePanel) as DropDownBox);
-            ApplyDropdownLayout(
-                LowerDropdownField?.GetValue(panel) as DropDownBox,
-                LowerDropdownField?.GetValue(sourcePanel) as DropDownBox);
-
-            ApplyIconLayout(panel.transform, "Upper/Icon", sourcePanel.transform, "Upper/Icon");
-            ApplyIconLayout(panel.transform, "Lower/Icon", sourcePanel.transform, "Lower/Icon");
-        }
-
-        private static void ApplyDropdownLayout(DropDownBox targetDropdown, DropDownBox sourceDropdown)
-        {
-            if (targetDropdown?.transform is not RectTransform targetRect || sourceDropdown?.transform is not RectTransform sourceRect)
-            {
-                return;
-            }
-
-            targetRect.anchorMin = sourceRect.anchorMin;
-            targetRect.anchorMax = sourceRect.anchorMax;
-            targetRect.pivot = sourceRect.pivot;
-            targetRect.anchoredPosition = sourceRect.anchoredPosition;
-            targetRect.sizeDelta = sourceRect.sizeDelta;
-            targetRect.offsetMin = sourceRect.offsetMin;
-            targetRect.offsetMax = sourceRect.offsetMax;
-            targetRect.localScale = sourceRect.localScale;
-        }
-
-        private static void ApplyIconLayout(Transform targetParent, string targetPath, Transform sourceParent, string sourcePath)
-        {
-            RectTransform targetRect = targetParent?.Find(targetPath) as RectTransform;
-            RectTransform sourceRect = sourceParent?.Find(sourcePath) as RectTransform;
-            if (targetRect == null || sourceRect == null)
-            {
-                return;
-            }
-
-            targetRect.anchorMin = sourceRect.anchorMin;
-            targetRect.anchorMax = sourceRect.anchorMax;
-            targetRect.pivot = sourceRect.pivot;
-            targetRect.anchoredPosition = sourceRect.anchoredPosition;
-            targetRect.sizeDelta = sourceRect.sizeDelta;
-            targetRect.offsetMin = sourceRect.offsetMin;
-            targetRect.offsetMax = sourceRect.offsetMax;
-            targetRect.localScale = sourceRect.localScale;
-        }
-
-        private static void ReplaceDropdownIcon(Transform parent, string childPath, string filePath)
-        {
-            Transform iconTransform = parent.Find(childPath);
-            if (iconTransform == null)
-            {
-                return;
-            }
-
-            Image image = iconTransform.GetComponent<Image>();
-            if (image == null)
-            {
-                return;
-            }
-
-            if (!File.Exists(filePath))
-            {
-                image.enabled = false;
-                return;
-            }
-
-            byte[] fileData = File.ReadAllBytes(filePath);
-            Texture2D texture = new Texture2D(2, 2, TextureFormat.ARGB32, false);
-            if (!texture.LoadImage(fileData))
-            {
-                image.enabled = false;
-                UnityEngine.Object.Destroy(texture);
-                return;
-            }
-
-            image.sprite = Sprite.Create(texture, new Rect(0f, 0f, texture.width, texture.height), new Vector2(0.5f, 0.5f), 200f);
-            image.enabled = true;
-            image.preserveAspect = true;
-        }
-
-        private static void HideDropdownIcon(Transform parent, string childPath)
-        {
-            Transform iconTransform = parent.Find(childPath);
-            if (iconTransform == null)
-            {
-                return;
-            }
-
-            Image image = iconTransform.GetComponent<Image>();
-            if (image != null)
-            {
-                image.enabled = false;
-            }
-        }
-
         private static void DisplayClothingOptions(
             EFT.PlayerVisualRepresentation playerVisualRepresentation,
             InventoryPlayerModelWithStatsWindow window,
             InventoryController inventoryController,
             InventoryClothingSelectionPanel panel,
-            FriendlyTeammateProfileOptions options
+            FriendlyTeammateProfileOptions options,
+            string profileVersion
         )
         {
             EFT.CustomizationSolver solver = Singleton<EFT.CustomizationSolver>.Instance;
@@ -316,13 +193,13 @@ namespace pitTeam.Patches
 
             IEnumerable<dropDownItem> followerOwnedSuites = solver._customizationSuiteTemplates.Values
                 .Where(suite =>
-                    (suite is EFT.Customization.UpperBodySuit && ownedBodyIds.Contains(suite.MainBodyPartItem.ToString()))
-                    || (suite is EFT.Customization.LowerBodySuit && ownedFeetIds.Contains(suite.MainBodyPartItem.ToString())));
+                    (suite?.TryCast<EFT.Customization.UpperBodySuit>() != null && ownedBodyIds.Contains(suite.MainBodyPartItem.ToString()))
+                    || (suite?.TryCast<EFT.Customization.LowerBodySuit>() != null && ownedFeetIds.Contains(suite.MainBodyPartItem.ToString())));
 
             IEnumerable<dropDownItem> availableSuites =
-                solver.GetAvailableSuites(EPlayerSide.Bear)
-                .Concat(solver.GetAvailableSuites(EPlayerSide.Usec))
-                .Concat(solver.GetAvailableSuites(EPlayerSide.Savage))
+                solver.GetAvailableSuites(EPlayerSide.Bear, profileVersion)
+                .Concat(solver.GetAvailableSuites(EPlayerSide.Usec, profileVersion))
+                .Concat(solver.GetAvailableSuites(EPlayerSide.Savage, profileVersion))
                 .Concat(followerOwnedSuites)
                 .Where(suite => suite != null)
                 .GroupBy(suite => suite.Id.ToString(), StringComparer.OrdinalIgnoreCase)
@@ -335,13 +212,13 @@ namespace pitTeam.Patches
 
             foreach (dropDownItem suite in availableSuites)
             {
-                if (suite is EFT.Customization.UpperBodySuit upperSuite)
+                if (suite.TryCast<EFT.Customization.UpperBodySuit>() != null)
                 {
-                    upper.Add(upperSuite);
+                    upper.Add(suite);
                 }
-                else if (suite is EFT.Customization.LowerBodySuit lowerSuite)
+                else if (suite.TryCast<EFT.Customization.LowerBodySuit>() != null)
                 {
-                    lower.Add(lowerSuite);
+                    lower.Add(suite);
                 }
 
                 if (selectedBody == suite.MainBodyPartItem)
@@ -354,7 +231,7 @@ namespace pitTeam.Patches
                 }
             }
 
-            panel.Show(upper, currentUpper, lower, currentLower, false, suite =>
+            panel.Show(upper.ToNativeList(), currentUpper, lower.ToNativeList(), currentLower, false, new Action<dropDownItem>(suite =>
             {
                 suite.SetClothingsToProfile(playerVisualRepresentation.Customization);
                 if (window._playerModelView.gameObject.activeSelf)
@@ -363,213 +240,79 @@ namespace pitTeam.Patches
                 }
                 window.ShowPreview(playerVisualRepresentation, inventoryController);
                 PlayerModelWithStatsWindow_OnCustomizationChanged(suite);
-            });
+            }));
         }
 
-        private static void DisplayLoadoutOptions(
-            OtherPlayerProfileScreen screen,
-            ResultProfile profile,
-            InventoryController inventoryController,
-            EFT.IEftSession session,
-            InventoryClothingSelectionPanel panel,
-            InventoryPlayerModelWithStatsWindow window,
-            FriendlyTeammateProfileOptions options,
-            bool replaceLoadoutDropdown = true
-        )
+        internal static bool PrepareTeammateClothingTooltip(InventoryCustomizationSelectorButton button)
         {
-            CustomDropdownIds.Clear();
+            if (ActiveProfileScreen == null || ViewedProfile == null) return true;
+            if (button == null) return false;
+            if (button._tooltipController?._tooltip != null) return true;
 
-            FriendlyProfileDropdownItem defaultLoadout = new FriendlyProfileDropdownItem
+            // Selector popups can live outside the model's clothing panel. Both
+            // native pointer handlers dereference the controller without a null check.
+            var selector = button.GetComponentInParent<InventoryCustomizationSelector>();
+            if (selector == null) return false;
+
+            var controller = selector._tooltipController;
+            if (controller?._tooltip == null)
             {
-                Id = DefaultLoadoutId,
-                Name = DefaultLoadoutName
-            };
-            CustomDropdownIds.Add(defaultLoadout.Id);
-            List<dropDownItem> loadoutItems = new List<dropDownItem> { defaultLoadout };
-            HashSet<string> tacticIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            Dictionary<string, string> tacticValueByDropdownId = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            ActiveTeammateLoadoutId = DefaultLoadoutId;
-            ActiveTeammateLoadoutName = DefaultLoadoutName;
-
-            List<dropDownItem> tacticItems = [];
-            dropDownItem currentTactic = null;
-            IEnumerable<FriendlyTeammateTacticOption> availableTactics =
-                options.Tactics != null && options.Tactics.Count > 0
-                    ? options.Tactics
-                    : new[]
-                    {
-                        new FriendlyTeammateTacticOption { Id = "Rifleman", Name = "Rifleman" },
-                        new FriendlyTeammateTacticOption { Id = "Marksman", Name = "Marksman" },
-                        new FriendlyTeammateTacticOption { Id = "SainMan", Name = GetSocialUiText("ProfileTacticSainMan") },
-                        new FriendlyTeammateTacticOption { Id = "SAINShooter", Name = GetSocialUiText("ProfileTacticSAINShooter") },
-                    };
-
-            int tacticIdSeed = 0;
-            string currentTacticValue = options.CurrentTactic?.Trim() ?? string.Empty;
-
-            foreach (FriendlyTeammateTacticOption tactic in availableTactics)
-            {
-                if (string.IsNullOrWhiteSpace(tactic?.Id))
-                {
-                    continue;
-                }
-
-                string tacticValue = tactic.Id;
-                if (IsUnavailableTactic(tacticValue))
-                {
-                    continue;
-                }
-
-                string dropdownId = $"11111111111111111111111{(tacticIdSeed++ % 16):x1}";
-
-                FriendlyProfileDropdownItem tacticItem = new FriendlyProfileDropdownItem
-                {
-                    Id = dropdownId,
-                    Name = GetTacticDisplayName(tacticValue)
-                };
-
-                CustomDropdownIds.Add(tacticItem.Id);
-                tacticIds.Add(tacticItem.Id);
-                tacticValueByDropdownId[tacticItem.Id] = tacticValue;
-                tacticItems.Add(tacticItem);
-
-                if (string.Equals(tactic.Id, currentTacticValue, StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(tacticValue, currentTacticValue, StringComparison.OrdinalIgnoreCase))
-                {
-                    currentTactic = tacticItem;
-                }
+                SimpleTooltip tooltip = ItemUiContext.Instance?.Tooltip;
+                if (tooltip == null) return false;
+                if (controller == null)
+                    selector._tooltipController = new InventoryCustomizationSelector.TooltipController(tooltip);
+                else
+                    controller._tooltip = tooltip;
             }
-
-            currentTactic ??= tacticItems.FirstOrDefault();
-            if (currentTactic == null)
-            {
-                return;
-            }
-
-            panel.Show(loadoutItems, defaultLoadout, tacticItems, currentTactic, false, selected =>
-            {
-                if (selected == null)
-                {
-                    return;
-                }
-
-                if (tacticIds.Contains(selected.Id))
-                {
-                    if (options.LockCombatSettings) return;
-                    try
-                    {
-                        if (!tacticValueByDropdownId.TryGetValue(selected.Id, out string tacticValue) || string.IsNullOrWhiteSpace(tacticValue))
-                        {
-                            tacticValue = "Rifleman";
-                        }
-
-                        string responseJson = RequestHandler.PostJson(TacticRoute, SerializeBody(new FriendlyTeammateTacticRequest
-                        {
-                            aid = profile.AccountId,
-                            tactic = tacticValue
-                        }));
-                        EnsureBodySuccess(responseJson);
-                        Modules.Logger.LogInfo($"[UI] Persisted teammate tactic '{tacticValue}' for '{profile.AccountId}'.");
-
-                        SetProficiencyAggressionForTactic(tacticValue);
-                        MarkSquadRosterDirty(profile?.AccountId);
-                        RefreshPlayerVisualization(profile, inventoryController, session, window);
-                    }
-                    catch (Exception ex)
-                    {
-                        Modules.Logger.LogError("[UI] Failed to persist teammate tactic change.");
-                        Modules.Logger.LogError(ex);
-                    }
-                }
-            });
-
-            if (replaceLoadoutDropdown)
-            {
-                ReplaceLoadoutDropdownWithEditButton(screen, profile, panel);
-            }
-            if (options.LockCombatSettings) SetProfileSelectorSectionActive(panel.transform as RectTransform, "Lower", false);
+            button.Init(selector._tooltipController);
+            return button._tooltipController?._tooltip != null;
         }
 
-        private static void ReplaceLoadoutDropdownWithEditButton(
-            OtherPlayerProfileScreen screen,
-            ResultProfile profile,
-            InventoryClothingSelectionPanel panel)
+        private static void DisplayTacticOptions(RectTransform row, ResultProfile profile, InventoryController inventoryController,
+            InventoryPlayerModelWithStatsWindow window, FriendlyTeammateProfileOptions options)
         {
-            try
+            if (options.LockCombatSettings) return;
+
+            var tactics = options.Tactics?
+                .Where(tactic => !string.IsNullOrWhiteSpace(tactic?.Id) && !IsUnavailableTactic(tactic.Id))
+                .Select(tactic => tactic.Id)
+                .ToList() ?? new List<string>();
+            if (tactics.Count == 0) tactics.AddRange(new[] { "Rifleman", "Marksman" });
+
+            DropDownBox dropdown = CreateProfileDropdown(row.Find("Lower") as RectTransform);
+            if (dropdown == null) return;
+
+            int appliedIndex = Math.Max(0, tactics.FindIndex(tactic =>
+                string.Equals(tactic, options.CurrentTactic?.Trim(), StringComparison.OrdinalIgnoreCase)));
+            dropdown.Show(tactics.Select(GetTacticDisplayName).ToList().ToNativeList());
+            dropdown.UpdateValue(appliedIndex, false);
+            ProfileDropdowns.SubscribeEvent<int>(dropdown.OnValueChanged, index =>
             {
-                if (screen == null || profile == null || panel == null)
+                if (index < 0 || index >= tactics.Count || index == appliedIndex || ActiveProfileScreen == null) return;
+                try
                 {
-                    return;
-                }
-
-                // Once arranged, this slot holds Proficiency; the editor button lives in the next row.
-                if (ProficiencyButton != null && ProficiencyButton.transform.parent == panel.transform.Find("Upper"))
-                {
-                    return;
-                }
-
-                DropDownBox upperDropdown = UpperDropdownField?.GetValue(panel) as DropDownBox;
-                RectTransform sourceRect = upperDropdown?.transform as RectTransform;
-                Transform buttonParent = sourceRect?.parent ?? panel.transform.Find("Upper") ?? panel.transform;
-                Transform existing = buttonParent.Find("pitFireTeam_LoadoutDropdownEditButton");
-                if (existing != null)
-                {
-                    GameObject.Destroy(existing.gameObject);
-                }
-
-                DefaultUIButton buttonTemplate = HideoutButtonField?.GetValue(screen) as DefaultUIButton;
-                if (buttonTemplate == null)
-                {
-                    pitFireTeam.Log.LogWarning("[UI] Loadout dropdown edit button aborted: hideout button template not found.");
-                    return;
-                }
-
-                DefaultUIButton button = GameObject.Instantiate(buttonTemplate, buttonParent, false);
-                button.name = "pitFireTeam_LoadoutDropdownEditButton";
-                button.gameObject.SetActive(true);
-                button.Interactable = true;
-                button.SetRawText(GetSocialUiText("EditLoadout"), 18);
-                HideProfileButtonIconContainer(button);
-                button.OnClick.RemoveAllListeners();
-                button.OnClick.AddListener(() =>
-                {
-                    ActiveTeammateLoadoutId = DefaultLoadoutId;
-                    ActiveTeammateLoadoutName = DefaultLoadoutName;
-                    ShowLoadoutEditorOverlay(screen, profile);
-                });
-
-                if (button.transform is RectTransform buttonRect)
-                {
-                    if (sourceRect != null)
+                    string tactic = tactics[index];
+                    string responseJson = RequestHandler.PostJson(TacticRoute, SerializeBody(new FriendlyTeammateTacticRequest
                     {
-                        buttonRect.anchorMin = sourceRect.anchorMin;
-                        buttonRect.anchorMax = sourceRect.anchorMax;
-                        buttonRect.pivot = sourceRect.pivot;
-                        buttonRect.anchoredPosition = sourceRect.anchoredPosition;
-                        buttonRect.sizeDelta = sourceRect.sizeDelta;
-                        buttonRect.offsetMin = sourceRect.offsetMin;
-                        buttonRect.offsetMax = sourceRect.offsetMax;
-                    }
+                        aid = profile.AccountId,
+                        tactic = tactic
+                    }));
+                    if (DeserializeBodySuccess<object>(responseJson) == null)
+                        throw new InvalidOperationException("Teammate tactic save was not confirmed.");
 
-                    buttonRect.localScale = Vector3.one;
+                    appliedIndex = index;
+                    Modules.Logger.LogInfo($"[UI] Persisted teammate tactic '{tactic}' for '{profile.AccountId}'.");
+                    SetProficiencyAggressionForTactic(tactic);
+                    MarkSquadRosterDirty(profile.AccountId);
+                    RefreshPlayerVisualization(profile, inventoryController, window);
                 }
-
-                if (upperDropdown != null)
+                catch (Exception ex)
                 {
-                    upperDropdown.gameObject.SetActive(false);
+                    dropdown.UpdateValue(appliedIndex, false);
+                    Modules.Logger.LogError("[UI] Failed to persist teammate tactic change.");
+                    Modules.Logger.LogError(ex);
                 }
-
-                Transform icon = panel.transform.Find("Upper/Icon");
-                if (icon != null)
-                {
-                    icon.gameObject.SetActive(false);
-                }
-            }
-            catch (Exception ex)
-            {
-                pitFireTeam.Log.LogError("[UI] Failed to replace loadout dropdown with edit button.");
-                pitFireTeam.Log.LogError(ex);
-            }
+            });
         }
 
         private static bool IsUnavailableTactic(string tactic)
@@ -579,63 +322,93 @@ namespace pitTeam.Patches
                   string.Equals(tactic, "SAINShooter", StringComparison.OrdinalIgnoreCase)) && !pitFireTeam.IsSainManTacticAvailable);
         }
 
-        private static void RefreshPlayerVisualization(ResultProfile profile, InventoryController inventoryController, EFT.IEftSession session, InventoryPlayerModelWithStatsWindow window)
+        private static int ProfilePreviewGeneration;
+
+        private static void RefreshPlayerVisualization(ResultProfile profile, InventoryController inventoryController, InventoryPlayerModelWithStatsWindow window)
         {
+            // Read native profile data and update the window on Unity's thread.
+            int generation = System.Threading.Interlocked.Increment(ref ProfilePreviewGeneration);
             try
             {
-                Task.Run(async () =>
+                MainThread.Post(() =>
                 {
-                    Result<OtherProfileResult> result = await session.GetOtherPlayerProfile(profile.AccountId);
-                    return result;
-                }).ContinueWith(task =>
-                {
-                    Result<OtherProfileResult> result = task.Result;
-                    if (result.Failed)
-                    {
-                        Modules.Logger.LogError(result.Error);
-                        return;
-                    }
-
-                    profile.PlayerVisualRepresentation.Info.Nickname = result.Value.Info?.Nickname ?? profile.PlayerVisualRepresentation.Info.Nickname;
-                    profile.PlayerVisualRepresentation.Info.Side = result.Value.Info?.Side ?? profile.PlayerVisualRepresentation.Info.Side;
-                    profile.PlayerVisualRepresentation.Customization[EBodyModelPart.Head] = result.Value.Customization[EBodyModelPart.Head];
-                    profile.PlayerVisualRepresentation.Customization[EBodyModelPart.Body] = result.Value.Customization[EBodyModelPart.Body];
-                    profile.PlayerVisualRepresentation.Customization[EBodyModelPart.Feet] = result.Value.Customization[EBodyModelPart.Feet];
-                    profile.PlayerVisualRepresentation.Customization[EBodyModelPart.Hands] = result.Value.Customization[EBodyModelPart.Hands];
-
-                    InventoryEquipment refreshedEquipment = result.Value.Equipment.ToEquipment();
-
-                    FieldInfo equipmentField = profile.PlayerVisualRepresentation.GetType()
-                        .GetField("Equipment", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
-                    equipmentField?.SetValue(profile.PlayerVisualRepresentation, refreshedEquipment);
-
-                    PropertyInfo profileEquipmentProperty = profile.GetType()
-                        .GetProperty("Equipment", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
-                    if (profileEquipmentProperty?.CanWrite == true)
-                    {
-                        profileEquipmentProperty.SetValue(profile, refreshedEquipment);
-                    }
-                    else
-                    {
-                        FieldInfo profileEquipmentField = profile.GetType()
-                            .GetField("Equipment", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
-                        profileEquipmentField?.SetValue(profile, refreshedEquipment);
-                    }
-
-                    FieldInfo playerModelInfo = AccessTools.Field(typeof(InventoryPlayerModelWithStatsWindow), "_playerModelView");
-                    PlayerModelView playerModelView = playerModelInfo?.GetValue(window) as PlayerModelView;
-                    if (playerModelView?.gameObject.activeSelf == true)
-                    {
-                        playerModelView.Close();
-                    }
-
-                    window.ShowPreview(profile.PlayerVisualRepresentation, inventoryController);
-                }, TaskScheduler.FromCurrentSynchronizationContext()).HandleExceptions();
+                    if (generation == ProfilePreviewGeneration)
+                        pitFireTeam.Instance.StartCoroutine(RefreshPreview());
+                });
             }
             catch (Exception ex)
             {
-                Modules.Logger.LogError(ex);
+                Modules.Logger.LogError($"[UI] Failed to schedule teammate gear preview: {ex}");
             }
+
+            System.Collections.IEnumerator RefreshPreview()
+            {
+                System.Threading.Tasks.Task<string> request = null;
+                float deadline = Time.unscaledTime + 20f;
+                while (generation == ProfilePreviewGeneration)
+                {
+                    try
+                    {
+                        if (ActiveProfileScreen == null || profile == null || profile.Pointer != ViewedProfile?.Pointer ||
+                            window == null || window != ActiveProfilePlayerModelWindow) yield break;
+
+                        request ??= TeammateProfileRequest.FetchAsync(profile.AccountId);
+                        if (request.IsCompleted)
+                        {
+                            if (request.IsCanceled || request.IsFaulted)
+                            {
+                                pitFireTeam.Log.LogWarning($"[UI] Teammate gear preview request {request.Status}: {request.Exception}");
+                                yield break;
+                            }
+
+                            var result = TeammateProfileRequest.Read(request.Result, profile.AccountId);
+                            if (result == null)
+                            {
+                                pitFireTeam.Log.LogWarning($"[UI] Invalid teammate gear preview for '{profile.AccountId}'.");
+                                yield break;
+                            }
+
+                            ApplyPlayerVisualization(profile, inventoryController, window, result);
+                            yield break;
+                        }
+                        if (Time.unscaledTime >= deadline)
+                        {
+                            pitFireTeam.Log.LogWarning($"[UI] Teammate gear preview timed out for '{profile.AccountId}'.");
+                            yield break;
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        Modules.Logger.LogError($"[UI] Failed to refresh teammate gear preview: {ex}");
+                        yield break;
+                    }
+                    yield return null;
+                }
+            }
+        }
+
+        private static void ApplyPlayerVisualization(ResultProfile profile, InventoryController inventoryController,
+            InventoryPlayerModelWithStatsWindow window, OtherPlayerProfileDescriptor updated)
+        {
+            InventoryEquipment refreshedEquipment = updated.Equipment.ToEquipment();
+            PlayerVisualRepresentation visual = profile.PlayerVisualRepresentation;
+            visual.Info.Nickname = updated.Info?.Nickname ?? visual.Info.Nickname;
+            visual.Info.Side = updated.Info?.Side ?? visual.Info.Side;
+            visual.Customization[EBodyModelPart.Head] = updated.Customization[EBodyModelPart.Head];
+            visual.Customization[EBodyModelPart.Body] = updated.Customization[EBodyModelPart.Body];
+            visual.Customization[EBodyModelPart.Feet] = updated.Customization[EBodyModelPart.Feet];
+            visual.Customization[EBodyModelPart.Hands] = updated.Customization[EBodyModelPart.Hands];
+            profile.Equipment = refreshedEquipment;
+            visual.Equipment = refreshedEquipment;
+
+            PlayerModelView playerModelView = window._playerModelView;
+            if (playerModelView?.gameObject.activeSelf == true)
+            {
+                playerModelView.Close();
+            }
+
+            window.ShowPreview(visual, inventoryController);
+            Modules.Logger.LogInfo("[UI] Teammate gear preview refreshed.");
         }
     }
 }

@@ -18,12 +18,8 @@ public static class FriendlyTeammateRegeneration
     {
         var config = globals.Configuration;
         var body = config.Health.Effects.Regeneration.BodyHealth;
-        var values = new Dictionary<string, double>
-        {
-            ["Head"] = body.Head.Value, ["Chest"] = body.Chest.Value, ["Stomach"] = body.Stomach.Value,
-            ["LeftArm"] = body.LeftArm.Value, ["RightArm"] = body.RightArm.Value,
-            ["LeftLeg"] = body.LeftLeg.Value, ["RightLeg"] = body.RightLeg.Value
-        };
+        var values = FriendlyTeammateTreatmentPricing.BodyParts.ToDictionary(
+            part => part, part => body.GetValueOrDefault(part)?.Value ?? 0d);
         bool powered = player.Hideout?.Areas?.Any(area => area.Type == HideoutAreas.Generator && area.Active == true) == true;
         double bonus = (player.Bonuses ?? []).Where(b => b.Type == BonusType.HealthRegeneration && (b.IsPassive == true || powered))
             .DistinctBy(b => b.Id).Sum(b => b.Value ?? 0);

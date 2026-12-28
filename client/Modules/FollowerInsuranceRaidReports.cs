@@ -1,11 +1,12 @@
+using System.Text.Json.Nodes;
+using System.Text.Json;
+using pitTeam.Utils;
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.IO;
 using System.Threading.Tasks;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
-using SPT.Common.Http;
+using SPTushonka.Common.Http;
 
 namespace pitTeam.Modules
 {
@@ -41,8 +42,8 @@ namespace pitTeam.Modules
                 try
                 {
                     string response = RequestHandler.PostJson(route, Json);
-                    var body = JObject.Parse(response);
-                    if (body["err"]?.Value<int?>() != 0)
+                    var body = JsonNode.Parse(response);
+                    if (body["err"]?.GetValue<int>() != 0)
                         throw new InvalidOperationException("Post-raid report response was not successful.");
                     Finished.TrySetResult(true);
                     return response;
@@ -84,11 +85,10 @@ namespace pitTeam.Modules
                 Current.Reports.Add(report);
                 try
                 {
-                    using var reader = new JsonTextReader(new StringReader(json)) { DateParseHandling = DateParseHandling.None };
-                    var body = JObject.Load(reader);
+                    var body = JsonNode.Parse(json)!.AsObject();
                     body["InsuranceServerId"] = Current.ServerId;
                     body["InsuranceReportId"] = report.Id;
-                    report.Json = body.ToString(Formatting.None);
+                    report.Json = body.ToJsonString();
                 }
                 catch (Exception ex)
                 {
@@ -120,7 +120,7 @@ namespace pitTeam.Modules
                     await Task.WhenAll(reports.Select(report => report.Finished.Task));
                     bool failed;
                     lock (Gate) failed = raid.Failed || raid.Reports.Count != reports.Length;
-                    string json = JsonConvert.SerializeObject(new
+                    string json = GameJson.Serialize(new
                     {
                         InsuranceServerId = raid.ServerId,
                         ReportIds = reports.Select(report => report.Id).ToArray(),

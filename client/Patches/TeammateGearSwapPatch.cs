@@ -1,3 +1,4 @@
+using Il2CppInterop.Runtime;
 using System;
 using System.Reflection;
 using System.Collections.Generic;
@@ -10,13 +11,50 @@ using EFT.UI;
 using EFT.UI.DragAndDrop;
 using HarmonyLib;
 using pitTeam.Modules;
-using SPT.Reflection.Patching;
+using SPTushonka.Reflection.Patching;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
 namespace pitTeam.Patches
 {
+    internal sealed class GearSwapDraftTransactionPatch : ModulePatch
+    {
+        protected override MethodBase GetTargetMethod() => AccessTools.DeclaredMethod(typeof(ItemController),
+            nameof(ItemController.RunNetworkTransaction), new[] { typeof(IOperationResult), typeof(Callback) });
+
+        [PatchPrefix]
+        private static bool Prefix(ItemController __instance, IOperationResult __0, Callback __1)
+        {
+            var draft = GearSwapInventoryController.ResolveDraft(__instance);
+            if (draft == null) return true;
+            var result = draft.RunDraftTransaction(__0);
+            __1?.Invoke(result);
+            return false;
+        }
+    }
+
+    // EFT 48982 inlines RunNetworkTransaction in this grid drop helper. Intercept
+    // the caller and skip its native transaction only for an active draft.
+    internal sealed class GearSwapDraftGridPatch : ModulePatch
+    {
+        protected override MethodBase GetTargetMethod() => AccessTools.DeclaredMethod(typeof(GridView),
+            nameof(GridView.Method_Private_Task_IOperationResult_0), new[] { typeof(IOperationResult) });
+
+        [PatchPrefix]
+        private static bool GridPrefix(GridView __instance, IOperationResult __0,
+            ref Il2CppSystem.Threading.Tasks.Task __result)
+        {
+            if (TeammateGearSwap.Current == null) return true;
+            var draft = GearSwapInventoryController.ResolveDraft(__instance._itemController);
+            if (draft == null) return true;
+
+            var result = draft.RunDraftTransaction(__0);
+            __result = Il2CppSystem.Threading.Tasks.Task.FromResult<IResult>(result);
+            return false;
+        }
+    }
+
     internal sealed class GearSwapPanelPatch : ModulePatch
     {
         private static readonly Dictionary<ComplexStashPanel, Action> Cleanup = new Dictionary<ComplexStashPanel, Action>();
@@ -51,7 +89,7 @@ namespace pitTeam.Patches
             var equipmentPanel = panel._lootPanel.GetComponentInChildren<EquipmentTab>(true);
             var helmet = equipmentPanel?.GetSlotView(EquipmentSlot.Headwear)?.transform as RectTransform;
             GameObject buttonObject = null;
-            Canvas.WillRenderCanvases positionButton = null;
+            Action positionButton = null;
             Cleanup[panel] = () =>
             {
                 if (positionButton != null) Canvas.willRenderCanvases -= positionButton;
@@ -59,7 +97,7 @@ namespace pitTeam.Patches
             };
             float buttonHeight = Mathf.Max(30f, panel._containerName.fontSize + 12f);
 
-            buttonObject = new GameObject("pitFireTeam_SwapGearApply", typeof(RectTransform), typeof(LayoutElement));
+            buttonObject = new GameObject("pitFireTeam_SwapGearApply", Il2CppType.Of<RectTransform>(), Il2CppType.Of<LayoutElement>());
             buttonObject.transform.SetParent(header.parent, false);
             buttonObject.GetComponent<LayoutElement>().ignoreLayout = true;
             var rect = (RectTransform)buttonObject.transform;
@@ -140,7 +178,7 @@ namespace pitTeam.Patches
             progressRect.sizeDelta = new Vector2(24f, 24f);
             progressRect.localScale = Vector3.one;
             foreach (var graphic in progress.GetComponentsInChildren<Graphic>(true)) graphic.raycastTarget = false;
-            notice = new GameObject("TransferNotice", typeof(RectTransform), typeof(Image));
+            notice = new GameObject("TransferNotice", Il2CppType.Of<RectTransform>(), Il2CppType.Of<Image>());
             notice.SetActive(false);
             notice.transform.SetParent(rect, false);
             var noticeRect = (RectTransform)notice.transform;
@@ -150,7 +188,7 @@ namespace pitTeam.Patches
             noticeRect.sizeDelta = new Vector2(440f, 48f);
             notice.GetComponent<Image>().color = new Color(0.05f, 0.05f, 0.04f, 0.95f);
             notice.GetComponent<Image>().raycastTarget = false;
-            var noticeLabel = new GameObject("Label", typeof(RectTransform), typeof(TextMeshProUGUI));
+            var noticeLabel = new GameObject("Label", Il2CppType.Of<RectTransform>(), Il2CppType.Of<TextMeshProUGUI>());
             noticeLabel.transform.SetParent(noticeRect, false);
             var noticeText = noticeLabel.GetComponent<TextMeshProUGUI>();
             noticeText.font = label.font;
@@ -211,11 +249,11 @@ namespace pitTeam.Patches
     {
         protected override MethodBase GetTargetMethod() => AccessTools.Method(typeof(ItemSpecificationPanel), nameof(ItemSpecificationPanel.GetModLockedState));
         [PatchPostfix]
-        private static void Postfix(Slot slot, ref KeyValuePair<EModLockedState, ModSlotView.TooltipData> __result)
+        private static void Postfix(Slot slot, ref Il2CppSystem.Collections.Generic.KeyValuePair<EModLockedState, ModSlotView.TooltipData> __result)
         {
             if (__result.Key != EModLockedState.RaidLock || !(slot.ContainedItem is ArmorPlate) ||
                 TeammateGearSwap.Current?.CanEditPlateSlot(slot) != true) return;
-            __result = new KeyValuePair<EModLockedState, ModSlotView.TooltipData>(EModLockedState.Unlocked,
+            __result = new Il2CppSystem.Collections.Generic.KeyValuePair<EModLockedState, ModSlotView.TooltipData>(EModLockedState.Unlocked,
                 new ModSlotView.TooltipData { ItemName = slot.ContainedItem.Name.Localized(null), Error = string.Empty });
         }
     }
@@ -269,7 +307,8 @@ namespace pitTeam.Patches
         [PatchPrefix]
         private static bool Prefix(ItemAddress to, ItemController controller, ref Error error, ref bool __result)
         {
-            if (!(controller is GearSwapInventoryController draft) ||
+            var draft = GearSwapInventoryController.ResolveDraft(controller);
+            if (draft == null ||
                 (draft.Session != null && !draft.Session.Applying && draft.Session.CanPlaceDraft(to))) return true;
             error = new ItemManipulator.ItemManuallyLockedError(to.Container.ParentItem);
             __result = false;

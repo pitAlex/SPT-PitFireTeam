@@ -249,7 +249,7 @@ internal static partial class Program
             player.Skills.Common = [];
             var baseRates = FriendlyTeammateRegeneration.Rates(player, globals);
             double loop = FriendlyTeammateRegeneration.LoopSeconds(globals);
-            float nativeHeadLoop = (float)globals.Configuration.Health.Effects.Regeneration.BodyHealth.Head.Value * (float)loop / 60f;
+            float nativeHeadLoop = (float)globals.Configuration.Health.Effects.Regeneration.BodyHealth["Head"].Value * (float)loop / 60f;
             Check(Math.Abs(baseRates["Head"] - nativeHeadLoop / loop) < 1e-9, "base rate mirrors native per-part per-loop float arithmetic");
             Check(baseRates["Chest"] != baseRates["Head"], "body parts retain their distinct native rates");
             var bonusId = new MongoId();

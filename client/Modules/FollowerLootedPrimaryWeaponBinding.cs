@@ -12,17 +12,33 @@ namespace pitTeam.Modules
     {
         // Manual exchange can remove/replace occupied slots, unlike add-only loot acquisition.
         // Call only after inventory commit, with hands released and native weapon updates held.
-        internal static void ReconcileExchangedEquipment(BotOwner bot)
+        internal static Weapon ReconcileExchangedEquipment(BotOwner bot)
         {
             var manager = bot.WeaponManager;
-            var equipment = bot.GetPlayer.InventoryController.Inventory.Equipment;
+            var inventory = bot.GetPlayer.InventoryController;
+            var equipment = inventory.Inventory.Equipment;
             EquipmentSlot? main = null;
+            var bestPriority = DrawPriority.None;
             foreach (EquipmentSlot slot in new[] { EquipmentSlot.FirstPrimaryWeapon, EquipmentSlot.SecondPrimaryWeapon, EquipmentSlot.Holster })
             {
                 if (equipment.GetSlot(slot).ContainedItem is Weapon weapon)
                 {
-                    manager.info[slot] = new BotWeaponInfo(bot, weapon, slot, manager.ChangeToMode);
-                    if (main == null && !weapon.MissingVitalParts.Any()) main = slot;
+                    manager.info[slot] = new BotWeaponInfo(bot, weapon, slot, new System.Func<Weapon.EFireMode, bool>(manager.ChangeToMode));
+                    // A stored weapon needs a native record even when it cannot be drawn for combat.
+                    // Preserve slot order within each tier, including the all-empty reload fallback.
+                    if (bestPriority == DrawPriority.Loaded || weapon.MissingVitalParts.Any()) continue;
+                    var priority = DrawPriority.Damaged;
+                    if ((weapon.GetItemComponent<RepairableComponent>()?.Durability ?? 1f) > 0f)
+                    {
+                        var readiness = FollowerWeaponPrimaryReadiness.EvaluateActual(inventory, weapon);
+                        priority = readiness.InsertedContribution > 0 ? DrawPriority.Loaded :
+                            readiness.TotalContribution > 0 ? DrawPriority.Reloadable : DrawPriority.Empty;
+                    }
+                    if (priority > bestPriority)
+                    {
+                        main = slot;
+                        bestPriority = priority;
+                    }
                 }
                 else manager.info.Remove(slot);
             }
@@ -33,7 +49,10 @@ namespace pitTeam.Modules
             manager._currentWeaponInfo = manager.info[main.Value];
             manager.Selector._nextChangeTime = 0f;
             manager.Selector.IsWeaponReady = true;
+            return (Weapon)equipment.GetSlot(main.Value).ContainedItem;
         }
+
+        private enum DrawPriority { None, Damaged, Empty, Reloadable, Loaded }
 
         private const int SwitchMaxAttempts = 8;
         private const int TransientSwitchMaxAttempts = 40;
@@ -236,7 +255,7 @@ namespace pitTeam.Modules
                 readiness.ToDiagnosticString());
             inventory.RunNetworkTransaction(
                 moveResult.Value,
-                new Callback(result =>
+                new Action<Comfort.Common.IResult>(result =>
                 {
                     Weapon completedPrimary = bot.GetPlayer?.InventoryController?.Inventory?.Equipment
                         ?.GetSlot(EquipmentSlot.FirstPrimaryWeapon)?.ContainedItem as Weapon;
@@ -403,7 +422,7 @@ namespace pitTeam.Modules
                     bot,
                     weapon,
                     EquipmentSlot.FirstPrimaryWeapon,
-                    weaponManager.ChangeToMode);
+                    new System.Func<Weapon.EFireMode, bool>(weaponManager.ChangeToMode));
                 weaponManager.info[EquipmentSlot.FirstPrimaryWeapon] = mainInfo;
 
                 TryRegisterTrackedSupportWeapon(
@@ -514,7 +533,7 @@ namespace pitTeam.Modules
                 bot,
                 supportWeapon,
                 supportSlot,
-                weaponManager.ChangeToMode);
+                new System.Func<Weapon.EFireMode, bool>(weaponManager.ChangeToMode));
             weaponManager.info[supportSlot] = supportInfo;
             Logger.LogInfo(
                 $"[LootCommand][WeaponRegistration] follower='{bot.Profile?.Nickname ?? bot.ProfileId ?? "unknown"}' " +

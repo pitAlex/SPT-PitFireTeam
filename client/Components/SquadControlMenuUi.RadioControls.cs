@@ -1,3 +1,4 @@
+using Il2CppInterop.Runtime;
 using System;
 using System.Linq;
 using EFT.UI;
@@ -22,7 +23,7 @@ namespace pitTeam.Components
         private Toggle CreateLocationRadioControl(RectTransform parent, string label, bool interactable,
             ToggleGroup group, bool selected, Action onSelect)
         {
-            var host = new GameObject("pitFireTeam_LocationRadio", typeof(RectTransform), typeof(Image));
+            var host = new GameObject("pitFireTeam_LocationRadio", Il2CppType.Of<RectTransform>(), Il2CppType.Of<Image>());
             host.SetActive(false);
             host.transform.SetParent(parent, false);
             Stretch(host.GetComponent<RectTransform>());
@@ -95,7 +96,7 @@ namespace pitTeam.Components
             var background = (Image)radio.targetGraphic;
             background.sprite = fallbackRadioCircle;
             background.color = new Color(0.72f, 0.71f, 0.66f, 1f);
-            var well = new GameObject("RadioWell", typeof(RectTransform), typeof(Image));
+            var well = new GameObject("RadioWell", Il2CppType.Of<RectTransform>(), Il2CppType.Of<Image>());
             well.transform.SetParent(background.transform, false);
             well.transform.SetAsFirstSibling();
             var wellRect = (RectTransform)well.transform;
@@ -114,6 +115,8 @@ namespace pitTeam.Components
 
         private sealed class LocationRadioClickController : MonoBehaviour, IPointerClickHandler
         {
+            public LocationRadioClickController(System.IntPtr pointer) : base(pointer) { }
+
             public Toggle Radio;
             public void OnPointerClick(PointerEventData eventData)
             {

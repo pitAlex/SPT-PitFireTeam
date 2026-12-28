@@ -1,8 +1,9 @@
 using EFT;
 using EFT.InventoryLogic;
 using EFT.UI;
+using EFT.UI.DragAndDrop;
 using HarmonyLib;
-using SPT.Reflection.Patching;
+using SPTushonka.Reflection.Patching;
 using System;
 using System.Collections.Generic;
 using System.Reflection;
@@ -220,11 +221,116 @@ namespace pitTeam.Patches
         }
 
         [PatchPostfix]
-        private static void PatchPostfix(InventoryEquipment equipment)
+        private static void PatchPostfix(ContainersPanel __instance, ItemContext parentContext,
+            InventoryEquipment equipment, InventoryController inventoryController,
+            SkillManager skills, EFT.UI.Insurance.InsuranceCompany insurance, bool inRaid)
         {
+            if (inRaid && equipment != null && inventoryController != null &&
+                GamePlayerOwner.MyPlayer is { } player && player.Side != EPlayerSide.Savage &&
+                player.InventoryController?.Pointer == inventoryController.Pointer &&
+                inventoryController.Inventory?.Equipment?.Pointer == equipment.Pointer)
+            {
+                EnsurePlayerPouch(__instance, parentContext, equipment, inventoryController, skills, insurance);
+                EnsurePlayerSpecialSlots(__instance, equipment);
+                return;
+            }
             if (TeammateCorpseLootGuard.IsTeammateCorpseEquipment(equipment))
             {
                 TeammateCorpseLootGuard.MarkCorpseEquipmentVisible(equipment);
+            }
+        }
+
+        // Repair only the live player's panel. Never change inventory ownership,
+        // global visibility rules, corpse slots or either side of an exchange.
+        private static void EnsurePlayerSpecialSlots(ContainersPanel panel, InventoryEquipment equipment)
+        {
+            try
+            {
+                var pockets = equipment.GetSlot(EquipmentSlot.Pockets);
+                var item = pockets?.ContainedItem?.TryCast<CompoundItem>();
+                if (item?.Slots == null || pockets.Deleted || panel._slotViews == null ||
+                    !panel._slotViews.TryGetValue(EquipmentSlot.Pockets, out var slotView)) return;
+
+                var view = slotView?.TryCast<SearchableSlotView>();
+                if (view == null || view.Slot?.Pointer != pockets.Pointer || view._specSlotsPanel == null) return;
+
+                bool hasSpecialSlots = false;
+                foreach (var slot in item.Slots)
+                {
+                    if (slot == null || slot.Deleted || !slot.IsSpecial) continue;
+                    hasSpecialSlots = true;
+                    break;
+                }
+                if (!hasSpecialSlots) return;
+
+                // Special slots are children of Pockets. Creating them twice would
+                // duplicate both the slot views and their native subscriptions.
+                bool HasBoundSlots()
+                {
+                    foreach (var child in view._specSlotsPanel.GetComponentsInChildren<SlotView>(true))
+                    {
+                        var slot = child?.Slot;
+                        if (slot?.IsSpecial == true && slot.ParentItem?.Pointer == item.Pointer) return true;
+                    }
+                    return false;
+                }
+
+                // Reuse EFT's normal bindings, layout and disposal on panel close.
+                bool missing = !HasBoundSlots();
+                if (missing)
+                {
+                    view._showSlots = true;
+                    view.CreateSlots(item);
+                    if (!HasBoundSlots())
+                    {
+                        Logger.LogError("[Inventory] Native pocket view did not bind player special slots.");
+                        return;
+                    }
+                }
+                var special = view._specSlotsPanel.gameObject;
+                if (!missing && special.activeSelf) return;
+                if (!special.activeSelf) special.SetActive(true);
+                Logger.LogInfo($"[Inventory] Restored {(missing ? "missing" : "hidden")} player special slots.");
+            }
+            catch (Exception ex)
+            {
+                Logger.LogError($"[Inventory] Failed to restore player special slots: {ex}");
+            }
+        }
+
+        private static void EnsurePlayerPouch(ContainersPanel panel, ItemContext context,
+            InventoryEquipment equipment, InventoryController controller, SkillManager skills,
+            EFT.UI.Insurance.InsuranceCompany insurance)
+        {
+            const EquipmentSlot slotName = EquipmentSlot.SecuredContainer;
+            EFT.UI.DragAndDrop.SlotView created = null;
+            try
+            {
+                var slot = equipment.GetSlot(slotName);
+                var views = panel._slotViews;
+                if (slot == null || slot.Deleted || slot.ContainedItem == null ||
+                    views == null || panel._slotViewsContainer == null) return;
+                if (views.TryGetValue(slotName, out var existing) && existing != null)
+                {
+                    if (!existing.gameObject.activeSelf)
+                    {
+                        existing.gameObject.SetActive(true);
+                        Logger.LogInfo("[Inventory] Restored hidden player pouch view.");
+                    }
+                    return;
+                }
+
+                created = panel.InstantiateSlotView(slotName);
+                created.transform.SetParent(panel._slotViewsContainer, false);
+                created.Show(slot, context, controller, ItemUiContext.Instance, skills, insurance, false);
+                views[slotName] = created;
+                created = null; // ContainersPanel.Close owns it from here.
+                Logger.LogInfo("[Inventory] Restored missing player pouch view.");
+            }
+            catch (Exception ex)
+            {
+                if (created != null) UnityEngine.Object.Destroy(created.gameObject);
+                Logger.LogError($"[Inventory] Failed to restore player pouch view: {ex}");
             }
         }
     }

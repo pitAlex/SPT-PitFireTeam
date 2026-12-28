@@ -80,9 +80,24 @@ namespace pitTeam.Utils
                    !FollowerMedical.IsUsingMedical(bot) && !TeammateGearSwap.Protects(bot.GetPlayer);
         }
 
-        internal static void RecoverPeacefulProne(BotOwner bot, BotFollowerPlayer? follower)
+        internal static void RecoverPeacefulPosture(BotOwner bot, BotFollowerPlayer? follower, bool preserveAim = false)
         {
-            if (bot.BotLay?.IsLay == true && CanRecoverPeacefulPosture(bot, follower))
+            bool prone = bot.BotLay?.IsLay == true;
+            var weapon = bot.WeaponManager;
+            var firearm = preserveAim ? null : weapon?.ShootController;
+            bool releaseAim = firearm?.IsAiming == true && weapon?.Reload?.Reloading != true &&
+                              weapon?.Selector?.IsChanging != true;
+            if ((!prone && !releaseAim) || !CanRecoverPeacefulPosture(bot, follower))
+            {
+                return;
+            }
+
+            // EndShoot releases the trigger, but the sights have their own state.
+            if (releaseAim)
+            {
+                firearm!.SetAim(false);
+            }
+            if (prone)
             {
                 bot.BotLay.GetUp(false);
             }

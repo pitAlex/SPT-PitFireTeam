@@ -192,7 +192,7 @@ public partial class FriendlyTeammateService
             item.Key?.SetEquals(["Sessions", "Pmc"]) == true)?.Value ?? 0;
         bool free = price.TrialLevels > 0 && player.Info?.Level <= price.TrialLevels && price.TrialRaids > 0 && raids <= price.TrialRaids;
         return FriendlyTeammateTreatmentPricing.Calculate(FriendlyTeammateTreatmentPricing.MissingHealth(health),
-            (float)price.HealthPointPrice, (float)(traderHelper.GetLoyaltyLevel(Traders.THERAPIST, player).HealPriceCoefficient ?? 100),
+            (float)price.HealthPointPrice, (float)traderHelper.GetLoyaltyLevel(Traders.THERAPIST, player).HealPriceCoefficient,
             trader.LoyaltyLevel ?? 1, level, (float)bonus.HealthRestoreDiscount, (float)bonus.HealthRestoreTraderDiscount, free);
     }
 
