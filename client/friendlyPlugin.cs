@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using BepInEx;
 using BepInEx.Configuration;
+using BepInEx.Unity.IL2CPP.Configuration;
 using BepInEx.Logging;
 using BepInEx.Unity.IL2CPP;
 using BepInEx.Unity.IL2CPP.Utils.Collections;
@@ -365,8 +366,6 @@ namespace pitTeam
             FollowerLayerRegistry.Init();
 
             var harmony = new Harmony("xyz.pit.fireteam");
-            OrbitCompatibility.PatchIfInstalled(harmony);
-            AILimitCompatibility.PatchIfInstalled(harmony);
 
             // bot patches to help with various scenarios while being a follower of the player
             new BotDefaultPlayerChancePatch().Enable();
@@ -388,7 +387,9 @@ namespace pitTeam
             new BotOwnerIsFolowerPatch().Enable();
             new BotOwnerManualUpdatePatch().Enable();
             new BotOwnerActivatePatch().Enable();
+            new FollowerFoundInRaidPatch().Enable();
             new FollowerHumanPatrolChooserPatch().Enable();
+            new FollowerNativeBrainActivationPatch().Enable();
             new FollowerRogueStationaryInitializationPatch().Enable();
             new SessionLoadBotsEnglishVoicePatch().Enable();
             new LootPatrolActiveLayerListPatch().Enable();
@@ -398,7 +399,13 @@ namespace pitTeam
             new AdvAssaultTargetFollowerGuardPatch().Enable();
             new PatrolDataFollowerUpdateGuardPatch().Enable();
             new AvoidDangerFollowerGuardPatch().Enable();
-            FollowerTripwireAwarenessPatch.Apply(harmony);
+            new FollowerTripwireCollisionPatch().Enable();
+            new FollowerTripwireActivationPatch().Enable();
+            new FollowerTripwirePinSoundPatch().Enable();
+            new FollowerTripwireKnownGrenadePatch().Enable();
+            new FollowerNightVisionActivatePatch().Enable();
+            new FollowerNightVisionOnPatch().Enable();
+            new FollowerNightVisionOffPatch().Enable();
             new PmcBearCombatLayerSuppressionPatch().Enable();
             new PmcUsecCombatLayerSuppressionPatch().Enable();
             new PmcFlankCombatLayerSuppressionPatch().Enable();
@@ -521,7 +528,6 @@ namespace pitTeam
             new FollowerHazardMovementPatch().Enable();
             new FollowerBarbedWireContactPatch().Enable();
             new FollowerLethalPoisonImmunityPatch().Enable();
-            new FollowerStimulatorSelectionPatch().Enable();
             new FollowerStimulatorUsePatch().Enable();
             new FollowerFirstAidMinimumHealthPatch().Enable();
             new FollowerFirstAidFracturePatch().Enable();
@@ -636,7 +642,6 @@ namespace pitTeam
             new OtherPlayerProfileScreenPatch().Enable();
             new TeammateClothingTooltipEnterPatch().Enable();
             new TeammateClothingTooltipExitPatch().Enable();
-            OtherPlayerProfileScreenPatch.PatchInterfaceBackport(harmony);
             new ArmBandPreviewBodyFallbackPatch().Enable();
             new OtherPlayerProfileScreenClosePatch().Enable();
             new OtherPlayerProfileScreenPatch.TreatmentMedkitActivePatch().Enable();
@@ -672,7 +677,6 @@ namespace pitTeam
                 // Only the legacy managed grenade planner reads HaveGrenade.
                 // Native callers inline it and share its body with loading operations.
                 new FollowerGrenadeAvailabilityPatch().Enable();
-                SAINPatch.PatchSAINIfInstalled(harmony);
             }
             lifecycle = AddComponent<FireTeamLifecycle>();
             lifecycle.Bind(this);

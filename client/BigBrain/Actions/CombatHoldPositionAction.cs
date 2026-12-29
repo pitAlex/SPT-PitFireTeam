@@ -5,6 +5,8 @@ using pitTeam.Modules;
 using pitTeam.Utils;
 using System.Collections;
 using UnityEngine;
+using Il2CppInterop.Runtime.Injection;
+using System;
 
 namespace pitTeam.BigBrain.Actions
 {
@@ -157,8 +159,13 @@ namespace pitTeam.BigBrain.Actions
             TopLeft,
         }
 
-        public EnemyFacingHoldLogic(BotOwner botOwner) : base(botOwner)
+        public EnemyFacingHoldLogic(IntPtr pointer) : base(pointer) { }
+
+        public EnemyFacingHoldLogic(BotOwner botOwner)
+            : base(ClassInjector.DerivedConstructorPointer<EnemyFacingHoldLogic>())
         {
+            ClassInjector.DerivedConstructorBody(this);
+            ClassInjector.InvokeBaseConstructor<HoldPosition>(this, botOwner);
         }
 
         public override void Look()

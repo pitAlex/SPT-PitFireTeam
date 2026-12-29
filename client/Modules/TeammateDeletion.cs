@@ -140,7 +140,8 @@ namespace pitTeam.Modules
 
 namespace pitTeam.Patches
 {
-    // EFT 5 inlines RemoveFromFriendsList in both native chat paths.
+    // EFT 5 inlines RemoveFromFriendsList in both native chat paths, so the stock
+    // guard is also routed from the context-menu interaction patch in SocialPatch.cs.
     internal sealed class TeammateChatDeletionPatch : ModulePatch
     {
         protected override MethodBase GetTargetMethod() => AccessTools.Method(

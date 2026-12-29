@@ -59,63 +59,6 @@ namespace pitTeam.Modules
         private static FieldInfo orbitLootHandlerBotField;
         private static bool patchAttempted;
 
-        public static void PatchIfInstalled(Harmony harmony)
-        {
-            if (!pitFireTeam.LegacyOptionalModHooksEnabled || patchAttempted)
-            {
-                return;
-            }
-
-            patchAttempted = true;
-            if (!IL2CPPChainloader.Instance.Plugins.ContainsKey(OrbitPluginId))
-            {
-                return;
-            }
-
-            try
-            {
-                orbitLayerType = Type.GetType(OrbitLayerTypeName, false);
-                orbitManagerType = Type.GetType(OrbitManagerTypeName, false);
-                orbitRosterType = Type.GetType(OrbitRosterTypeName, false);
-                orbitLootHandlerType = Type.GetType(OrbitLootHandlerTypeName, false);
-                orbitLootHandlerBotField = orbitLootHandlerType != null
-                    ? AccessTools.Field(orbitLootHandlerType, "_bot")
-                    : null;
-
-                if (orbitLayerType == null || orbitManagerType == null || orbitRosterType == null)
-                {
-                    Logger.LogError("ORBIT is installed, but its follower compatibility types could not be resolved");
-                    return;
-                }
-
-                ConstructorInfo constructor = AccessTools.Constructor(
-                    orbitLayerType,
-                    new[] { typeof(BotOwner), typeof(int) });
-                MethodInfo isActive = AccessTools.Method(orbitLayerType, "IsActive");
-
-                if (constructor == null || isActive == null)
-                {
-                    Logger.LogError("ORBIT is installed, but OrbitBrainLayer constructor/IsActive could not be resolved");
-                    return;
-                }
-
-                harmony.Patch(
-                    constructor,
-                    postfix: new HarmonyMethod(AccessTools.Method(typeof(OrbitCompatibility), nameof(OrbitLayerConstructorPostfix))));
-                harmony.Patch(
-                    isActive,
-                    prefix: new HarmonyMethod(AccessTools.Method(typeof(OrbitCompatibility), nameof(OrbitLayerIsActivePrefix))));
-
-                PatchOrbitLootHandler(harmony);
-                Logger.LogInfo("ORBIT follower compatibility enabled");
-            }
-            catch (Exception ex)
-            {
-                Logger.LogError("Failed to install ORBIT follower compatibility");
-                Logger.LogError(ex);
-            }
-        }
-
         public static void ClaimFollower(BotOwner bot)
         {
             if (!pitFireTeam.LegacyOptionalModHooksEnabled || bot == null ||
@@ -126,30 +69,6 @@ namespace pitTeam.Modules
 
             ClaimedFollowers.GetValue(bot, _ => new FollowerMarker());
             TryDetachFollower(bot);
-        }
-
-        private static void PatchOrbitLootHandler(Harmony harmony)
-        {
-            if (orbitLootHandlerType == null)
-            {
-                return;
-            }
-
-            MethodInfo startLooting = AccessTools.Method(orbitLootHandlerType, "StartLooting");
-            if (startLooting != null)
-            {
-                harmony.Patch(
-                    startLooting,
-                    prefix: new HarmonyMethod(AccessTools.Method(typeof(OrbitCompatibility), nameof(OrbitLootStartPrefix))));
-            }
-
-            MethodInfo unfreeze = AccessTools.Method(orbitLootHandlerType, "UnfreezeBotAfterLootSession");
-            if (unfreeze != null)
-            {
-                harmony.Patch(
-                    unfreeze,
-                    prefix: new HarmonyMethod(AccessTools.Method(typeof(OrbitCompatibility), nameof(OrbitLootUnfreezePrefix))));
-            }
         }
 
         private static void OrbitLayerConstructorPostfix(object __instance, BotOwner __0)

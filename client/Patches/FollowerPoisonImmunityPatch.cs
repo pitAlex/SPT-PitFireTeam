@@ -33,12 +33,12 @@ namespace pitTeam.Patches
             FollowerPoisonImmunityPatch.Prefix(__instance, ref __result);
     }
 
-    internal class FollowerStimulatorSelectionPatch : ModulePatch
+    // EFT 5 inlines BotStimulators.FindMeds into the health-system buff activation,
+    // so the antidote filter runs from the apply path instead of the selection path.
+    internal static class FollowerStimulatorSelectionPatch
     {
         private static bool reported;
-        protected override MethodBase GetTargetMethod() => AccessTools.Method(typeof(BotStimulators), nameof(BotStimulators.FindMeds));
 
-        [PatchPostfix]
         internal static void FilterAntidotes(BotStimulators __instance)
         {
             if (!BossPlayers.IsFollower(__instance?._owner) || __instance._stimulator == null ||

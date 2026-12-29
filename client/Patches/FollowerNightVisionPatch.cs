@@ -1,3 +1,4 @@
+using EFT;
 using EFT.InventoryLogic;
 using HarmonyLib;
 using pitTeam.Modules;
@@ -11,23 +12,26 @@ namespace pitTeam.Patches
 {
     internal class FollowerNightVisionActivatePatch : ModulePatch
     {
+        // EFT 5 inlines BotNightVisionData.Activate into the bot activation path,
+        // so the initialization has to run from the owner that calls it.
         protected override MethodBase GetTargetMethod()
         {
-            return AccessTools.Method(typeof(BotNightVisionData), nameof(BotNightVisionData.Activate));
+            return AccessTools.Method(typeof(BotOwner), nameof(BotOwner.Activate));
         }
 
         [PatchPrefix]
-        private static bool PatchPrefix(BotNightVisionData __instance)
+        private static bool PatchPrefix(BotOwner __instance)
         {
-            if (__instance?._owner == null || !BossPlayers.IsFollower(__instance._owner))
+            BotNightVisionData? nightVisionData = __instance?.NightVision;
+            if (nightVisionData?._owner == null || !BossPlayers.IsFollower(nightVisionData._owner))
             {
                 return true;
             }
 
             try
             {
-                __instance._slotHeadwear = __instance._owner.GetPlayer?.InventoryController?.Inventory?.Equipment?.GetSlot(EquipmentSlot.Headwear);
-                if (__instance._slotHeadwear?.ContainedItem is not CompoundItem headwear)
+                nightVisionData._slotHeadwear = nightVisionData._owner.GetPlayer?.InventoryController?.Inventory?.Equipment?.GetSlot(EquipmentSlot.Headwear);
+                if (nightVisionData._slotHeadwear?.ContainedItem is not CompoundItem headwear)
                 {
                     return false;
                 }
@@ -38,13 +42,13 @@ namespace pitTeam.Patches
                     return false;
                 }
 
-                __instance.HaveNightVision = true;
-                __instance.NightVisionItem = nightVision;
-                __instance.TradableItem = nightVision.Item;
-                __instance._nightVisionAtPocket = false;
-                __instance._stopTryingMove = false;
-                __instance._nextTimeCheck = Time.time + 10f;
-                __instance.CheckWhatIWant();
+                nightVisionData.HaveNightVision = true;
+                nightVisionData.NightVisionItem = nightVision;
+                nightVisionData.TradableItem = nightVision.Item;
+                nightVisionData._nightVisionAtPocket = false;
+                nightVisionData._stopTryingMove = false;
+                nightVisionData._nextTimeCheck = Time.time + 10f;
+                nightVisionData.CheckWhatIWant();
             }
             catch (Exception ex)
             {

@@ -3,6 +3,7 @@ using HarmonyLib;
 using SPTushonka.Reflection.Patching;
 using System;
 using System.Reflection;
+#if DEBUG
 
 namespace pitTeam.Patches
 {
@@ -25,3 +26,4 @@ namespace pitTeam.Patches
         }
     }
 }
+#endif

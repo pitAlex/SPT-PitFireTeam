@@ -2,6 +2,8 @@ using DrakiaXYZ.BigBrain.Brains;
 using EFT;
 using pitTeam.Utils;
 using UnityEngine;
+using Il2CppInterop.Runtime.Injection;
+using System;
 
 namespace pitTeam.BigBrain.Actions
 {
@@ -78,8 +80,13 @@ namespace pitTeam.BigBrain.Actions
             private float nextThreatLookTime;
             private string? currentReason;
 
-            public FollowerGoToPointTacticalNode(BotOwner botOwner) : base(botOwner)
+            public FollowerGoToPointTacticalNode(IntPtr pointer) : base(pointer) { }
+
+            public FollowerGoToPointTacticalNode(BotOwner botOwner)
+                : base(ClassInjector.DerivedConstructorPointer<FollowerGoToPointTacticalNode>())
             {
+                ClassInjector.DerivedConstructorBody(this);
+                ClassInjector.InvokeBaseConstructor<GoToPointTacticalNode>(this, botOwner);
             }
 
             public void SetCurrentReason(string? reason)

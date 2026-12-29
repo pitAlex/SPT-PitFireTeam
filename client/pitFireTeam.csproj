@@ -12,6 +12,11 @@
         <Deterministic>true</Deterministic>
         <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
         <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+        <!-- SPT 5.x compile baseline. The interop packages are reference-only: the game ships the real ones. -->
+        <SptClientVersion>5.0.1</SptClientVersion>
+        <GameLibsVersion>1.3.5.1-48982.8</GameLibsVersion>
+        <BepInExIl2CppVersion>6.0.0-be.106</BepInExIl2CppVersion>
+        <BigBrainAssemblyPath Condition="'$(BigBrainAssemblyPath)' == ''">$(MSBuildProjectDirectory)/libs5/DrakiaXYZ-BigBrain.dll</BigBrainAssemblyPath>
     </PropertyGroup>
 
     <ItemGroup>
@@ -24,10 +29,28 @@
     </ItemGroup>
 
     <ItemGroup>
+        <PackageReference Include="BepInEx.Unity.IL2CPP" Version="$(BepInExIl2CppVersion)" IncludeAssets="compile" PrivateAssets="all" />
+        <PackageReference Include="EscapeFromTushonka.GameLibs" Version="$(GameLibsVersion)" PrivateAssets="all" />
+        <PackageReference Include="SPTushonka.Modules" Version="$(SptClientVersion)" IncludeAssets="compile" PrivateAssets="all" />
+        <Reference Include="DrakiaXYZ-BigBrain">
+            <HintPath>$(BigBrainAssemblyPath)</HintPath>
+            <Private>false</Private>
+        </Reference>
+    </ItemGroup>
+
+    <ItemGroup>
         <None Remove="libs\**\*" />
         <None Remove="libs4.1\**\*" />
         <None Include=".editorconfig" />
     </ItemGroup>
 
-    <Import Project="Spt5ClientReferences.props" />
+    <Target Name="ValidateBigBrainReference" BeforeTargets="ResolveReferences">
+        <Error Condition="!Exists('$(BigBrainAssemblyPath)')"
+               Text="BigBrain 2.0.0 was not found at $(BigBrainAssemblyPath). Set BigBrainAssemblyPath to its assembly." />
+        <GetAssemblyIdentity AssemblyFiles="$(BigBrainAssemblyPath)">
+            <Output TaskParameter="Assemblies" ItemName="BigBrainReferenceIdentity" />
+        </GetAssemblyIdentity>
+        <Error Condition="'%(BigBrainReferenceIdentity.Version)' != '2.0.0.0'"
+               Text="The SPT 5.x port requires BigBrain 2.0.0. %(BigBrainReferenceIdentity.Identity) is %(BigBrainReferenceIdentity.Version)." />
+    </Target>
 </Project>

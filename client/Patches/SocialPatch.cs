@@ -141,21 +141,25 @@ namespace pitTeam.Patches
 
     internal class FriendRequestAcceptAllRefreshPatch : ModulePatch
     {
+        // EFT 5 inlines AcceptAllFriendRequests into the chat panel's accept-all handler,
+        // so the refresh is scheduled from the handler the game really runs.
         protected override MethodBase GetTargetMethod()
         {
-            return AccessTools.Method(typeof(EFT.SocialNetwork), nameof(EFT.SocialNetwork.AcceptAllFriendRequests));
+            return AccessTools.Method(typeof(ChatFriendsRequestsPanel), "SendAcceptRequests");
         }
 
         [PatchPostfix]
-        private static async void PatchPostfix(Il2CppSystem.Threading.Tasks.Task __result)
+        private static void PatchPostfix()
+        {
+            RefreshAfterAcceptAll();
+        }
+
+        private static async void RefreshAfterAcceptAll()
         {
             try
             {
-                if (__result != null)
-                {
-                    await __result;
-                }
-
+                await Task.Delay(1000);
+                await new UnityThread();
                 SocialNetworkClassPatch.RefreshFriendsListAndSquadRoster();
             }
             catch (Exception ex)

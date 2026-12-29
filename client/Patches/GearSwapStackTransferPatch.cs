@@ -4,6 +4,8 @@ using EFT.InventoryLogic;
 using HarmonyLib;
 using pitTeam.Modules;
 using SPTushonka.Reflection.Patching;
+using Il2CppInterop.Runtime.Injection;
+using System;
 
 namespace pitTeam.Patches
 {
@@ -31,6 +33,15 @@ namespace pitTeam.Patches
 
         private sealed class DraftStackError : InventoryError
         {
+            public DraftStackError(IntPtr pointer) : base(pointer) { }
+
+            public DraftStackError()
+                : base(ClassInjector.DerivedConstructorPointer<DraftStackError>())
+            {
+                ClassInjector.DerivedConstructorBody(this);
+                ClassInjector.InvokeBaseConstructor<InventoryError>(this);
+            }
+
             public override string ToString() => pitFireTeam.GetSocialUiText("SwapGearMixedStacks");
         }
     }

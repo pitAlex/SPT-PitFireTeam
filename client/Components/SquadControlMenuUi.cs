@@ -1,6 +1,7 @@
 using Il2CppInterop.Runtime;
 using ChatShared;
 using BepInEx.Configuration;
+using BepInEx.Unity.IL2CPP.Configuration;
 using Comfort.Common;
 using EFT;
 using EFT.Communications;

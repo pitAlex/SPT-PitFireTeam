@@ -18,6 +18,7 @@ using UnityEngine.AI;
 
 using EventInfo = GlobalEventDispatcher.PhraseDelegateInfo;
 using GestusInfo = BotReceiverGestus;
+using Il2CppInterop.Runtime.Injection;
 
 namespace pitTeam.Components
 {
@@ -116,8 +117,11 @@ namespace pitTeam.Components
 
         public pitAIBossPlayer(IntPtr pointer) : base(pointer) { }
 
-        public pitAIBossPlayer(Player player, BotsController botsController) : base(player)
+        public pitAIBossPlayer(Player player, BotsController botsController)
+            : base(ClassInjector.DerivedConstructorPointer<pitAIBossPlayer>())
         {
+            ClassInjector.DerivedConstructorBody(this);
+            ClassInjector.InvokeBaseConstructor<AIBossPlayer>(this, player);
             realPlayer = player;
 
             aBossLogic = new AIBossPlayerLogic(player, this);
@@ -5554,8 +5558,11 @@ namespace pitTeam.Components
         private pitAIBossPlayer _aiplayer;
         public AIBossPlayerLogic(IntPtr pointer) : base(pointer) { }
 
-        public AIBossPlayerLogic(Player player, pitAIBossPlayer aiplayer) : base(null, null)
+        public AIBossPlayerLogic(Player player, pitAIBossPlayer aiplayer)
+            : base(ClassInjector.DerivedConstructorPointer<AIBossPlayerLogic>())
         {
+            ClassInjector.DerivedConstructorBody(this);
+            ClassInjector.InvokeBaseConstructor<BossBoar>(this, null, null);
             player.BeingHitAction += OnHit;
             _player = player;
             _aiplayer = aiplayer;

@@ -4,6 +4,8 @@ using pitTeam.Components;
 using pitTeam.Modules;
 using pitTeam.Utils;
 using UnityEngine;
+using Il2CppInterop.Runtime.Injection;
+using System;
 
 namespace pitTeam.BigBrain.Actions
 {
@@ -101,13 +103,18 @@ namespace pitTeam.BigBrain.Actions
             private readonly FollowerCombatFireOverlay fireOverlay;
             private string? currentReason;
 
+            public FollowerAttackMovingLogic(IntPtr pointer) : base(pointer) { }
+
             public FollowerAttackMovingLogic(
                 BotOwner botOwner,
                 FollowerCombatFireOverlay fireOverlay,
                 bool withSuppress,
                 bool autoCover,
-                bool forceThreatLookWhenShootable) : base(botOwner)
+                bool forceThreatLookWhenShootable)
+                : base(ClassInjector.DerivedConstructorPointer<FollowerAttackMovingLogic>())
             {
+                ClassInjector.DerivedConstructorBody(this);
+                ClassInjector.InvokeBaseConstructor<AttackMoving>(this, botOwner);
                 this.fireOverlay = fireOverlay;
                 this.withSuppress = withSuppress;
                 this.autoCover = autoCover;

@@ -341,7 +341,8 @@ namespace pitTeam.Patches
 
     internal sealed class GearSwapTabPatch : ModulePatch
     {
-        protected override MethodBase GetTargetMethod() => AccessTools.Method(typeof(TabGroup), nameof(TabGroup.SelectTab));
+        // EFT 5 calls TabGroup.SelectionChangedHandler instead of SelectTab.
+        protected override MethodBase GetTargetMethod() => AccessTools.Method(typeof(TabGroup), nameof(TabGroup.SelectionChangedHandler));
         [PatchPrefix]
         private static bool Prefix(Tab tab)
         {

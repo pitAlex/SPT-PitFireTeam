@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using Comfort.Common;
 using EFT;
@@ -7,13 +8,14 @@ using EFT.SynchronizableObjects;
 using EFT.Tripwire;
 using HarmonyLib;
 using pitTeam.Modules;
+using SPTushonka.Reflection.Patching;
 using UnityEngine;
 
 namespace pitTeam.Patches
 {
     internal static class FollowerTripwireAwarenessPatch
     {
-        private sealed class CollisionContext
+        internal sealed class CollisionContext
         {
             internal TripwireSynchronizableObject Wire = null!;
             internal BotOwner? TriggeringBot;
@@ -25,21 +27,7 @@ namespace pitTeam.Patches
         [ThreadStatic] private static TripwireSynchronizableObject? _activating;
         private static readonly ConditionalWeakTable<Grenade, HashSet<string>> KnownFollowers = new();
 
-        internal static void Apply(Harmony harmony)
-        {
-            harmony.Patch(AccessTools.Method(typeof(BaseTripwire), nameof(BaseTripwire.CollisionEnter)),
-                prefix: new HarmonyMethod(typeof(FollowerTripwireAwarenessPatch), nameof(BeginCollision)),
-                finalizer: new HarmonyMethod(typeof(FollowerTripwireAwarenessPatch), nameof(EndCollision)));
-            harmony.Patch(AccessTools.Method(typeof(TripwireSynchronizableObject), nameof(TripwireSynchronizableObject.ActivateGrenade)),
-                prefix: new HarmonyMethod(typeof(FollowerTripwireAwarenessPatch), nameof(BeginActivation)),
-                finalizer: new HarmonyMethod(typeof(FollowerTripwireAwarenessPatch), nameof(EndActivation)));
-            harmony.Patch(AccessTools.Method(typeof(TripwireSoundController), nameof(TripwireSoundController.PlayPinSound)),
-                postfix: new HarmonyMethod(typeof(FollowerTripwireAwarenessPatch), nameof(OnPinSound)));
-            harmony.Patch(AccessTools.Method(typeof(BotBewareGrenade), nameof(BotBewareGrenade.AddGrenadeDanger)),
-                prefix: new HarmonyMethod(typeof(FollowerTripwireAwarenessPatch), nameof(SkipKnownNotification)));
-        }
-
-        private static void BeginCollision(BaseTripwire __instance, Collider colliderComponent, out CollisionContext? __state)
+        internal static void BeginCollision(BaseTripwire __instance, Collider colliderComponent, out CollisionContext? __state)
         {
             __state = _collision;
             _collision = null;
@@ -59,15 +47,17 @@ namespace pitTeam.Patches
             }
         }
 
-        private static void EndCollision(CollisionContext? __state) => _collision = __state;
-        private static void BeginActivation(TripwireSynchronizableObject __instance, out TripwireSynchronizableObject? __state)
+        internal static void EndCollision(CollisionContext? __state) => _collision = __state;
+
+        internal static void BeginActivation(TripwireSynchronizableObject __instance, out TripwireSynchronizableObject? __state)
         {
             __state = _activating;
             _activating = __instance;
         }
-        private static void EndActivation(TripwireSynchronizableObject? __state) => _activating = __state;
 
-        private static void OnPinSound(TripwireSoundController __instance, Vector3 grenadePos)
+        internal static void EndActivation(TripwireSynchronizableObject? __state) => _activating = __state;
+
+        internal static void OnPinSound(TripwireSoundController __instance, Vector3 grenadePos)
         {
             try
             {
@@ -181,7 +171,60 @@ namespace pitTeam.Patches
             grenade != null && bot != null && BossPlayers.IsFollower(bot) &&
             KnownFollowers.TryGetValue(grenade, out var known) && known.Contains(bot.ProfileId);
 
-        private static bool SkipKnownNotification(BotBewareGrenade __instance, Grenade grenade) =>
+        internal static bool SkipKnownNotification(BotBewareGrenade __instance, Grenade grenade) =>
             !IsKnown(__instance._owner, grenade);
+    }
+
+    // SPT 5.x requires every Harmony patch to be a ModulePatch, so each tripwire hook
+    // is its own patch class instead of one runtime-patched group.
+
+    internal sealed class FollowerTripwireCollisionPatch : ModulePatch
+    {
+        protected override MethodBase GetTargetMethod() =>
+            AccessTools.Method(typeof(BaseTripwire), nameof(BaseTripwire.CollisionEnter));
+
+        [PatchPrefix]
+        private static void Prefix(BaseTripwire __instance, Collider colliderComponent,
+            out FollowerTripwireAwarenessPatch.CollisionContext? __state) =>
+            FollowerTripwireAwarenessPatch.BeginCollision(__instance, colliderComponent, out __state);
+
+        [PatchFinalizer]
+        private static void Finalizer(FollowerTripwireAwarenessPatch.CollisionContext? __state) =>
+            FollowerTripwireAwarenessPatch.EndCollision(__state);
+    }
+
+    internal sealed class FollowerTripwireActivationPatch : ModulePatch
+    {
+        protected override MethodBase GetTargetMethod() =>
+            AccessTools.Method(typeof(TripwireSynchronizableObject), nameof(TripwireSynchronizableObject.ActivateGrenade));
+
+        [PatchPrefix]
+        private static void Prefix(TripwireSynchronizableObject __instance,
+            out TripwireSynchronizableObject? __state) =>
+            FollowerTripwireAwarenessPatch.BeginActivation(__instance, out __state);
+
+        [PatchFinalizer]
+        private static void Finalizer(TripwireSynchronizableObject? __state) =>
+            FollowerTripwireAwarenessPatch.EndActivation(__state);
+    }
+
+    internal sealed class FollowerTripwirePinSoundPatch : ModulePatch
+    {
+        protected override MethodBase GetTargetMethod() =>
+            AccessTools.Method(typeof(TripwireSoundController), nameof(TripwireSoundController.PlayPinSound));
+
+        [PatchPostfix]
+        private static void Postfix(TripwireSoundController __instance, Vector3 grenadePos) =>
+            FollowerTripwireAwarenessPatch.OnPinSound(__instance, grenadePos);
+    }
+
+    internal sealed class FollowerTripwireKnownGrenadePatch : ModulePatch
+    {
+        protected override MethodBase GetTargetMethod() =>
+            AccessTools.Method(typeof(BotBewareGrenade), nameof(BotBewareGrenade.AddGrenadeDanger));
+
+        [PatchPrefix]
+        private static bool Prefix(BotBewareGrenade __instance, Grenade grenade) =>
+            FollowerTripwireAwarenessPatch.SkipKnownNotification(__instance, grenade);
     }
 }

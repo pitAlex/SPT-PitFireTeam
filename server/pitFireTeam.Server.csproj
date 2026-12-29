@@ -9,8 +9,8 @@
     <Version>1.2.0</Version>
     <OutputType>Library</OutputType>
     <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
-    <SptReferenceRoot Condition="'$(SptReferenceRoot)' == '' and '$(SptGameRoot)' != ''">$(SptGameRoot)/SPT_Runtime</SptReferenceRoot>
-    <SptReferenceRoot Condition="'$(SptReferenceRoot)' == ''">$(MSBuildProjectDirectory)/refs/5.0.0</SptReferenceRoot>
+    <!-- SPT 5.x compile baseline. Server packages come from nuget.org; SPT supplies the runtime copies. -->
+    <SptServerVersion>5.0.1</SptServerVersion>
   </PropertyGroup>
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
@@ -20,65 +20,18 @@
     <Compile Include="../shared/SelfDeterminationPolicy.cs" Link="Shared/SelfDeterminationPolicy.cs" />
     <Compile Include="../shared/GiveGearInvitePolicy.cs" Link="Shared/GiveGearInvitePolicy.cs" />
     <PackageReference Include="LiteDB" Version="5.0.21" />
-  </ItemGroup>
-  <ItemGroup>
-    <Reference Include="SPTarkov.Server.Web">
-      <HintPath>$(SptReferenceRoot)/SPTarkov.Server.Web.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-    <Reference Include="SPTarkov.Common">
-      <HintPath>$(SptReferenceRoot)/SPTarkov.Common.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-    <Reference Include="SPTarkov.DI">
-      <HintPath>$(SptReferenceRoot)/SPTarkov.DI.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-    <Reference Include="SPTarkov.Server.Core">
-      <HintPath>$(SptReferenceRoot)/SPTarkov.Server.Core.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-    <Reference Include="SemanticVersioning">
-      <HintPath>$(SptReferenceRoot)/SemanticVersioning.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-    <Reference Include="MudBlazor">
-      <HintPath>$(SptReferenceRoot)/MudBlazor.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-    <Reference Include="0Harmony">
-      <HintPath>$(SptReferenceRoot)/0Harmony.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
+    <!-- SPT ships 0Harmony.dll; compile against HarmonyX without copying it into the output. -->
+    <PackageReference Include="HarmonyX" Version="2.16.1" IncludeAssets="compile" PrivateAssets="all" />
+    <PackageReference Include="SPTushonka.Server.Core" Version="$(SptServerVersion)" IncludeAssets="compile" PrivateAssets="all" />
+    <PackageReference Include="SPTushonka.Server.Web" Version="$(SptServerVersion)" IncludeAssets="compile" PrivateAssets="all" />
+    <PackageReference Include="SPTushonka.DI" Version="$(SptServerVersion)" IncludeAssets="compile" PrivateAssets="all" />
+    <PackageReference Include="SPTushonka.Common" Version="$(SptServerVersion)" IncludeAssets="compile" PrivateAssets="all" />
   </ItemGroup>
   <ItemGroup>
     <Folder Include="Resources\" />
     <None Remove="refs\**\*" />
+    <!-- The language files and the courier avatar are read from the mod folder at runtime. -->
+    <Content Update="Resources\**\*" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Resources\avatars\**\*" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
-  <Target Name="ValidateSptReferences" BeforeTargets="ResolveReferences">
-    <ItemGroup>
-      <RequiredSptReference Include="$(SptReferenceRoot)/SPTarkov.Common.dll" />
-      <RequiredSptReference Include="$(SptReferenceRoot)/SPTarkov.DI.dll" />
-      <RequiredSptReference Include="$(SptReferenceRoot)/SPTarkov.Server.Core.dll" />
-      <RequiredSptReference Include="$(SptReferenceRoot)/SPTarkov.Server.Web.dll" />
-      <RequiredSptReference Include="$(SptReferenceRoot)/MudBlazor.dll" />
-      <RequiredSptReference Include="$(SptReferenceRoot)/0Harmony.dll" />
-      <RequiredSptReference Include="$(SptReferenceRoot)/SemanticVersioning.dll" />
-    </ItemGroup>
-    <Error
-      Condition="!Exists('%(RequiredSptReference.Identity)')"
-      Text="Required SPT 5.x server reference was not found: %(RequiredSptReference.Identity). Set SptGameRoot or SptReferenceRoot to the SPT 5.x installation or reference directory."
-    />
-    <!-- Prefer the oldest supported references for distribution builds. -->
-    <ItemGroup>
-      <SptAssemblyReference Include="$(SptReferenceRoot)/SPTarkov.*.dll" />
-    </ItemGroup>
-    <GetAssemblyIdentity AssemblyFiles="@(SptAssemblyReference)">
-      <Output TaskParameter="Assemblies" ItemName="SptReferenceIdentity" />
-    </GetAssemblyIdentity>
-    <Error
-      Condition="!$([System.String]::Copy('%(SptReferenceIdentity.Version)').StartsWith('5.'))"
-      Text="Expected SPT 5.x server references. %(SptReferenceIdentity.Identity) is %(SptReferenceIdentity.Version)."
-    />
-  </Target>
 </Project>

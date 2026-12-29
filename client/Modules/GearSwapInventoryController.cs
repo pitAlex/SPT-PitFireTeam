@@ -4,6 +4,7 @@ using Comfort.Common;
 using EFT;
 using EFT.InventoryLogic;
 using AbstractOperation = EFT.InventoryLogic.Operations.AbstractOperation;
+using Il2CppInterop.Runtime.Injection;
 
 namespace pitTeam.Modules
 {
@@ -13,7 +14,14 @@ namespace pitTeam.Modules
         private readonly Dictionary<AbstractOperation, GearSwapEdit> _pending = new Dictionary<AbstractOperation, GearSwapEdit>();
         internal TeammateGearSwap Session;
 
-        internal GearSwapInventoryController(Profile profile) : base(profile, true) { }
+        public GearSwapInventoryController(IntPtr pointer) : base(pointer) { }
+
+        internal GearSwapInventoryController(Profile profile)
+            : base(ClassInjector.DerivedConstructorPointer<GearSwapInventoryController>())
+        {
+            ClassInjector.DerivedConstructorBody(this);
+            ClassInjector.InvokeBaseConstructor<InventoryController>(this, profile, true);
+        }
 
         // IL2CPP allocates the native InventoryController base. A UI call can arrive
         // through a different managed wrapper, even though it targets our clone.
@@ -92,8 +100,13 @@ namespace pitTeam.Modules
         private sealed class DraftOperation : AbstractOperation
         {
             private readonly GearSwapInventoryController _owner;
-            internal DraftOperation(ushort id, GearSwapInventoryController owner) : base(id, owner)
+            public DraftOperation(IntPtr pointer) : base(pointer) { }
+
+            internal DraftOperation(ushort id, GearSwapInventoryController owner)
+                : base(ClassInjector.DerivedConstructorPointer<DraftOperation>())
             {
+                ClassInjector.DerivedConstructorBody(this);
+                ClassInjector.InvokeBaseConstructor<AbstractOperation>(this, id, owner);
                 _owner = owner;
             }
 
