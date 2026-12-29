@@ -71,6 +71,17 @@ namespace pitTeam.Patches
         protected override MethodBase GetTargetMethod() =>
             AccessTools.Method(typeof(BotFirstAid), nameof(BotFirstAid.FindDamagedPart));
 
+        [PatchPrefix]
+        private static void PatchPrefix(BotFirstAid __instance)
+        {
+            // The body part list is filled when the game activates the medical items. A
+            // follower the mod created never got that call, so the native lookup threw a
+            // NullReferenceException every frame and the follower stayed stuck in the
+            // healing pose without ever healing.
+            if (__instance == null) return;
+            Utils.FollowerMedicalSetup.EnsureFirstAid(__instance);
+        }
+
         [PatchPostfix]
         private static void PatchPostfix(BotFirstAid __instance)
         {
@@ -114,6 +125,16 @@ namespace pitTeam.Patches
     {
         protected override MethodBase GetTargetMethod() =>
             AccessTools.Method(typeof(BotSurgicalKit), nameof(BotSurgicalKit.FindDamagedPart));
+
+        [PatchPrefix]
+        private static void PatchPrefix(BotSurgicalKit __instance)
+        {
+            // Same as the first aid item: the body part list is filled when the game
+            // activates the medical items, so a follower the mod created would throw a
+            // NullReferenceException on every surgery attempt.
+            if (__instance == null) return;
+            Utils.FollowerMedicalSetup.EnsureSurgicalKit(__instance);
+        }
 
         [PatchPostfix]
         private static void PatchPostfix(BotSurgicalKit __instance)

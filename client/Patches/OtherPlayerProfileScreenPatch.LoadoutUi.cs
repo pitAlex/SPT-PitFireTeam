@@ -575,7 +575,12 @@ namespace pitTeam.Patches
 
         private static SimpleStashPanel ResolveLoadoutEditorStashTemplate()
         {
-            SimpleStashPanel screenTemplate = TransferItemsScreenStashPanelField?.GetValue(CommonUI.Instance?.TransferItemsScreen) as SimpleStashPanel;
+            // Reading an instance property with a null target throws TargetException, and
+            // EFT 5.0 creates the transfer items screen lazily.
+            CommonUI commonUi = CommonUI.Instance;
+            if (commonUi?.TransferItemsScreen == null) return null;
+
+            SimpleStashPanel screenTemplate = TransferItemsScreenStashPanelField?.GetValue(commonUi.TransferItemsScreen) as SimpleStashPanel;
             if (screenTemplate != null)
             {
                 return screenTemplate;
@@ -2256,6 +2261,39 @@ namespace pitTeam.Patches
             return System.Text.Json.JsonElement.DeepEquals(live.RootElement, saved.RootElement);
         }
 
+        /// <summary>
+        /// Reads the stack size an item reports. Items without a stack count are single items.
+        /// </summary>
+        private static long ReadStackCount(NativeJson.JToken token)
+        {
+            if (token == null || token.Type != NativeJson.JTokenType.Object) return 1L;
+
+            NativeJson.JToken count = (token as NativeJson.JObject)?["StackObjectsCount"];
+            if (count == null || count.Type != NativeJson.JTokenType.Integer) return 1L;
+
+            try
+            {
+                return (long)count;
+            }
+            catch
+            {
+                return 1L;
+            }
+        }
+
+        /// <summary>
+        /// Checks the only item state the server actually deducts: how many items a stack holds.
+        ///
+        /// EFT 5.0 serialises per-item state differently on the client and on the server.
+        /// The client omits default values, a single stackable item may be stored with or
+        /// without an upd block, and a key item carries its own upd shape. Those are
+        /// representation differences rather than a desync, so they are logged but must not
+        /// block the flow. A different stack size is a real difference and does block.
+        /// </summary>
+        private static bool StackCountsMatch(JsonType.FlatItem liveItem, JsonType.FlatItem savedItem)
+        {
+            return ReadStackCount(liveItem?.upd?.JToken) == ReadStackCount(savedItem?.upd?.JToken);
+        }
         private static bool PlayerStashMatchesSavedSnapshot(
             Profile activeProfile, JsonType.FlatItem[] savedStashItems, HashSet<string> kitUpdExceptions = null)
         {
@@ -2295,9 +2333,22 @@ namespace pitTeam.Patches
                 {
                     mismatch = PlacementMismatch(liveItem, savedEntry.Value);
                     if (mismatch == null && kitUpdExceptions?.Contains(savedEntry.Key) != true &&
-                        !JsonTokenEquals(liveItem.upd, savedEntry.Value.upd))
-                        mismatch = "item properties";
-                    if (mismatch == null) continue;
+                        !StackCountsMatch(liveItem, savedEntry.Value))
+                        mismatch = "stack count";
+                    if (mismatch == null)
+                    {
+                        if (!JsonTokenEquals(liveItem.upd, savedEntry.Value.upd))
+                        {
+                            // Representation-only difference: identity, placement and stack
+                            // size still agree, so the server side deduction stays safe.
+                            pitFireTeam.Log.LogWarning(
+                                $"[UI] Stash item state differs for {savedEntry.Key} ({savedEntry.Value._tpl}); " +
+                                $"identity, placement and stack count still match. live upd: " +
+                                $"{liveItem?.upd?.JToken?.ToString(Newtonsoft.Json.Formatting.None)} saved upd: " +
+                                $"{savedEntry.Value.upd?.JToken?.ToString(Newtonsoft.Json.Formatting.None)}");
+                        }
+                        continue;
+                    }
                 }
 
                 pitFireTeam.Log.LogWarning($"[UI] Stash mismatch for {savedEntry.Key} ({savedEntry.Value._tpl}): {mismatch}.");

@@ -261,6 +261,9 @@ namespace pitTeam.Components
 
         private TextMeshProUGUI ResolveTemplateLabel()
         {
+            // Reading an instance property with a null target throws TargetException.
+            if (playerButton == null) return null;
+
             return HeaderLabelField?.GetValue(playerButton) as TextMeshProUGUI;
         }
 

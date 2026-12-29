@@ -6,6 +6,7 @@
   "miscSettings": "杂项设置",
   "testSettings": "实验性设置",
   "raidSettings": "战局设置",
+  "lootingSettings": "拾取设置",
   "loadoutManagementSettings": "装备管理",
   "equipOptions": ["默认"],
   "tacticOptions": [
@@ -69,6 +70,7 @@
     "Description": "在简单和真实敌人追踪模式之间切换。简单模式追踪敌人的当前位置，不受最后一次目击或报告时间的影响。真实模式使用通过目击或声音报告的位置，或敌人的最后已知位置。"
   },
   "friendlyEncounterChance": {"Name": "友好相遇概率", "Description": "设置普通友好相遇的基础概率，以及存活 AI 中可被选为友好相遇的最大比例。Scav 与单独行动的 PMC 分别计算上限；PMC 至少保留两个可用名额。存活数量减少不会取消现有友好关系，但新的友好相遇需要空余名额。Scav 同伴带来的中立关系使用独立的信任规则。\nGuns for Hire：仅影响同阵营 PMC，且需关闭「同阵营 PMC 友好」和「恶人」。\nAllegiance：敌对阵营 PMC 使用较低概率。Fence 声望调整 Scav 的友好概率，最高为 2 倍，但不会提高数量上限。"},
+  "friendlyScavEncounters": {"Name": "友好 Scav 遭遇", "Description": "仅在效忠模式下启用，允许发生与敌对阵营遭遇遵循相同规则的友好 Scav 遭遇。"},
   "healthMultiplier": {
     "Name": "小队生命倍率",
     "Description": "战局开始时，您的队员的每个身体部位的生命值会分别和本生命倍率相乘。"
@@ -96,6 +98,34 @@
   "teamEscapeUseAnyExtract": {
     "Name": "小队撤离：使用任意撤离点",
     "Description": "启用后，小队撤离时会模拟选择地图上所有可用撤离点。\n关闭后仅会模拟选择分配给玩家的撤离路线。"
+  },
+  "lootMinimumPrice": {
+    "Name": "最低价格",
+    "Description": "从尸体或容器中拾取物品所需的最低卢布价值。\n设为 0 表示不限制最低价。"
+  },
+  "lootMaximumPrice": {
+    "Name": "最高价格",
+    "Description": "从尸体或容器中拾取物品所需的最高卢布价值。\n设为 0 表示不限制最高价。"
+  },
+  "lootFilterFood": {
+    "Name": "拾取食物",
+    "Description": "允许从尸体和容器中拾取食物与饮料类物品。"
+  },
+  "lootFilterMeds": {
+    "Name": "拾取医疗品",
+    "Description": "允许从尸体和容器中拾取可用的医疗物品、毒品、兴奋剂和医疗包。"
+  },
+  "lootFilterValuables": {
+    "Name": "拾取贵重物品",
+    "Description": "允许从尸体和容器中拾取以物易物物品、钥匙、特殊物品、情报物品、现金以及其他非装备类战利品。"
+  },
+  "lootFilterWeapons": {
+    "Name": "拾取武器",
+    "Description": "允许从尸体和容器中拾取武器、弹药、弹匣、武器改装件和手雷。"
+  },
+  "lootFilterGear": {
+    "Name": "拾取装备",
+    "Description": "允许从尸体和容器中拾取头盔、防弹衣、护甲背心和战术背心。"
   },
   "memberTactic": {
     "Name": "小队成员 {0} 战术",
@@ -179,6 +209,54 @@
     "Name": "报告状态显示时间",
     "Description": "显示队员状态的时长（秒）。"
   },
+  "statusReportHighlight": {
+    "Name": "报告状态：高亮",
+    "Description": "在「报告状态」期间为存活的队员描边高亮。若出现性能问题，请关闭此项。"
+  },
+  "statusReportHighlightColor": {
+    "Name": "报告状态：高亮颜色",
+    "Description": "「报告状态」文字和队员描边高亮的颜色，使用十六进制 RGB 格式（#00FF00）。"
+  },
+  "statusReportHealthColoring": {
+    "Name": "生命状态着色",
+    "Description": "启用后根据队员的生命状态为高亮着色。"
+  },
+  "statusReportFullHealthColor": {
+    "Name": "满血高亮颜色",
+    "Description": "队员满血时的高亮颜色，使用十六进制 RGB 格式（#00FF00）。"
+  },
+  "statusReportMediumHealthColor": {
+    "Name": "中血高亮颜色",
+    "Description": "队员中度受伤时的高亮颜色，使用十六进制 RGB 格式（#FFFF00）。"
+  },
+  "statusReportLowHealthColor": {
+    "Name": "低血高亮颜色",
+    "Description": "队员血量偏低时的高亮颜色，使用十六进制 RGB 格式（#FF0000）。"
+  },
+  "statusReportAlwaysHighlight": {
+    "Name": "始终高亮",
+    "Description": "始终保持队员高亮显示。"
+  },
+  "statusReportShowName": {
+    "Name": "报告状态：名称",
+    "Description": "在「报告状态」中显示每位队员的名称。"
+  },
+  "statusReportShowDistance": {
+    "Name": "报告状态：距离",
+    "Description": "在「报告状态」中显示与每位队员的距离。"
+  },
+  "statusReportShowHealth": {
+    "Name": "报告状态：生命值",
+    "Description": "在「报告状态」中显示每位队员当前与最大生命值。"
+  },
+  "statusReportShowTactic": {
+    "Name": "报告状态：战术",
+    "Description": "在「报告状态」中显示每位队员当前的战斗战术。"
+  },
+  "statusReportShowCombatStatus": {
+    "Name": "报告状态：战斗状态",
+    "Description": "在「报告状态」中显示每位队员是否正在治疗、想要治疗、处于战斗中或已发现敌人。"
+  },
   "enemyContact": {
     "Name": "接敌快捷键",
     "Description": "「接敌」快捷短语的备用快捷键。"
@@ -226,6 +304,8 @@
   "gestures": {
     "OverThere": "那边",
     "TeamStatus": "报告状态",
+    "TeamSplit": "分队",
+    "TeamCombine": "合队",
     "ViewBackpack": "查看背包",
     "SwapGear": "更换装备",
     "GiveGear": "给予装备",
@@ -252,6 +332,12 @@
     "ProfileHealingInsufficientFunds": "仓库中未锁定的卢布不足，无法支付治疗费用。",
     "ProfileHealingRecoveryFailed": "无法验证治疗付款。请先重启服务器和游戏再重试。",
     "ProfileHealingFailed": "无法完成队友治疗。再次尝试前将核对已保存的生命值和付款。",
+    "ProfileHealingChoicePrompt": "使用医疗站治疗或背包中的医疗包为 {0} 治疗？医疗包每点恢复资源恢复 1 点生命值，可能只能治愈部分伤势。",
+    "ProfileHealingApplyCost": "支付 {0} ₽",
+    "ProfileHealingUseMedkit": "使用医疗包",
+    "ProfileHealingMoneyUnavailable": "医疗站不可用",
+    "ProfileHealingMedkitsTitle": "可用的医疗包",
+    "ProfileHealingMedkitUnavailable": "该医疗包已不可用或已发生变化，请选择另一个已解锁的医疗包。",
     "FriendlyEncounterPenaltyLabel": "-{0}% 友好相遇 ({1})",
     "EnemyTrackingSimple": "简单",
     "EnemyTrackingRealistic": "真实",
@@ -376,6 +462,13 @@
     "DuplicateProfileRecoveryTitle": "角色已恢复",
     "DuplicateProfileRecoveryBody": "在玩家和小队成员角色中发现了重复物品。为了安全恢复，以下小队成员角色中的重复物品已被移除：{0}",
     "LoadoutEditorSaveFailed": "保存小队成员物品栏失败。",
+    "LoadoutRequiresRealTransfer": "队友装备必须从你的仓库转移，或通过装备包方案购买。请使用当前客户端版本重新打开队友角色界面。",
+    "FollowerInsuranceUnavailable": "此队友或该商人暂不支持保险。",
+    "FollowerInsuranceInvalidSelection": "该装备无法投保。请重新打开装备界面并再次选择物品。",
+    "FollowerInsurancePriceChanged": "保险价格已变动。请重新打开保险窗口获取新报价。",
+    "FollowerInsurancePaymentFailed": "无法支付保险费用。请检查可用卢布。",
+    "FollowerInsurancePurchaseFailed": "无法确认保险。请重新打开装备界面并检查承保范围后再试。",
+    "FollowerInsuranceRefreshRequired": "保险数据正在同步。请重新打开装备界面后再进行更改。",
     "LockedStashItemBlocked": "小队成员装备保存被阻止：锁定仓库容器内的物品被移动或更改。请解锁该容器后重试。锁定容器：id={0}, tpl={1}。受阻物品：id={2}, tpl={3}。",
     "PlayerStash": "玩家仓库",
     "PlayerStashPlaceholder": "加载克隆仓库视图失败。\n{0}",
@@ -384,6 +477,15 @@
     "ProfileTactic": "步枪手",
     "ProfileTacticMarksman": "精确射手",
     "ProfileTacticProtector": "掩护手",
+    "ProfileTacticSainMan": "SAIN 普通兵",
+    "ProfileTacticSAINShooter": "SAIN 射手",
+    "ProfileAdjustProficiency": "熟练度",
+    "AdjustProficiencyTitleWithName": "熟练度：{0}",
+    "ProfileSelfDetermination": "自主性",
+    "ProfileVision": "视力",
+    "ProfilePrecision": "精准度",
+    "ProfileReaction": "反应速度",
+    "ProfileResetProficiency": "重置",
     "ProfileAggression": "侵略性",
     "RemoveTeammateTitle": "移除小队成员",
     "RemoveRecruitedTeammatePrompt": "确定要移除招募的队员 {0} 吗？\n解雇费用：{1} ₽\n已装备的物品将通过快递服务邮寄。\n此操作无法撤销",
@@ -427,6 +529,27 @@
     "SquadControlRosterRole": "小队成员",
     "SquadControlEmptyRoster": "背后无人掩护。雇佣队友，或在战场上招募队友，让塔科夫由你掌控。",
     "SquadControlEmptyAllegianceRoster": "背后无人掩护。投身一场突袭，结成同盟，一起逃离塔科夫。",
+    "SquadControlProfileCorrupt": "该队友角色数据已损坏，无法读取。",
+    "FollowerSpawnFailedToast": "{0} 的队友创建失败，无法加入本次战局。",
+    "SquadControlModeTab": "模式",
+    "SquadControlModeGunsForHire": "雇佣",
+    "SquadControlModeAllegiance": "效忠",
+    "SquadControlModeGoingRogue": "游荡者",
+    "SquadOnboardingLoading": "正在加载玩法模式…",
+    "SquadOnboardingFailed": "无法完成玩法模式设置，请重试。",
+    "SquadOnboardingRetry": "重试",
+    "GameplayModeSwitchFailed": "无法完成模式切换，请在出击前重新连接。",
+    "SettingsUnavailableInAllegiance": "效忠模式下不可使用此选项",
+    "SettingsUnavailableInGunsForHire": "雇佣模式下不可使用此选项",
+    "SettingsUnavailableInGoingRogue": "游荡者模式下不可使用此选项",
+    "FriendlyEncounterPenaltyHours": "{0} 小时",
+    "FriendlyEncounterPenaltyMinutes": "{0} 分钟",
+    "CompanionCustomizationLocked": "该同伴只能调整熟练度。",
+    "CompanionCombatUnavailable": "该同伴仅可用于角色测试，战局支持尚未就绪。",
+    "RogueAllianceHostileTask": "当你有消灭游荡者或三恶徒的在途任务时，该同伴无法加入。",
+    "RogueAllianceStandingLow": "你的骑士声望不足以让该同伴加入。大管（Big Pipe）和鸟眼（BirdEye）需要 0.5；游荡者成员需要 1.0。",
+    "RogueAllianceHostileTaskReply": "你接了针对我们的人的单子，现在又来邀请我？哈！胆子不小。你先走吧。我们会找到你的。要么是我们，要么是我们的子弹。",
+    "RogueAllianceStandingLowReply": "哈！骑士都不信任你，还指望我给你断后？先赢得他的信任，再来求我帮忙吧。",
     "SquadControlModeGunsForHireDescription": "出发前雇佣并武装你的小队。让塔科夫由你掌控，按自己的规则游玩。",
     "SquadControlModeAllegianceDescription": "遵循塔科夫的规则。盟友靠结交，而非购买。在战场上找到盟友，一起逃离。",
     "SettingsPressKey": "按下按键……",
@@ -446,6 +569,9 @@
     "小队最终状态：\n{0}"
   ],
   "deathEscape": {
+    "Report": "战后小队报告：\n{0}",
+    "AllLost": "全体成员都没能出来。",
+    "AllEscaped": "全体成员都已成功撤离。",
     "MadeItOut": "已撤离：{0}",
     "Lost": "阵亡：{0}",
     "ExtractRoute": "撤离路线：{0}"

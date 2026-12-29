@@ -158,9 +158,12 @@ namespace pitTeam.Components
             menuRect.SetAsLastSibling();
 
             InteractionButtonsContainer container = SimpleContextMenuButtonsContainerField?.GetValue(menu) as InteractionButtonsContainer;
+            // Reading an instance property with a null target throws TargetException.
+            if (container == null) return false;
+
             SimpleContextMenuButton buttonTemplate = InteractionButtonsContainerTemplateField?.GetValue(container) as SimpleContextMenuButton;
             RectTransform buttonsRoot = InteractionButtonsContainerButtonsRootField?.GetValue(container) as RectTransform;
-            if (container == null || buttonTemplate == null || buttonsRoot == null)
+            if (buttonTemplate == null || buttonsRoot == null)
             {
                 Destroy(menu.gameObject);
                 return false;

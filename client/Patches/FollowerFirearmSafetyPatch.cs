@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Reflection;
 using EFT;
 using HarmonyLib;
@@ -21,11 +22,42 @@ namespace pitTeam.Patches
             {
                 Player player = __instance._player;
                 BotOwner owner = player?.AIData?.BotOwner;
-                if (player?.HandsController?.Pointer != __instance.Pointer || !FollowerFireSafety.IsUnsafe(owner)) return;
+                if (player?.HandsController?.Pointer != __instance.Pointer) return;
+                LogTrigger(owner);
+                if (!FollowerFireSafety.IsUnsafe(owner)) return;
                 pressed = false;
                 FollowerFireSafety.Stop(owner);
             }
             catch { /* Preserve the native operation on unsupported hands state. */ }
+        }
+
+        private static readonly Dictionary<string, float> TriggerLogAt = new Dictionary<string, float>(StringComparer.Ordinal);
+
+        /// <summary>
+        /// Prints every trigger pull of a follower. The readiness diagnostics sample the shoot
+        /// state every two seconds, which is far too coarse to prove that a follower actually
+        /// pulls the trigger.
+        /// </summary>
+        private static void LogTrigger(BotOwner owner)
+        {
+            try
+            {
+                if (owner == null || !BossPlayers.IsFollower(owner)) return;
+                string id = owner.ProfileId ?? owner.Id.ToString();
+                float now = UnityEngine.Time.time;
+                if (TriggerLogAt.TryGetValue(id, out float nextAt) && now < nextAt) return;
+                TriggerLogAt[id] = now + 1f;
+
+                pitTeam.Modules.Logger.LogInfo(
+                    $"[FollowerShot] bot={owner.Profile?.Nickname ?? id} " +
+                    $"weapon={owner.WeaponManager?.ShootController?.Item?.Name ?? "<none>"} " +
+                    $"aimReady={owner.AimingManager?.CurrentAiming?.IsReady} " +
+                    $"shootData={(owner.ShootData == null ? "null" : "ok")}");
+            }
+            catch
+            {
+                // A diagnostic must never block the trigger.
+            }
         }
     }
 

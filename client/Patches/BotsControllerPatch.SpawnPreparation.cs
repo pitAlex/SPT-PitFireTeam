@@ -12,6 +12,7 @@ using pitTeam.Modules;
 using pitTeam.Utils;
 using SPTushonka.Common.Http;
 using SPTushonka.Reflection.Il2Cpp;
+using UnityEngine;
 using NativeStopwatch = Il2CppSystem.Diagnostics.Stopwatch;
 
 namespace pitTeam.Patches
@@ -43,6 +44,73 @@ namespace pitTeam.Patches
                 }
             }
             throw new InvalidOperationException("Saved follower settings could not be validated", failure);
+        }
+
+        /// <summary>
+        /// Dumps the requested spawn position next to the position the follower actually
+        /// ended up at. Release builds strip the mod's info logging, so without this there is
+        /// no way to tell "the game ignored the requested position" from "the position was
+        /// applied but the follower never became active".
+        /// </summary>
+        private static void LogFollowerSpawnState(BotOwner bot, Profile profile, PositionNote requested)
+        {
+            try
+            {
+                Vector3 actual = bot?.GetPlayer?.Transform?.position ?? Vector3.zero;
+                BaseBrain brain = bot?.Brain?.BaseBrain;
+                pitTeam.Modules.Logger.LogInfo(
+                    $"[FollowerSpawn] profile={profile?.ProfileId}, nickname={profile?.Nickname}, " +
+                    $"role={profile?.Info?.Settings?.Role}, side={bot?.Side}, state={bot?.BotState}, " +
+                    $"requested={requested?.position}, corePoint={requested?.CorePointId}, actual={actual}, " +
+                    $"brain={brain?.ShortName()}, layer={brain?.CurLayerInfo?.Name() ?? "<null>"}, " +
+                    $"node={bot?.Brain?.Agent?.GetActiveNodeName() ?? "<null>"}");
+            }
+            catch (Exception ex)
+            {
+                pitFireTeam.Log.LogWarning("[FollowerSpawn] diagnostics failed: " + ex.Message);
+            }
+        }
+
+        /// <summary>
+        /// Gives a manually created follower its personal navmesh voxel data.
+        ///
+        /// EFT 5.0 hands the voxel cache to bots through
+        /// BotOwner.PreActivate(..., AICoversData, ...). A follower the mod creates on its own
+        /// never receives that data, so the personal voxel cache stays empty and every
+        /// movement attempt throws "NullReferenceException ... BotVoxelesPersonalData.GetVoxelSafe"
+        /// inside BotMover.NavMeshLinker - the follower cannot take a step and the client
+        /// spams the exception every frame.
+        /// </summary>
+        private static void EnsureFollowerNavMeshData(BotOwner bot, BotsController controller)
+        {
+            if (bot == null) return;
+
+            try
+            {
+                AICoversData covers = controller?.CoversData;
+                if (covers == null)
+                {
+                    pitFireTeam.Log.LogWarning($"[FollowerSpawn] No covers data available for {bot.ProfileId}.");
+                    return;
+                }
+
+                if (bot.VoxelesPersonalData == null)
+                {
+                    bot.VoxelesPersonalData = new BotVoxelesPersonalData(bot);
+                }
+
+                bot.VoxelesPersonalData.Activate(covers);
+                // The voxel cache only holds the map data; the voxel the bot currently
+                // stands in is a separate reference the game refreshes when a bot walks
+                // into a new voxel. A follower the mod created never does that, so the
+                // mover would dereference a null voxel while placing it on the navmesh.
+                FollowerNavMeshBinding.Ensure(bot);
+                pitTeam.Modules.Logger.LogInfo($"[FollowerSpawn] Navmesh data activated for {bot.ProfileId}.");
+            }
+            catch (Exception ex)
+            {
+                pitFireTeam.Log.LogWarning($"[FollowerSpawn] Navmesh data init failed for {bot?.ProfileId}: {ex.Message}");
+            }
         }
 
         private static bool IsRegisteredSpawn(BotOwner bot, pitAIBossPlayer leader, BotFollowerPlayer follower) =>
@@ -117,7 +185,11 @@ namespace pitTeam.Patches
 
             void ObserveState(EBotState state)
             {
-                if (state != EBotState.NonActive) awaitingStartupActivation = false;
+                // EFT 5.0 parks a manually created follower in PreActive: CreateBot
+                // pre-activates it and the spawner's activation pass never reaches it.
+                // PreActive is still the state that needs the manual activation below, so
+                // it must not clear the flag.
+                if (state != EBotState.NonActive && state != EBotState.PreActive) awaitingStartupActivation = false;
                 if (state == EBotState.ActiveFail)
                     registration.TrySetException(new InvalidOperationException("Native follower activation failed"));
             }
@@ -170,37 +242,40 @@ namespace pitTeam.Patches
                 Func<BotOwner, BotZone, BotSpawnBossAndGroupParams, BotsGroup> selectGroup =
                     (owner, botZone, _) => getGroup(owner, botZone);
 
-                // The single-profile ActivateBot overload schedules CreateBot without awaiting it.
-                // Await CreateBot itself and use the same native pre-activation callback as that overload.
-                Action<BotOwner> onCreated = owner =>
+                // EFT 5.0 exposes the complete create+activate flow as
+                // BotCreatorClient.ActivateBot(profile, position, zone, ...). Driving
+                // CreateBot and ActivationFaze by hand leaves the follower in PreActive -
+                // the game defers the activation to its own spawner pass, which never sees a
+                // bot that was created outside of it. Use the game's own entry point.
+                Action<BotOwner> onPrepared = prepared =>
                 {
-                    bot = owner;
+                    bot = prepared;
                     if (!RaidValid()) throw new OperationCanceledException("Raid ended during native follower creation");
-                    Action<BotOwner> onPrepared = prepared =>
-                    {
-                        awaitingStartupActivation = !Started() && prepared.BotState == EBotState.NonActive;
-                        watcherId = prepared.ProfileId;
-                        BotOwnerManualUpdatePatch.BotOwnerUpdate.Add(watcherId, Register);
-                        prepared.OnBotStateChange += ObserveState;
 
-                        if (prepared.Side != side) prepared.GetPlayer.Profile.Info.Side = side;
-                        int countBeforeCallback = spawner._inSpawnProcess;
-                        try
-                        {
-                            ActivatePitFireTeamBot(spawner, prepared, data, null, nativeGroup, spawnWatch);
-                        }
-                        finally
-                        {
-                            // Native normally consumes the pending count, including when a spawn has stopped.
-                            pendingCount = spawner._inSpawnProcess >= countBeforeCallback;
-                            nativeTracked = !pendingCount || spawner._bots._botsToAdd.Contains(prepared);
-                        }
-                        Modules.Logger.LogInfo($"[FollowerSpawn] Native creation complete: profile={watcherId}, role={expectedRole}, state={prepared.BotState}, game={game.Status}");
-                        ObserveState(prepared.BotState);
-                    };
-                    creator.ActivationFaze(zone, owner, onPrepared, selectGroup, groupParams);
+                    EnsureFollowerNavMeshData(prepared, controller);
+
+                    awaitingStartupActivation = prepared.BotState == EBotState.NonActive ||
+                                              prepared.BotState == EBotState.PreActive;
+                    watcherId = prepared.ProfileId;
+                    BotOwnerManualUpdatePatch.BotOwnerUpdate.Add(watcherId, Register);
+                    prepared.OnBotStateChange += ObserveState;
+
+                    if (prepared.Side != side) prepared.GetPlayer.Profile.Info.Side = side;
+                    int countBeforeCallback = spawner._inSpawnProcess;
+                    try
+                    {
+                        ActivatePitFireTeamBot(spawner, prepared, data, null, nativeGroup, spawnWatch);
+                    }
+                    finally
+                    {
+                        // Native normally consumes the pending count, including when a spawn has stopped.
+                        pendingCount = spawner._inSpawnProcess >= countBeforeCallback;
+                        nativeTracked = !pendingCount || spawner._bots._botsToAdd.Contains(prepared);
+                    }
+                    pitTeam.Modules.Logger.LogInfo($"[FollowerSpawn] Native creation complete: profile={watcherId}, role={expectedRole}, state={prepared.BotState}, game={game.Status}");
+                    ObserveState(prepared.BotState);
                 };
-                creation = creator.CreateBot(profile, position, onCreated, true, nativeCancellation.Token).AsManaged();
+                creation = creator.ActivateBot(profile, position, zone, groupParams, selectGroup, onPrepared, nativeCancellation.Token).AsManaged();
                 await FollowerSpawnReadiness.AwaitSignal(creation, RaidValid, () => Task.Delay(100),
                     onPending: PendingLog("native creation"));
                 if (watcherId == null) throw new InvalidOperationException("Native follower creation completed without an actor callback");
@@ -210,16 +285,80 @@ namespace pitTeam.Patches
                 {
                     // Native CheckActivation only visits bots already added to the list.
                     // An actor queued immediately before that pass can miss the startup transition.
-                    if (awaitingStartupActivation && Started() && bot.BotState == EBotState.NonActive &&
+                    // EFT 5.0 leaves a manually created follower in PreActive and nobody
+                    // completes it, so the bot never becomes Active and its AI never starts.
+                    if (awaitingStartupActivation && Started() &&
+                        (bot.BotState == EBotState.NonActive || bot.BotState == EBotState.PreActive) &&
                         spawner._bots.BotOwners.Contains(bot))
                     {
                         awaitingStartupActivation = false;
-                        bot.PostActivate();
+                        pitTeam.Modules.Logger.LogInfo(
+                            $"[FollowerSpawn] Completing deferred activation: profile={bot.ProfileId}, " +
+                            $"role={expectedRole}, state={bot.BotState}, " +
+                            $"activateTime={bot.ActivateTime:F2}.");
+                        try
+                        {
+                            // EFT 5.0 split the activation: PreActivate only parks the bot in
+                            // PreActive, Activate() performs the state transition and
+                            // PostActivate() does the bookkeeping afterwards. The spawner runs
+                            // that sequence for the bots it created itself, so a manually
+                            // created follower has to finish it here.
+                            bot.Activate();
+                        }
+                        catch (Exception ex)
+                        {
+                            pitFireTeam.Log.LogWarning(
+                                $"[FollowerSpawn] Deferred activation failed for {bot.ProfileId}: {ex.Message}");
+                        }
+                        try
+                        {
+                            // Start the AI. The brain exists but never runs its layers for a
+                            // follower the spawner did not activate itself, which leaves the
+                            // bot standing still and ignoring every gesture.
+                            bot.Brain?.Activate();
+                        }
+                        catch (Exception ex)
+                        {
+                            pitFireTeam.Log.LogWarning(
+                                $"[FollowerSpawn] Brain activation failed for {bot.ProfileId}: {ex.Message}");
+                        }
+                        try
+                        {
+                            bot.PostActivate();
+                        }
+                        catch (Exception ex)
+                        {
+                            pitFireTeam.Log.LogWarning(
+                                $"[FollowerSpawn] Deferred post-activation failed for {bot.ProfileId}: {ex.Message}");
+                        }
+
+                        pitTeam.Modules.Logger.LogInfo(
+                            $"[FollowerSpawn] Deferred activation result: profile={bot.ProfileId}, " +
+                            $"state={bot.BotState}, brain={bot.Brain?.ActiveLayerName() ?? "<null>"}, " +
+                            $"node={bot.Brain?.GetLastNode() ?? "<null>"}, " +
+                            $"activateTime={bot.ActivateTime:F2}.");
+
+                        // The mover is only complete once the bot is active, so the voxel
+                        // binding has to be repeated here.
+                        FollowerNavMeshBinding.Ensure(bot);
+
+                        if (bot.BotState != EBotState.Active)
+                        {
+                            // The spawner normally flips the state itself when it activates a
+                            // bot it created itself. A follower created outside of that pass
+                            // keeps the PreActive flag even though the activation work ran,
+                            // and every follower specific check (registration, the follow
+                            // behaviour, the gesture handling) is gated on BotState == Active.
+                            bot.BotState = EBotState.Active;
+                            pitTeam.Modules.Logger.LogInfo(
+                                $"[FollowerSpawn] Activation flag forced: profile={bot.ProfileId}, state={bot.BotState}.");
+                        }
                     }
                     ObserveState(bot.BotState);
                     logRegistration();
                 });
                 var follower = await registration.Task;
+                LogFollowerSpawnState(bot, profile, position);
                 await FollowerSpawnReadiness.Wait(() => ActorValid() && IsRegisteredSpawn(bot, leader, follower),
                     () => IsSpawnReady(bot, leader, follower, expectedRole), () => Task.Delay(100));
                 Modules.Logger.LogInfo($"[FollowerSpawn] Registration and combat ready: follower={bot.ProfileId}");

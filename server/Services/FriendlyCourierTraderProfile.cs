@@ -28,6 +28,14 @@ internal static class FriendlyCourierTraderProfile
             return;
         }
 
+        if (normalized == "chs")
+        {
+            nickname = "-P|T- 通讯";
+            location = "友方小队物流";
+            description = "负责处理队员交付给你的物品。";
+            return;
+        }
+
         nickname = CourierNickname;
         location = CourierLocation;
         description = CourierDescription;
@@ -139,6 +147,17 @@ internal static class FriendlyCourierTraderProfile
 
         string normalized = locale.Trim().ToLowerInvariant();
         int separatorIndex = normalized.IndexOfAny(['-', '_']);
-        return separatorIndex > 0 ? normalized[..separatorIndex] : normalized;
+        if (separatorIndex > 0)
+        {
+            normalized = normalized[..separatorIndex];
+        }
+
+        // The game ships its Chinese locale as "ch"; the mod's own locale folder uses "chs".
+        if (normalized.StartsWith("zh", StringComparison.Ordinal) || normalized.StartsWith("ch", StringComparison.Ordinal))
+        {
+            return "chs";
+        }
+
+        return normalized;
     }
 }

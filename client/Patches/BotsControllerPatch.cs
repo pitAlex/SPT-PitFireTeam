@@ -584,10 +584,14 @@ namespace pitTeam.Patches
                 if (!ReferenceEquals(Controller, raidController) ||
                     !ReferenceEquals(BossPlayers.GetBoss(player.realPlayer.ProfileId), player)) return;
                 var closestCorePoint = GetClosestCorePoint(raidController, position);
-                bossAlly.AddPosition(position, closestCorePoint.Id);
+                // One spawn position per follower, otherwise they all appear on the same spot.
+                AddFollowerSpawnPositions(bossAlly, position, closestCorePoint.Id, bossAlly.Profiles.Count);
 
+                int bossFollowerIndex = 0;
                 await Task.WhenAll(bossAlly.Profiles.Select(async profile =>
                 {
+                    int index = bossFollowerIndex++;
+                    Vector3 spawnAt = ResolveFollowerSpawnOffset(position, index);
                     if (!FollowerTransitStateCache.IsTransitSpawnProfile(profile.ProfileId) &&
                         !GameplayModeAddons.OwnsCompanionCombat(profile.Info.Settings.Role.ToString()))
                     {
@@ -663,7 +667,7 @@ namespace pitTeam.Patches
                     }
 
                     await SpawnSavedFollower(raidController, botCreator, bossAlly, profile,
-                        new spawnPosition(position, closestCorePoint.Id, false), zone, player, side, true,
+                        new spawnPosition(spawnAt, closestCorePoint.Id, false), zone, player, side, true,
                         (bot, botZone) => GetPlayerGroup(player, bot, botZone, bossAlly.Count), Attach, token.GetCancelToken());
                 }));
             }
@@ -817,10 +821,16 @@ namespace pitTeam.Patches
 
             if (!RaidValid()) return;
             var closestCorePoint = GetClosestCorePoint(raidController, position);
-            botsData.AddPosition(position, closestCorePoint.Id);
+            // One spawn position per follower. The game hands positions out from this list and
+            // marks them used, so a single entry puts every follower on the very same spot.
+            AddFollowerSpawnPositions(botsData, position, closestCorePoint.Id, botsData.Profiles.Count);
 
+            int followerIndex = 0;
             await Task.WhenAll(botsData.Profiles.Select(async profile =>
             {
+                int index = followerIndex++;
+                Vector3 spawnAt = ResolveFollowerSpawnOffset(position, index);
+                int corePointId = botsData.GetPosition()?.CorePointId ?? closestCorePoint.Id;
                 string expectedRole = profile.Info?.Settings?.Role.ToString();
                 EPlayerSide followerSide = ResolveFollowerSpawnSide(profile, side);
                 BotFollowerPlayer Attach(BotOwner bot)
@@ -845,9 +855,34 @@ namespace pitTeam.Patches
                     return BossPlayers.AddFollower(bot, player, true, botType, tactic, aggression, proficiency, determination);
                 }
                 await SpawnSavedFollower(raidController, botCreator, botsData, profile,
-                    new spawnPosition(position, botsData.GetPosition().CorePointId, false), zone, player, followerSide,
+                    new spawnPosition(spawnAt, corePointId, false), zone, player, followerSide,
                     botsData.SpawnParams?.ShallBeGroup != null, GroupAction, Attach);
             }));
+        }
+
+        /// <summary>
+        /// Registers one spawn position per follower. The game picks spawn positions from this
+        /// list and marks them as used, so a single entry makes every follower appear on the
+        /// same spot and they overlap each other.
+        /// </summary>
+        private static void AddFollowerSpawnPositions(BotCreationData data, Vector3 anchor, int corePointId, int count)
+        {
+            int total = Math.Max(1, count);
+            for (int index = 0; index < total; index++)
+            {
+                data.AddPosition(ResolveFollowerSpawnOffset(anchor, index), corePointId);
+            }
+        }
+
+        /// <summary>Spreads the followers around the player instead of stacking them on one spot.</summary>
+        private static Vector3 ResolveFollowerSpawnOffset(Vector3 anchor, int index)
+        {
+            // Every follower gets its own spot, the first one included: none of them may
+            // appear exactly on the player.
+            const float goldenAngle = 2.39996323f;
+            float angle = index * goldenAngle;
+            float radius = 1.6f + 0.7f * index;
+            return anchor + new Vector3(Mathf.Cos(angle) * radius, 0f, Mathf.Sin(angle) * radius);
         }
 
 #if DEBUG

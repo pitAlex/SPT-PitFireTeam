@@ -186,6 +186,8 @@ namespace pitTeam.BigBrain.Actions
                 {
                     Follow();
                 }
+
+                LogFollowDiagnostic();
             }
             catch (Exception ex)
             {
@@ -959,6 +961,92 @@ namespace pitTeam.BigBrain.Actions
 
                 movingToPatrolPoint = true;
                 return;
+            }
+        }
+
+        private float nextFollowDiagnosticAt;
+
+        /// <summary>
+        /// Periodic dump of the follow decision state. Release builds strip the mod's own
+        /// info logging, so without this there is no way to tell from the game log whether a
+        /// follower is following, patrolling or stuck on a stale destination.
+        /// </summary>
+        private void LogFollowDiagnostic()
+        {
+            if (Time.time < nextFollowDiagnosticAt) return;
+            nextFollowDiagnosticAt = Time.time + 1f;
+
+            try
+            {
+                Vector3 leaderPosition = GetLeaderTargetPosition();
+                Vector3 botPosition = BotOwner?.Position ?? Vector3.zero;
+                Vector3 playerPosition = BotOwner?.GetPlayer?.Transform?.position ?? Vector3.zero;
+                var movement = bossPlayer?.MovementContext;
+                Vector3 velocity = movement?.Velocity ?? Vector3.zero;
+                float followDistance = GetEffectiveFollowDistance();
+                float distance = Vector3.Distance(leaderPosition, botPosition);
+                Vector3 destination = formationDestination ?? Vector3.zero;
+                Vector3 goTo = BotOwner?.GoToSomePointData?.Point ?? Vector3.zero;
+                Vector3 moverTarget = Vector3.zero;
+                BotMover mover = BotOwner?.Mover;
+                if (mover != null)
+                {
+                    Vector3? moverPathTarget = mover.TargetPoint.AsNullable();
+                    if (moverPathTarget.HasValue) moverTarget = moverPathTarget.Value;
+                }
+                Vector3 dirCurPoint = BotOwner?.Mover?.DirCurPoint ?? Vector3.zero;
+                Vector3 positionOnWay = BotOwner?.Mover?.PositionOnWay ?? Vector3.zero;
+                float moveSpeed = BotOwner?.Mover?.MoveSpeed ?? 0f;
+                float targetPose = BotOwner?.Mover?.TargetPose ?? 0f;
+                Vector3 corner = BotOwner?.Mover?.CurrentCornerPoint ?? Vector3.zero;
+                Vector3 realDest = BotOwner?.Mover?.RealDestPoint ?? Vector3.zero;
+                float sDistDest = BotOwner?.Mover?.SDistDestination ?? 0f;
+                bool moverMoving = BotOwner?.Mover?.IsMoving ?? false;
+                bool moverBlocked = BotOwner?.Mover?.Blocked ?? false;
+                bool moverSprint = BotOwner?.Mover?.Sprinting ?? false;
+                float pathLen = 0f;
+                try
+                {
+                    if (mover != null) pathLen = mover.CalculatePathLength();
+                }
+                catch
+                {
+                    pathLen = -1f;
+                }
+
+                pitTeam.Modules.Logger.LogInfo(
+                    $"[Follow] nick={BotOwner?.Profile?.Nickname}, " +
+                    $"leader=({leaderPosition.x:F1},{leaderPosition.y:F1},{leaderPosition.z:F1}), " +
+                    $"bot=({botPosition.x:F1},{botPosition.y:F1},{botPosition.z:F1}), " +
+                    $"player=({playerPosition.x:F1},{playerPosition.y:F1},{playerPosition.z:F1}), " +
+                    $"dist={distance:F1}, followDist={followDistance:F1}, " +
+                    $"leaderVel=({velocity.x:F2},{velocity.y:F2},{velocity.z:F2}), " +
+                    $"moving={velocity.sqrMagnitude > MaxBossSpeedForSettle * MaxBossSpeedForSettle}, " +
+                    $"inRange={distance < followDistance}, " +
+                    $"formation={followingFormation}, dest=({destination.x:F1},{destination.y:F1},{destination.z:F1}), " +
+                    $"destDist={(formationDestination.HasValue ? Vector3.Distance(destination, botPosition) : -1f):F1}, " +
+                    $"settle={movingToSettlePoint}, patrol={patrolEnabled}, canPatrol={followerData?.CanPatrol}, " +
+                    $"moverState={BotOwner?.Mover?.CurrentState}, hasPath={BotOwner?.Mover?.HasPathAndNoComplete}, " +
+                    $"pause={BotOwner?.Mover?.Pause}, moverType={BotOwner?.Mover?.GetType().Name}, " +
+                    $"moveSpeed={moveSpeed:F2}, targetPose={targetPose:F2}, " +
+                    $"curPath={(BotOwner?.Mover?.CurPath == null ? "<null>" : "ok")}, " +
+                    $"vox={(BotOwner?.VoxelesPersonalData == null ? "null" : "ok")}, " +
+                    $"covers={(BotOwner?.Covers == null ? "null" : "ok")}, " +
+                    $"coverSearch={(BotOwner?.CoverSearchInfo == null ? "null" : "ok")}, " +
+                    $"brain={(BotOwner?.Brain == null ? "null" : "ok")}, " +
+                    $"memory={(BotOwner?.Memory == null ? "null" : "ok")}, " +
+                    $"moverTarget=({moverTarget.x:F1},{moverTarget.y:F1},{moverTarget.z:F1}), " +
+                    $"dirCur=({dirCurPoint.x:F1},{dirCurPoint.y:F1},{dirCurPoint.z:F1}), " +
+                    $"posOnWay=({positionOnWay.x:F1},{positionOnWay.y:F1},{positionOnWay.z:F1}), " +
+                    $"goTo=({goTo.x:F1},{goTo.y:F1},{goTo.z:F1}), " +
+                    $"corner=({corner.x:F1},{corner.y:F1},{corner.z:F1}), " +
+                    $"realDest=({realDest.x:F1},{realDest.y:F1},{realDest.z:F1}), " +
+                    $"sDistDest={sDistDest:F2}, pathLen={pathLen:F2}, " +
+                    $"moverMoving={moverMoving}, moverBlocked={moverBlocked}, moverSprint={moverSprint}");
+            }
+            catch (Exception ex)
+            {
+                pitFireTeam.Log.LogWarning("[Follow] diagnostics failed: " + ex.Message);
             }
         }
 

@@ -667,8 +667,14 @@ namespace pitTeam.BigBrain
         {
             bool isUsingFirstAid = BotOwner?.Medecine?.FirstAid?.Using == true;
             bool isUsingSurgery = BotOwner?.Medecine?.SurgicalKit?.Using == true;
-            bool hasFirstAidWork = BotOwner?.Medecine?.FirstAid?.Have2Do == true;
-            bool hasSurgeryWork = BotOwner?.Medecine?.SurgicalKit?.HaveWork == true;
+            // Have2Do only tells that a body part is damaged. It says nothing about whether
+            // the follower actually carries a medical item, and a follower whose loadout has
+            // no meds would otherwise lie down for a treatment it can never perform and stay
+            // there instead of following and fighting.
+            int medicalItemCount = BotOwner?.Medecine?.FirstAid?._medsList?.Count ?? 0;
+            bool hasMedicalItem = medicalItemCount > 0;
+            bool hasFirstAidWork = BotOwner?.Medecine?.FirstAid?.Have2Do == true && hasMedicalItem;
+            bool hasSurgeryWork = BotOwner?.Medecine?.SurgicalKit?.HaveWork == true && hasMedicalItem;
             bool hasDeferredFirstAidWork =
                 BotOwner?.Medecine?.FirstAid?.Damaged == true &&
                 BotOwner.Medecine.FirstAid.HaveSmth2Use;

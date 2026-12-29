@@ -1042,6 +1042,10 @@ namespace pitTeam.Patches
         private static GameSettingsTab ResolveGameSettingsTabTemplate()
         {
             SettingsScreen settingsScreen = ResolveSettingsScreenTemplate();
+            // Reading an instance property with a null target throws TargetException, and
+            // EFT 5.0 creates the settings screen lazily.
+            if (settingsScreen == null) return null;
+
             return SettingsScreenGameTabField?.GetValue(settingsScreen) as GameSettingsTab;
         }
 

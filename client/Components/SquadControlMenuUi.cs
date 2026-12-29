@@ -1205,8 +1205,19 @@ namespace pitTeam.Components
             background.color = new Color(0.04f, 0.05f, 0.06f, 1f);
             background.raycastTarget = true;
 
-            CreateScreenChrome();
-            screenRoot.SetActive(false);
+            try
+            {
+                CreateScreenChrome();
+            }
+            catch (Exception ex)
+            {
+                // A half-built panel must not stay on screen and swallow the main menu.
+                pitFireTeam.Log.LogWarning($"[UI] Squad control panel setup failed: {ex}");
+            }
+            finally
+            {
+                screenRoot.SetActive(false);
+            }
         }
 
         private void CreateScreenChrome()
@@ -1216,8 +1227,30 @@ namespace pitTeam.Components
 
             if (!TryCreateStockTraderChrome(rootRect))
             {
-                rosterPanel = CreateFallbackContentPanel("pitFireTeam_SquadControlRosterPanel", GetSocialUiText("SquadControlRosterTab"));
-                CreateRosterPenaltyLabel(rosterPanel.GetComponent<RectTransform>());
+                // EFT 5.0 creates the traders screen lazily, so at main menu time the stock
+                // trader chrome is usually not instantiated yet and this fallback runs. It has
+                // to build the same roster content as the stock path - otherwise the roster
+                // stays blank, the empty-roster hint is missing and there is no button to add
+                // a teammate, because rosterPanelRect is never assigned without it.
+                rosterPanel = new GameObject("pitFireTeam_SquadControlRosterPanel", Il2CppType.Of<RectTransform>());
+                rosterPanel.transform.SetParent(rootRect, false);
+                RectTransform fallbackRosterRect = rosterPanel.GetComponent<RectTransform>();
+                rosterPanelRect = fallbackRosterRect;
+                fallbackRosterRect.anchorMin = new Vector2(0.5f, 0.5f);
+                fallbackRosterRect.anchorMax = new Vector2(0.5f, 0.5f);
+                fallbackRosterRect.pivot = new Vector2(0.5f, 0.5f);
+                float fallbackShellHeight = CalculateRosterShellHeight();
+                currentRosterShellHeight = fallbackShellHeight;
+                fallbackRosterRect.sizeDelta = new Vector2(1260f, fallbackShellHeight + 180f);
+                fallbackRosterRect.anchoredPosition = new Vector2(0f, 8f);
+
+                CreateScrollableRosterArea(fallbackRosterRect);
+                CreateRosterPenaltyLabel(fallbackRosterRect);
+                CreateEmptyRosterLabel(fallbackRosterRect);
+                CreateAddTeammateButton(fallbackRosterRect);
+                UpdateRosterPanelLayout(false);
+                RebuildRosterTiles();
+
                 settingsPanel = CreateFallbackContentPanel("pitFireTeam_SquadControlSettingsPanel", GetSocialUiText("SquadControlSettingsTab"));
                 BuildSettingsPanel();
             }
@@ -1225,6 +1258,8 @@ namespace pitTeam.Components
             modePanel = CreateFallbackContentPanel("pitFireTeam_SquadControlModePanel", GetSocialUiText("SquadControlModeTab"));
             BuildModePanel();
             ShowTab(Tab.Roster);
+            pitFireTeam.Log.LogInfo(
+                $"[UI] Squad control roster layout: {(stockCardsContainer != null ? "stock trader chrome" : "fallback layout")}.");
         }
 
         private void CreateHeader(RectTransform rootRect)

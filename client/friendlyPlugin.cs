@@ -13,6 +13,7 @@ using EFT.UI;
 using HarmonyLib;
 using SPTushonka.Common.Http;
 using SPTushonka.Common.Utils;
+using SPTushonka.Reflection.Patching;
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -348,7 +349,53 @@ namespace pitTeam
         public static bool ShouldDisableSainForFollower(BotOwner? botOwner) =>
             IsSAINInstalled && !UseSainFollowerCombat(botOwner);
 
+        // SPT 5 aborts the whole plugin when a ModulePatch throws while it is being enabled,
+        // so one renamed game method used to hide every other feature behind it. Each patch is
+        // enabled defensively here and the ones that could not bind are reported in the log.
+        internal static readonly List<string> UnboundPatches = new List<string>();
+
+        private static readonly MethodInfo ModulePatchTargetResolver = typeof(ModulePatch)
+            .GetMethod("GetTargetMethod", BindingFlags.Instance | BindingFlags.NonPublic);
+
+        private static void EnablePatch(ModulePatch patch)
+        {
+            if (patch == null) return;
+
+            string name = patch.GetType().Name;
+            try
+            {
+                object resolved = ModulePatchTargetResolver?.Invoke(patch, null);
+                if (resolved == null)
+                {
+                    UnboundPatches.Add(name);
+                    Log.LogWarning($"[FireTeam] patch {name} skipped: target method does not exist in this EFT/SPT build.");
+                    return;
+                }
+
+                patch.Enable();
+            }
+            catch (Exception ex)
+            {
+                UnboundPatches.Add(name);
+                Log.LogWarning($"[FireTeam] patch {name} could not be enabled: {ex.GetBaseException().Message}");
+            }
+        }
+
         public override void Load()
+        {
+            try
+            {
+                LoadPatches();
+            }
+            catch (Exception ex)
+            {
+                // Never let an initialization failure take the whole plugin down: the mod
+                // would be disabled and the main menu would lose the "My Squad" entry.
+                Log.LogError($"[FireTeam] plugin initialization failed: {ex}");
+            }
+        }
+
+        private void LoadPatches()
         {
 
             if (!awaken)
@@ -368,270 +415,281 @@ namespace pitTeam
             var harmony = new Harmony("xyz.pit.fireteam");
 
             // bot patches to help with various scenarios while being a follower of the player
-            new BotDefaultPlayerChancePatch().Enable();
-            new BotHostilityToPlayerPatch().Enable();
-            new BotHostilityToBotPatch().Enable();
-            new BotGroupAddEnemyPatch().Enable();
-            new BotGroupMembershipPatch().Enable();
-            new BotGroupReportEnemyPatch().Enable();
-            new BotGroupCalcGoalPatch().Enable();
-            new BotControllerEnemyPropagationSafetyPatch().Enable();
-            new PmcFriendlyFireRetaliationBridgePatch().Enable();
-            new AllegianceScavTrustDamagePatch().Enable();
+            EnablePatch(new BotDefaultPlayerChancePatch());
+            EnablePatch(new BotHostilityToPlayerPatch());
+            EnablePatch(new BotHostilityToBotPatch());
+            EnablePatch(new BotGroupAddEnemyPatch());
+            EnablePatch(new BotGroupMembershipPatch());
+            EnablePatch(new BotGroupReportEnemyPatch());
+            EnablePatch(new BotGroupCalcGoalPatch());
+            EnablePatch(new BotControllerEnemyPropagationSafetyPatch());
+            EnablePatch(new PmcFriendlyFireRetaliationBridgePatch());
+            EnablePatch(new AllegianceScavTrustDamagePatch());
 
-            new BotMemoryDamagePatch().Enable();
-            new FollowerFriendlyFireDamagePatch().Enable();
-            new FollowerGoalEnemyClearRetentionPatch().Enable();
-            new ExUsecBrainHitPatch().Enable();
+            EnablePatch(new BotMemoryDamagePatch());
+            EnablePatch(new FollowerFriendlyFireDamagePatch());
+            EnablePatch(new FollowerGoalEnemyClearRetentionPatch());
+            EnablePatch(new ExUsecBrainHitPatch());
 
-            new BotOwnerIsFolowerPatch().Enable();
-            new BotOwnerManualUpdatePatch().Enable();
-            new BotOwnerActivatePatch().Enable();
-            new FollowerFoundInRaidPatch().Enable();
-            new FollowerHumanPatrolChooserPatch().Enable();
-            new FollowerNativeBrainActivationPatch().Enable();
-            new FollowerRogueStationaryInitializationPatch().Enable();
-            new SessionLoadBotsEnglishVoicePatch().Enable();
-            new LootPatrolActiveLayerListPatch().Enable();
-            new LootPatrolDecisionBypassPatch().Enable();
+            EnablePatch(new BotOwnerIsFolowerPatch());
+            EnablePatch(new BotOwnerManualUpdatePatch());
+            EnablePatch(new BotOwnerActivatePatch());
+            EnablePatch(new FollowerFoundInRaidPatch());
+            EnablePatch(new FollowerHumanPatrolChooserPatch());
+            EnablePatch(new FollowerNativeBrainActivationPatch());
+            EnablePatch(new FollowerRogueStationaryInitializationPatch());
+            EnablePatch(new SessionLoadBotsEnglishVoicePatch());
+            EnablePatch(new LootPatrolActiveLayerListPatch());
+            EnablePatch(new LootPatrolDecisionBypassPatch());
             if (IsSAINInstalled)
-                new HostileNonCombatActiveLayerFilterPatch().Enable();
-            new AdvAssaultTargetFollowerGuardPatch().Enable();
-            new PatrolDataFollowerUpdateGuardPatch().Enable();
-            new AvoidDangerFollowerGuardPatch().Enable();
-            new FollowerTripwireCollisionPatch().Enable();
-            new FollowerTripwireActivationPatch().Enable();
-            new FollowerTripwirePinSoundPatch().Enable();
-            new FollowerTripwireKnownGrenadePatch().Enable();
-            new FollowerNightVisionActivatePatch().Enable();
-            new FollowerNightVisionOnPatch().Enable();
-            new FollowerNightVisionOffPatch().Enable();
-            new PmcBearCombatLayerSuppressionPatch().Enable();
-            new PmcUsecCombatLayerSuppressionPatch().Enable();
-            new PmcFlankCombatLayerSuppressionPatch().Enable();
+                EnablePatch(new HostileNonCombatActiveLayerFilterPatch());
+            EnablePatch(new AdvAssaultTargetFollowerGuardPatch());
+            EnablePatch(new PatrolDataFollowerUpdateGuardPatch());
+            EnablePatch(new AvoidDangerFollowerGuardPatch());
+            EnablePatch(new FollowerTripwireCollisionPatch());
+            EnablePatch(new FollowerTripwireActivationPatch());
+            EnablePatch(new FollowerTripwirePinSoundPatch());
+            EnablePatch(new FollowerTripwireKnownGrenadePatch());
+            EnablePatch(new FollowerNightVisionActivatePatch());
+            EnablePatch(new FollowerNightVisionOnPatch());
+            EnablePatch(new FollowerNightVisionOffPatch());
+            EnablePatch(new PmcBearCombatLayerSuppressionPatch());
+            EnablePatch(new PmcUsecCombatLayerSuppressionPatch());
+            EnablePatch(new PmcFlankCombatLayerSuppressionPatch());
 
             // Core follower actions must own BotMover.Sprint even when SAIN is installed;
             // SAIN's global sprint look-direction gate is only valid for SAIN-owned movement.
-            new FollowerSprintPatch().Enable();
-            new FollowerSprintStateDirectionPatch().Enable();
+            EnablePatch(new FollowerSprintPatch());
+            EnablePatch(new FollowerSprintStateDirectionPatch());
+
+            // EFT 5.0 movement diagnostics: the mover table of every bot, who applies the
+            // movement of a follower and which member breaks the navmesh placement.
+            EnablePatch(new FollowerMoverMotionPatch());
+            EnablePatch(new FollowerMoverSetPositionPatch());
+            EnablePatch(new FollowerMoverGoToPointPatch());
+            EnablePatch(new FollowerPlayerDamageDiagnostics());
 
 #if DEBUG
-            new AICoreAgentUpdatePatch().Enable();
+            EnablePatch(new AICoreAgentUpdatePatch());
             RuntimeFailureDiagnostics.Apply(harmony);
             PeacefulFollowDiagnostics.Apply(harmony);
 #endif
 
             // recruit/request patches
-            new BotReceiverRecruitPatch().Enable();
-            new FollowRequestPatch().Enable();
-            new HoldRequestPatch().Enable();
-            new OpenDoorRequestPatch().Enable();
-            new FollowerDoorAutoClosePatch().Enable();
-            new FollowerBotRequestTakePatch().Enable();
-            new TeammateBackpackInspectionUpdatePatch().Enable();
-            new GearSwapDraftTransactionPatch().Enable();
-            new GearSwapDraftGridPatch().Enable();
-            new GearSwapPanelPatch().Enable();
-            new GearSwapPanelClosePatch().Enable();
-            new GiveGearPanelPatch().Enable();
-            new GiveGearPanelClosePatch().Enable();
-            new GearSwapApplyBotTickPatch().Enable();
-            new GearSwapApplyBrainTickPatch().Enable();
-            new GearSwapApplyMovementPatch().Enable();
-            new GearSwapApplyTriggerPatch().Enable();
-            new GearSwapApplyWeaponSelectionPatch().Enable();
-            new GearSwapApplyFirstAidPatch().Enable();
-            new GearSwapApplySurgeryPatch().Enable();
-            new GearSwapApplyStimulatorPatch().Enable();
-            new GearSwapApplyShotPatch().Enable();
-            new GearSwapApplyAutomaticFirePatch().Enable();
-            new GearSwapApplyDamageInfoPatch().Enable();
-            new GearSwapApplyExplosionArmorPatch().Enable();
-            new GearSwapApplyHealthDamagePatch().Enable();
-            new GearSwapApplyHealthDrainPatch().Enable();
-            new GearSwapActorDeathPatch().Enable();
-            new GearSwapActorDeadFallbackPatch().Enable();
-            new GearSwapRaidStopPatch().Enable();
-            new GearSwapBotsStopPatch().Enable();
-            new GearSwapPocketSpecialSlotsPatch().Enable();
-            new GearSwapArmorSlotPatch().Enable();
-            new GearSwapArmorSlotUiPatch().Enable();
-            new GearSwapContextPatch().Enable();
-            new GearSwapExecuteInteractionPatch().Enable();
-            new GearSwapDiscardPatch().Enable();
-            new GearSwapModifyPatch().Enable();
-            new GearSwapDestinationPatch().Enable();
-            new GearSwapStackTransferPatch().Enable();
-            new GearSwapWeaponUpdatePatch().Enable();
-            new GearSwapHealthUsePatch().Enable();
-            new GearSwapTabPatch().Enable();
-            new TeammateBackpackChangedContainerPatch().Enable();
-            new TeammateBackpackObserverStatePatch().Enable();
-            new TeammateBackpackExaminedPatch().Enable();
-            new TeammateBackpackKnownItemPatch().Enable();
-            new TeammateBackpackSearchedItemPatch().Enable();
-            new TeammateBackpackUnknownContentsPatch().Enable();
-            new TeammateBackpackSimpleStashLabelPatch().Enable();
-            new TeammateCorpseContainersPanelSearchPatch().Enable();
-            new TeammateCorpseEquipmentTabSearchPatch().Enable();
-            new TeammateCorpseDogtagMovePatch().Enable();
-            new TeammateCorpseDogtagRemovePatch().Enable();
-            new FollowerBotReceiverHardAimIgnorePatch().Enable();
-            new FollowerBotReceiverTiltIgnorePatch().Enable();
-            new FollowerBotReceiverPhraseIgnorePatch().Enable();
-            new FollowerBotReceiverGestureIgnorePatch().Enable();
-            new BotReceiverPhraseOverridePatch().Enable();
+            EnablePatch(new BotReceiverRecruitPatch());
+            EnablePatch(new FollowRequestPatch());
+            EnablePatch(new HoldRequestPatch());
+            EnablePatch(new OpenDoorRequestPatch());
+            EnablePatch(new FollowerDoorAutoClosePatch());
+            EnablePatch(new FollowerBotRequestTakePatch());
+            EnablePatch(new TeammateBackpackInspectionUpdatePatch());
+            EnablePatch(new GearSwapDraftTransactionPatch());
+            EnablePatch(new GearSwapDraftGridPatch());
+            EnablePatch(new GearSwapPanelPatch());
+            EnablePatch(new GearSwapPanelClosePatch());
+            EnablePatch(new GiveGearPanelPatch());
+            EnablePatch(new GiveGearPanelClosePatch());
+            EnablePatch(new GearSwapApplyBotTickPatch());
+            EnablePatch(new GearSwapApplyBrainTickPatch());
+            EnablePatch(new GearSwapApplyMovementPatch());
+            EnablePatch(new GearSwapApplyTriggerPatch());
+            EnablePatch(new GearSwapApplyWeaponSelectionPatch());
+            EnablePatch(new GearSwapApplyFirstAidPatch());
+            EnablePatch(new GearSwapApplySurgeryPatch());
+            EnablePatch(new GearSwapApplyStimulatorPatch());
+            EnablePatch(new GearSwapApplyShotPatch());
+            EnablePatch(new GearSwapApplyAutomaticFirePatch());
+            EnablePatch(new GearSwapApplyDamageInfoPatch());
+            EnablePatch(new GearSwapApplyExplosionArmorPatch());
+            EnablePatch(new GearSwapApplyHealthDamagePatch());
+            EnablePatch(new GearSwapApplyHealthDrainPatch());
+            EnablePatch(new GearSwapActorDeathPatch());
+            EnablePatch(new GearSwapActorDeadFallbackPatch());
+            EnablePatch(new GearSwapRaidStopPatch());
+            EnablePatch(new GearSwapBotsStopPatch());
+            EnablePatch(new GearSwapPocketSpecialSlotsPatch());
+            EnablePatch(new GearSwapArmorSlotPatch());
+            EnablePatch(new GearSwapArmorSlotUiPatch());
+            EnablePatch(new GearSwapContextPatch());
+            EnablePatch(new GearSwapExecuteInteractionPatch());
+            EnablePatch(new GearSwapDiscardPatch());
+            EnablePatch(new GearSwapModifyPatch());
+            EnablePatch(new GearSwapDestinationPatch());
+            EnablePatch(new GearSwapStackTransferPatch());
+            EnablePatch(new GearSwapWeaponUpdatePatch());
+            EnablePatch(new GearSwapHealthUsePatch());
+            EnablePatch(new GearSwapTabPatch());
+            EnablePatch(new TeammateBackpackChangedContainerPatch());
+            EnablePatch(new TeammateBackpackObserverStatePatch());
+            EnablePatch(new TeammateBackpackExaminedPatch());
+            EnablePatch(new TeammateBackpackKnownItemPatch());
+            EnablePatch(new TeammateBackpackSearchedItemPatch());
+            EnablePatch(new TeammateBackpackUnknownContentsPatch());
+            EnablePatch(new TeammateBackpackSimpleStashLabelPatch());
+            EnablePatch(new TeammateCorpseContainersPanelSearchPatch());
+            EnablePatch(new TeammateCorpseEquipmentTabSearchPatch());
+            EnablePatch(new TeammateCorpseDogtagMovePatch());
+            EnablePatch(new TeammateCorpseDogtagRemovePatch());
+            EnablePatch(new FollowerBotReceiverHardAimIgnorePatch());
+            EnablePatch(new FollowerBotReceiverTiltIgnorePatch());
+            EnablePatch(new FollowerBotReceiverPhraseIgnorePatch());
+            EnablePatch(new FollowerBotReceiverGestureIgnorePatch());
+            EnablePatch(new BotReceiverPhraseOverridePatch());
 
 
             // spawn patches
-            new BotsControllerPatch().Enable();
-            new BotsControllerStopPatch().Enable();
-            new PmcKarmaRaidEndPatch().Enable();
-            new LocalGameCleanupPatch().Enable();
+            EnablePatch(new BotsControllerPatch());
+            EnablePatch(new BotsControllerStopPatch());
+            EnablePatch(new PmcKarmaRaidEndPatch());
+            EnablePatch(new LocalGameCleanupPatch());
 
-            new LocalGameCreatePatch().Enable();
-            new LocalBotsSpawnInitializationPatch().Enable();
-            new BossSpawnWaveManagerClassPatch().Enable();
+            EnablePatch(new LocalGameCreatePatch());
+            EnablePatch(new LocalBotsSpawnInitializationPatch());
+            EnablePatch(new BossSpawnWaveManagerClassPatch());
 
             // patch bot equipment to prevent looting companions
-            new UnlootableComponentPatch().Enable();
-            new ModRaidModdablePatch().Enable();
+            EnablePatch(new UnlootableComponentPatch());
+            EnablePatch(new ModRaidModdablePatch());
 
             // bot misc patches
-            new BotTalkTrySayPatch().Enable();
-            new BotTalkSayPatch().Enable();
-            new PlayerSayFollowerTalkPatch().Enable();
-            new FollowerWeaponTakenAfterDeathPatch().Enable();
-            new FollowerWeaponSelectorManualUpdatePatch().Enable();
-            new FollowerSupportNoAmmoMainSwitchPolicyPatch().Enable();
-            new FollowerHoldLingerReloadSuppressPatch().Enable();
-            new FollowerMagazineReloadStartPatch().Enable();
-            new FollowerReloadStancePatch().Enable();
-            new FollowerMagazineSupplyPatch().Enable();
-            new FollowerCombatReloadPermissionPatch().Enable();
-            new FollowerLauncherNoAmmoSwitchPatch().Enable();
-            new FollowerCombatReloadFallbackSuppressPatch().Enable();
-            new FollowerAimTimeProficiencyPatch().Enable();
-            new FollowerAimTargetPatch().Enable();
-            new FollowerShootDataSafetyPatch().Enable();
-            new FollowerFirearmTriggerSafetyPatch().Enable();
-            new FollowerFirearmUpdateSafetyPatch().Enable();
-            new FollowerAutomaticFireSafetyPatch().Enable();
-            new FollowerShootFromPlaceCrouchPatch().Enable();
-            new FollowerGrenadeCooldownPatch().Enable();
-            new FollowerGrenadeThrowFinishPatch().Enable();
-            new FollowerGrenadeReleasePatch().Enable();
-            new FollowerGrenadeSpawnPatch().Enable();
-            new FollowerMedicalCancelPatch().Enable();
-            new FollowerPatrolHeadLookPatch().Enable();
-            new FollowerPoisonImmunityPatch().Enable();
-            new FollowerHazardMovementPatch().Enable();
-            new FollowerBarbedWireContactPatch().Enable();
-            new FollowerLethalPoisonImmunityPatch().Enable();
-            new FollowerStimulatorUsePatch().Enable();
-            new FollowerFirstAidMinimumHealthPatch().Enable();
-            new FollowerFirstAidFracturePatch().Enable();
-            new FollowerFirstAidAttemptPatch().Enable();
-            new FollowerFirstAidTimeoutPatch().Enable();
-            new FollowerFirstAidTimeoutSchedulingPatch().Enable();
-            new FollowerSurgeryDrawScopePatch().Enable();
-            new FollowerMedicalDrawPatch().Enable();
-            new FollowerSurgeryTargetPatch().Enable();
-            new FollowerEnemyInfoCorrectionPatch().Enable();
-            new FollowerEnemyInfoSetVisibleCorrectionPatch().Enable();
-            new BulletImpactPatch().Enable();
-            new FootstepSoundPatch().Enable();
-            new PlayerSayPatch().Enable();
-            new PlayerContactAudioFallbackPatch().Enable();
-            new PlayerVoicePhraseAvailabilityInitPatch().Enable();
-            new PlayerVoicePhraseAvailabilityReplacePatch().Enable();
-            new PlayerKilledPatch().Enable();
-            new SessionResultKillListShowPatch().Enable();
-            new SessionResultKillVictimIdentificationPatch().Enable();
-            new PlayerDeadFallbackPatch().Enable();
-            new PlayerMakingShotPatch().Enable();
-            new PlayerShotPatch().Enable();
-            new AddTeammateBackButtonPatch().Enable();
-            new AddTeammateSideSelectionStateClosePatch().Enable();
-            new AddTeammateNicknameFieldEndEditPatch().Enable();
-            new AddTeammateNicknameFieldInitPatch().Enable();
-            new AddTeammateNicknameFieldStatusPatch().Enable();
-            new AddTeammateNicknameValidationPatch().Enable();
-            new AddTeammateNicknameValueChangedPatch().Enable();
-            new AddTeammateHeadSelectionOptionsPatch().Enable();
-            new AddTeammateFinishPatch().Enable();
-            new TeammateProfileInputPatch().Enable();
+            EnablePatch(new BotTalkTrySayPatch());
+            EnablePatch(new BotTalkSayPatch());
+            EnablePatch(new PlayerSayFollowerTalkPatch());
+            EnablePatch(new FollowerWeaponTakenAfterDeathPatch());
+            EnablePatch(new FollowerWeaponSelectorManualUpdatePatch());
+            EnablePatch(new FollowerSupportNoAmmoMainSwitchPolicyPatch());
+            EnablePatch(new FollowerHoldLingerReloadSuppressPatch());
+            EnablePatch(new FollowerMagazineReloadStartPatch());
+            EnablePatch(new FollowerReloadStancePatch());
+            EnablePatch(new FollowerMagazineSupplyPatch());
+            EnablePatch(new FollowerCombatReloadPermissionPatch());
+            EnablePatch(new FollowerLauncherNoAmmoSwitchPatch());
+            EnablePatch(new FollowerCombatReloadFallbackSuppressPatch());
+            EnablePatch(new FollowerAimTimeProficiencyPatch());
+            EnablePatch(new FollowerAimTargetPatch());
+            EnablePatch(new FollowerShootDataSafetyPatch());
+            EnablePatch(new FollowerFirearmTriggerSafetyPatch());
+            EnablePatch(new FollowerFirearmUpdateSafetyPatch());
+            EnablePatch(new FollowerAutomaticFireSafetyPatch());
+            EnablePatch(new FollowerShootFromPlaceCrouchPatch());
+            EnablePatch(new FollowerGrenadeCooldownPatch());
+            EnablePatch(new FollowerGrenadeThrowFinishPatch());
+            EnablePatch(new FollowerGrenadeReleasePatch());
+            EnablePatch(new FollowerGrenadeSpawnPatch());
+            EnablePatch(new FollowerMedicalCancelPatch());
+            EnablePatch(new FollowerPatrolHeadLookPatch());
+            EnablePatch(new FollowerPoisonImmunityPatch());
+            EnablePatch(new FollowerHazardMovementPatch());
+            EnablePatch(new FollowerBarbedWireContactPatch());
+            EnablePatch(new FollowerLethalPoisonImmunityPatch());
+            EnablePatch(new FollowerStimulatorUsePatch());
+            EnablePatch(new FollowerFirstAidMinimumHealthPatch());
+            EnablePatch(new FollowerFirstAidFracturePatch());
+            EnablePatch(new FollowerFirstAidAttemptPatch());
+            EnablePatch(new FollowerFirstAidTimeoutPatch());
+            EnablePatch(new FollowerFirstAidTimeoutSchedulingPatch());
+            EnablePatch(new FollowerSurgeryDrawScopePatch());
+            EnablePatch(new FollowerMedicalDrawPatch());
+            EnablePatch(new FollowerSurgeryTargetPatch());
+            EnablePatch(new FollowerEnemyInfoCorrectionPatch());
+            EnablePatch(new FollowerEnemyInfoSetVisibleCorrectionPatch());
+            EnablePatch(new BulletImpactPatch());
+            EnablePatch(new FootstepSoundPatch());
+            EnablePatch(new PlayerSayPatch());
+            EnablePatch(new PlayerContactAudioFallbackPatch());
+            EnablePatch(new PlayerVoicePhraseAvailabilityInitPatch());
+            EnablePatch(new PlayerVoicePhraseAvailabilityReplacePatch());
+            EnablePatch(new PlayerKilledPatch());
+            EnablePatch(new SessionResultKillListShowPatch());
+            EnablePatch(new SessionResultKillVictimIdentificationPatch());
+            EnablePatch(new PlayerDeadFallbackPatch());
+            EnablePatch(new PlayerMakingShotPatch());
+            EnablePatch(new PlayerShotPatch());
+            EnablePatch(new AddTeammateBackButtonPatch());
+            EnablePatch(new AddTeammateSideSelectionStateClosePatch());
+            EnablePatch(new AddTeammateNicknameFieldEndEditPatch());
+            EnablePatch(new AddTeammateNicknameFieldInitPatch());
+            EnablePatch(new AddTeammateNicknameFieldStatusPatch());
+            EnablePatch(new AddTeammateNicknameValidationPatch());
+            EnablePatch(new AddTeammateNicknameValueChangedPatch());
+            EnablePatch(new AddTeammateHeadSelectionOptionsPatch());
+            EnablePatch(new AddTeammateFinishPatch());
+            EnablePatch(new TeammateProfileInputPatch());
 
             // AIBossPlayer class patch
-            new AIDataContructPatch().Enable();
+            EnablePatch(new AIDataContructPatch());
 
             // command/request patches
-            new QuickPanelPatch().Enable();
-            new FollowerLootInteractionPatch().Enable();
-            new FollowerLootInteractionRefreshPatch().Enable();
-            new QuickPanelHurtPhrasePatch().Enable();
-            new QuickPanelUpdateBackpackInteractionPatch().Enable();
-            new GestureMenuPatch().Enable();
-            new CreatePhraseGroupPatch().Enable();
-            new TeamSplitMenuAvailabilityPatch().Enable();
-            new CreateGesturesPatch().Enable();
-            new GestureCommandNamePatch().Enable();
-            new GestureMenuAvailablePhrasesPatch().Enable();
-            new GestureMenuCooperationVisibilityPatch().Enable();
-            new GestureMenuCooperationPhrasePatch().Enable();
-            new ViewBackpackQuickPanelTextPatch().Enable();
-            new ViewBackpackQuickPanelItemTextPatch().Enable();
-            new GesturePhraseLabelPatch().Enable();
-            new PlayPhraseOrGesturePatch().Enable();
-            new QuickMumbleStartViewBackpackPatch().Enable();
-            new FollowerQuickInteractionDropdownPatch().Enable();
-            new BotReceiverGestureOverridePatch().Enable();
-            new RaidStartPatch().Enable();
-            new TarkovApplicationReadyCallerPatch().Enable();
-            new TarkovApplicationLocalRaidStartPatch().Enable();
+            EnablePatch(new QuickPanelPatch());
+            EnablePatch(new FollowerLootInteractionPatch());
+            EnablePatch(new FollowerLootInteractionRefreshPatch());
+            EnablePatch(new QuickPanelHurtPhrasePatch());
+            EnablePatch(new QuickPanelUpdateBackpackInteractionPatch());
+            EnablePatch(new GestureMenuPatch());
+            EnablePatch(new CreatePhraseGroupPatch());
+            EnablePatch(new TeamSplitMenuAvailabilityPatch());
+            EnablePatch(new CreateGesturesPatch());
+            EnablePatch(new GestureCommandNamePatch());
+            EnablePatch(new GestureMenuAvailablePhrasesPatch());
+            EnablePatch(new GestureMenuCooperationVisibilityPatch());
+            EnablePatch(new GestureMenuCooperationPhrasePatch());
+            EnablePatch(new ViewBackpackQuickPanelTextPatch());
+            EnablePatch(new ViewBackpackQuickPanelItemTextPatch());
+            EnablePatch(new GesturePhraseLabelPatch());
+            EnablePatch(new PlayPhraseOrGesturePatch());
+            EnablePatch(new QuickMumbleStartViewBackpackPatch());
+            EnablePatch(new FollowerQuickInteractionDropdownPatch());
+            EnablePatch(new BotReceiverGestureOverridePatch());
+            EnablePatch(new RaidStartPatch());
+            EnablePatch(new TarkovApplicationReadyCallerPatch());
+            EnablePatch(new TarkovApplicationLocalRaidStartPatch());
             // Compatibility guard: hideout/trader-scene cleanup can null-ref while
             // the teammate flow forces the raid into local mode. Keep this narrow
             // so only that synthetic raid-start unload window is affected.
-            new HideoutGameDisposeSyntheticRaidGuardPatch().Enable();
-            new MatchmakerPlayerControllerClassDisbandGroupPatch().Enable();
-            new MatchmakerPlayerControllerClassAbortPatch().Enable();
-            new MatchMakerAcceptScreenPatch().Enable();
-            new MatchMakerPlayerPreviewFollowerUiPatch().Enable();
-            new ContextInteractionsPlayerRemovePatch().Enable();
-            new TransitPointPatch().Enable();
-            new TransitWeaponHeatVisualPatch().Enable();
-            new MatchMakerSelectionLocationScreenPatch().Enable();
-            new SelectSpawnPointPatch().Enable();
+            EnablePatch(new HideoutGameDisposeSyntheticRaidGuardPatch());
+            EnablePatch(new MatchmakerPlayerControllerClassDisbandGroupPatch());
+            EnablePatch(new MatchmakerPlayerControllerClassAbortPatch());
+            EnablePatch(new MatchMakerAcceptScreenPatch());
+            EnablePatch(new MatchMakerPlayerPreviewFollowerUiPatch());
+            EnablePatch(new ContextInteractionsPlayerRemovePatch());
+            EnablePatch(new TransitPointPatch());
+            EnablePatch(new TransitWeaponHeatVisualPatch());
+            EnablePatch(new MatchMakerSelectionLocationScreenPatch());
+            EnablePatch(new SelectSpawnPointPatch());
 
-            new MatchmakerTimeHasComeShowPatch().Enable();
-            new CompanionAcceptScreenClosePatch().Enable();
-            new PartyInfoPanelEquipmentHealthPatch().Enable();
-            new MenuScreenShowSquadControlPatch().Enable();
-            new MenuScreenReconnectVisibilitySquadControlPatch().Enable();
-            new MenuScreenMinimizedVisibilitySquadControlPatch().Enable();
-            new MatchMakerSideSelectionScreenShowPatch().Enable();
-            new MatchMakerSideSelectionScreenTranslateCommandPatch().Enable();
-            new MatchMakerSideSelectionScreenClosePatch().Enable();
-            new MainMenuControllerOpenSideSelectionGuardPatch().Enable();
-            new CurrentScreenTryReturnToRootScreenPatch().Enable();
-            new PlayerModelViewShowProfilePatch().Enable();
-            new PlayerModelViewShowLastStatePatch().Enable();
+            EnablePatch(new MatchmakerTimeHasComeShowPatch());
+            EnablePatch(new CompanionAcceptScreenClosePatch());
+            EnablePatch(new PartyInfoPanelEquipmentHealthPatch());
+            EnablePatch(new MenuScreenShowSquadControlPatch());
+            EnablePatch(new MenuScreenShowSquadControlV2Patch());
+            EnablePatch(new MenuScreenAwakeSquadControlPatch());
+            EnablePatch(new MenuScreenInitSquadControlPatch());
+            EnablePatch(new CommonUIAwakeSquadControlPatch());
+            EnablePatch(new MenuScreenReconnectVisibilitySquadControlPatch());
+            EnablePatch(new MenuScreenMinimizedVisibilitySquadControlPatch());
+            EnablePatch(new MatchMakerSideSelectionScreenShowPatch());
+            EnablePatch(new MatchMakerSideSelectionScreenTranslateCommandPatch());
+            EnablePatch(new MatchMakerSideSelectionScreenClosePatch());
+            EnablePatch(new MainMenuControllerOpenSideSelectionGuardPatch());
+            EnablePatch(new CurrentScreenTryReturnToRootScreenPatch());
+            EnablePatch(new PlayerModelViewShowProfilePatch());
+            EnablePatch(new PlayerModelViewShowLastStatePatch());
 
             //new ConditionCounterPatch().Enable();
 
             // social / teammate management patches
-            new SocialNetworkClassPatch().Enable();
-            new TeammateSocialDeletionPatch().Enable();
-            new TeammateChatDeletionPatch().Enable();
-            new FriendListInvitePlayerPanelPatch().Enable();
-            new TeammateContextMenuButtonsPatch().Enable();
-            new TeammateGroupContextMenuButtonsPatch().Enable();
-            new ChatInvitePlayersPanelRefreshPatch().Enable();
-            new ChatCreateDialoguePanelRefreshPatch().Enable();
-            new ChatFriendsRequestsPanelRefreshPatch().Enable();
-            new FriendRequestProfileViewPatch().Enable();
-            new FriendRequestAcceptRefreshPatch().Enable();
-            new FriendRequestAcceptAllRefreshPatch().Enable();
+            EnablePatch(new SocialNetworkClassPatch());
+            EnablePatch(new TeammateSocialDeletionPatch());
+            EnablePatch(new TeammateChatDeletionPatch());
+            EnablePatch(new FriendListInvitePlayerPanelPatch());
+            EnablePatch(new TeammateContextMenuButtonsPatch());
+            EnablePatch(new TeammateGroupContextMenuButtonsPatch());
+            EnablePatch(new ChatInvitePlayersPanelRefreshPatch());
+            EnablePatch(new ChatCreateDialoguePanelRefreshPatch());
+            EnablePatch(new ChatFriendsRequestsPanelRefreshPatch());
+            EnablePatch(new FriendRequestProfileViewPatch());
+            EnablePatch(new FriendRequestAcceptRefreshPatch());
+            EnablePatch(new FriendRequestAcceptAllRefreshPatch());
             // new SocialNetworkClassSendPatch().Enable();
             // new QuestClassPatch().Enable();
 
@@ -639,48 +697,54 @@ namespace pitTeam
             SetConfiguration();
             BattleRecorder.Initialize();
 
-            new OtherPlayerProfileScreenPatch().Enable();
-            new TeammateClothingTooltipEnterPatch().Enable();
-            new TeammateClothingTooltipExitPatch().Enable();
-            new ArmBandPreviewBodyFallbackPatch().Enable();
-            new OtherPlayerProfileScreenClosePatch().Enable();
-            new OtherPlayerProfileScreenPatch.TreatmentMedkitActivePatch().Enable();
-            new OtherPlayerProfileScreenPatch.TreatmentMedkitSelectPatch().Enable();
-            new LoadoutEditorUnloadAmmoPatch().Enable();
-            new LoadoutEditorRepairContextInteractionPatch().Enable();
-            new LoadoutEditorInsurancePurchasePatch().Enable();
-            new FollowerInsuranceRaidIconPatch().Enable();
-            new FollowerInsuranceMailClaimPatch().Enable();
-            new LoadoutEditorRepairByKitPatch().Enable();
-            new LoadoutEditorRepairByTraderPatch().Enable();
-            new LoadoutEditorLockContextInteractionPatch().Enable();
-            new LoadoutEditorLockExecuteInteractionPatch().Enable();
-            new LoadoutEditorLockedContainerOpenPatch().Enable();
-            new LoadoutEditorLockedItemMovePatch().Enable();
-            new LoadoutEditorLockedDestinationPatch().Enable();
-            new TeammateEquipmentBuildsScreenShowPatch().Enable();
-            new TeammateEquipmentBuildsScreenVisualPatch().Enable();
-            new TeammateEquipmentBuildsScreenSelectionPatch().Enable();
-            new TeammateEquipmentBuildsMissingItemsPatch().Enable();
-            new TeammateEquipmentBuildsScreenBackButtonPatch().Enable();
-            new TeammateEquipmentBuildsScreenAltBackButtonPatch().Enable();
-            new TeammateEquipmentBuildsScreenEscapePatch().Enable();
-            new TeammateEquipmentBuildsScreenClosePatch().Enable();
-            new TeammateEquipmentBuildsScreenBuyButtonPatch().Enable();
-            new TeammateEquipmentBuildsSearchContextPatch().Enable();
-            new TeammateEquipmentBuildsInspectButtonsPatch().Enable();
-            new TeammateEquipmentBuildsListViewPatch().Enable();
+            EnablePatch(new OtherPlayerProfileScreenPatch());
+            EnablePatch(new TeammateClothingTooltipEnterPatch());
+            EnablePatch(new TeammateClothingTooltipExitPatch());
+            EnablePatch(new ArmBandPreviewBodyFallbackPatch());
+            EnablePatch(new OtherPlayerProfileScreenClosePatch());
+            EnablePatch(new OtherPlayerProfileScreenPatch.TreatmentMedkitActivePatch());
+            EnablePatch(new OtherPlayerProfileScreenPatch.TreatmentMedkitSelectPatch());
+            EnablePatch(new LoadoutEditorUnloadAmmoPatch());
+            EnablePatch(new LoadoutEditorRepairContextInteractionPatch());
+            EnablePatch(new LoadoutEditorInsurancePurchasePatch());
+            EnablePatch(new FollowerInsuranceRaidIconPatch());
+            EnablePatch(new FollowerInsuranceMailClaimPatch());
+            EnablePatch(new LoadoutEditorRepairByKitPatch());
+            EnablePatch(new LoadoutEditorRepairByTraderPatch());
+            EnablePatch(new LoadoutEditorLockContextInteractionPatch());
+            EnablePatch(new LoadoutEditorLockExecuteInteractionPatch());
+            EnablePatch(new LoadoutEditorLockedContainerOpenPatch());
+            EnablePatch(new LoadoutEditorLockedItemMovePatch());
+            EnablePatch(new LoadoutEditorLockedDestinationPatch());
+            EnablePatch(new TeammateEquipmentBuildsScreenShowPatch());
+            EnablePatch(new TeammateEquipmentBuildsScreenVisualPatch());
+            EnablePatch(new TeammateEquipmentBuildsScreenSelectionPatch());
+            EnablePatch(new TeammateEquipmentBuildsMissingItemsPatch());
+            EnablePatch(new TeammateEquipmentBuildsScreenBackButtonPatch());
+            EnablePatch(new TeammateEquipmentBuildsScreenAltBackButtonPatch());
+            EnablePatch(new TeammateEquipmentBuildsScreenEscapePatch());
+            EnablePatch(new TeammateEquipmentBuildsScreenClosePatch());
+            EnablePatch(new TeammateEquipmentBuildsScreenBuyButtonPatch());
+            EnablePatch(new TeammateEquipmentBuildsSearchContextPatch());
+            EnablePatch(new TeammateEquipmentBuildsInspectButtonsPatch());
+            EnablePatch(new TeammateEquipmentBuildsListViewPatch());
 
             // External SAIN patches
             if (IsSAINInstalled)
             {
                 // Only the legacy managed grenade planner reads HaveGrenade.
                 // Native callers inline it and share its body with loading operations.
-                new FollowerGrenadeAvailabilityPatch().Enable();
+                EnablePatch(new FollowerGrenadeAvailabilityPatch());
             }
             lifecycle = AddComponent<FireTeamLifecycle>();
             lifecycle.Bind(this);
             Log.LogInfo($"Core client initialized on SPT {typeof(RequestHandler).Assembly.GetName().Version?.ToString(3)}.");
+            if (UnboundPatches.Count > 0)
+            {
+                Log.LogWarning(
+                    $"[FireTeam] {UnboundPatches.Count} patch(es) could not be bound to this EFT/SPT build and were skipped: " +
+                    string.Join(", ", UnboundPatches));
+            }
         }
 
         internal Coroutine StartCoroutine(IEnumerator routine) =>
@@ -1444,7 +1508,7 @@ namespace pitTeam
             }
         }
 
-        private static bool TryFindTeleportSpot(Vector3 playerPosition, List<Vector3> reservedSpots, int index, out Vector3 target)
+        internal static bool TryFindTeleportSpot(Vector3 playerPosition, List<Vector3> reservedSpots, int index, out Vector3 target)
         {
             target = default;
             const float minDistanceToPlayer = 2f;

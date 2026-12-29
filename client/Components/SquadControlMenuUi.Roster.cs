@@ -186,7 +186,15 @@ namespace pitTeam.Components
 
             foreach (SquadRosterEntry entry in entries.OrderByDescending(entry => entry.PinnedRoster))
             {
-                CreateRosterTile(entry.PinnedRoster ? pinnedRosterRoot : rosterGridRoot, entry, rosterBuildVersion);
+                try
+                {
+                    CreateRosterTile(entry.PinnedRoster ? pinnedRosterRoot : rosterGridRoot, entry, rosterBuildVersion);
+                }
+                catch (Exception ex)
+                {
+                    // One unusable tile must not abort the whole roster build.
+                    pitFireTeam.Log.LogWarning($"[UI] Failed to create roster tile for '{entry.Nickname}': {ex.Message}");
+                }
             }
 
             UpdateEmptyRosterState(entries.Count == 0);
@@ -903,6 +911,10 @@ namespace pitTeam.Components
             iconImage = null;
 
             TradingPlayerPanel template = ResolveTradingPlayerPanelTemplate();
+            // EFT 5.0 creates the traders screen lazily, so the panel template may not exist
+            // yet. Reading an instance property with a null target throws TargetException.
+            if (template == null) return false;
+
             PlayerIconImage templateIcon = TradingPlayerPanelIconField?.GetValue(template) as PlayerIconImage;
             if (templateIcon?._pmcPreview == null || templateIcon._progress == null)
             {

@@ -716,14 +716,45 @@ namespace pitTeam.BigBrain
         {
             SetCoverTactic(tactic);
 
+            // BotOwner.Tactic.SubTactic is null for a follower the mod activated by hand:
+            // the game only creates it when it activates the bot itself. Every cover
+            // decision needs it, and the NullReferenceException used to escape the combat
+            // layer, stall the brain and leave the follower neither fighting nor following.
+            // A cover decision must never throw.
+            BotSubTactic subTactic = EnsureSubTactic();
+            if (subTactic == null) return CoverSearchType.distToBot;
+
             return searchIntent switch
             {
-                CoverSearchIntent.Attack => botOwner.Tactic.SubTactic.SearchTypeAttack(shootType),
-                CoverSearchIntent.AttackMoving => botOwner.Tactic.SubTactic.SearchTypeAttackMoving(shootType),
-                CoverSearchIntent.RunToCover => botOwner.Tactic.SubTactic.SearchRunToCover(shootType),
-                CoverSearchIntent.ForCover => botOwner.Tactic.SubTactic.SearchTypeForCover(shootType),
-                _ => botOwner.Tactic.SubTactic.SearchTypeForCover(shootType),
+                CoverSearchIntent.Attack => subTactic.SearchTypeAttack(shootType),
+                CoverSearchIntent.AttackMoving => subTactic.SearchTypeAttackMoving(shootType),
+                CoverSearchIntent.RunToCover => subTactic.SearchRunToCover(shootType),
+                CoverSearchIntent.ForCover => subTactic.SearchTypeForCover(shootType),
+                _ => subTactic.SearchTypeForCover(shootType),
             };
+        }
+
+        /// <summary>
+        /// Returns the sub tactic of the follower, activating the tactical data when the
+        /// game left it empty.
+        /// </summary>
+        private BotSubTactic? EnsureSubTactic()
+        {
+            try
+            {
+                BotTacticData? data = botOwner?.Tactic;
+                if (data == null) return null;
+                if (data.SubTactic == null)
+                {
+                    Utils.FollowerTacticSetup.Ensure(botOwner);
+                }
+                return data.SubTactic;
+            }
+            catch (Exception ex)
+            {
+                pitTeam.Modules.Logger.LogInfo("[FollowerCombat] sub tactic unavailable: " + ex.Message);
+                return null;
+            }
         }
 
         private void SetCoverTactic(BotsGroup.BotCurrentTactic tactic)

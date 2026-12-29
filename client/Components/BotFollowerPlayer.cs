@@ -158,8 +158,14 @@ namespace pitTeam.Components
         private bool _manualUpdateHooked = false;
         private bool _lootedWeaponPromotionInProgress;
         private float _nextLootedWeaponPromotionCheckAt;
+        private bool _followerLayerPresenceLogged;
+        private float _nextFollowerStateLogAt;
         private Vector3 _teleportGraceTarget;
         private float _teleportGraceUntil;
+        private Vector3 _lastFollowerProbePosition;
+        private float _lastFollowerProbeAt;
+        private float _stuckSince;
+        private const float StrandedFollowerDistance = 80f;
         private const float TeleportGraceSeconds = 0.45f;
         private const float TeleportReteleportDistance = 1.5f;
         private const float LootedWeaponPromotionCheckInterval = 0.75f;
@@ -3130,6 +3136,22 @@ namespace pitTeam.Components
             {
                 if (owner == null || owner != _bot) return;
 
+                LogFollowerState(owner);
+                ProbeFollowerProgress(owner);
+                // The mover drops its voxel reference whenever the bot is placed outside
+                // the navmesh. Rebind it so the mover can place the follower again.
+                Utils.FollowerNavMeshBinding.Ensure(owner);
+                // The tactical data of a follower is never activated by the game, so the
+                // sub tactic every cover decision needs stays empty until it is set up here.
+                Utils.FollowerTacticSetup.Ensure(owner);
+                // The medical items are not activated either, which leaves the body part
+                // list empty and makes every healing attempt throw.
+                Utils.FollowerMedicalSetup.Ensure(owner);
+                // The aiming manager never received the weapon, so the follower cannot aim
+                // and the fire safety refuses every trigger pull.
+                Utils.FollowerCombatReadiness.Ensure(owner);
+                // Activate the remaining bot subsystems (shoot data, suppress shooter, ...).
+                Utils.FollowerSubsystemActivation.Ensure(owner);
                 Utils.FollowerRecovery.ClearInvalidGoalEnemy(owner);
                 FollowerEnemyTracking.Update(owner);
                 FollowerBlockedGrenadeRecovery.Update(owner);
@@ -3155,6 +3177,155 @@ namespace pitTeam.Components
             {
                 Modules.Logger.LogError("Exception in BotFollowerPlayer manual update combat debounce");
                 Modules.Logger.LogError(ex);
+            }
+        }
+
+        /// <summary>
+        /// Periodic follower state dump. The mod's own info logging is compiled out of
+        /// release builds, so without this there is no way to see why a follower does not
+        /// move or answer a gesture from the game log.
+        /// </summary>
+        private void LogFollowerState(BotOwner owner)
+        {
+            if (Time.time < _nextFollowerStateLogAt) return;
+            _nextFollowerStateLogAt = Time.time + 5f;
+
+            try
+            {
+                BaseBrain brain = owner?.Brain?.BaseBrain;
+                string layers = brain?._layers == null
+                    ? "<null>"
+                    : string.Join(",", brain._layers.Keys);
+                pitTeam.Modules.Logger.LogInfo(
+                    $"[FollowerState] profile={owner?.ProfileId}, nickname={owner?.Profile?.Nickname}, " +
+                    $"role={owner?.Profile?.Info?.Settings?.Role}, side={owner?.Side}, state={owner?.BotState}, " +
+                    $"isDead={owner?.IsDead}, brain={(brain == null ? "<null>" : brain.ShortName())}, " +
+                    $"activeLayer={owner?.Brain?.ActiveLayerName() ?? "<null>"}, " +
+                    $"lastNode={owner?.Brain?.GetLastNode() ?? "<null>"}, " +
+                    $"layer={brain?.CurLayerInfo?.Name() ?? "<null>"}, " +
+                    $"node={owner?.Brain?.Agent?.GetActiveNodeName() ?? "<null>"}, " +
+                    $"pos={Fmt(owner?.Position ?? Vector3.zero)}, " +
+                    $"leaderPos={Fmt(_player?.realPlayer?.Position ?? Vector3.zero)}, " +
+                    $"layers=[{layers}]");
+            }
+            catch (Exception ex)
+            {
+                pitTeam.Modules.Logger.LogInfo("[FollowerState] diagnostics failed: " + ex.Message);
+            }
+        }
+
+        /// <summary>
+        /// Detects a follower that stopped making progress while it is far away from the
+        /// leader. Release builds strip the mod's own info logging, so without this the game
+        /// log cannot tell "stuck on geometry" from "following fine".
+        /// </summary>
+        private void ProbeFollowerProgress(BotOwner owner)
+        {
+            float now = Time.time;
+            if (now - _lastFollowerProbeAt < 1f) return;
+
+            Vector3 position = owner?.Position ?? Vector3.zero;
+            if (now - _lastFollowerProbeAt > 2f)
+            {
+                _lastFollowerProbeAt = now;
+                _lastFollowerProbePosition = position;
+                _stuckSince = 0f;
+                return;
+            }
+
+            _lastFollowerProbeAt = now;
+            if ((position - _lastFollowerProbePosition).sqrMagnitude > 0.09f)
+            {
+                _lastFollowerProbePosition = position;
+                _stuckSince = 0f;
+                return;
+            }
+
+            if (_stuckSince <= 0f)
+            {
+                _stuckSince = now;
+                return;
+            }
+
+            if (now - _stuckSince < 4f) return;
+
+            _stuckSince = now;
+            float leaderDistance = Vector3.Distance(position, _player?.realPlayer?.Position ?? position);
+            // Standing still next to the leader is the intended behaviour, not a stall.
+            // Only a follower that stopped while it should have been moving is reported.
+            float followDistance = FollowDistance();
+            if (leaderDistance <= followDistance) return;
+            // The detailed stall report is a diagnostic; the release build only reports the
+            // case where the follower is actually far enough away to be recovered.
+            pitTeam.Modules.Logger.LogInfo(
+                $"[FollowerStuck] nick={owner?.Profile?.Nickname}, stuck for {now - _stuckSince + 4f:F0}s, " +
+                $"pos={Fmt(position)}, leaderDist={leaderDistance:F1}, followDist={followDistance:F1}, " +
+                $"moverType={owner?.Mover?.GetType().Name}, moverState={owner?.Mover?.CurrentState}, " +
+                $"hasPath={owner?.Mover?.HasPathAndNoComplete}, pause={owner?.Mover?.Pause}, " +
+                $"moveSpeed={owner?.Mover?.MoveSpeed ?? 0f:F2}, targetPose={owner?.Mover?.TargetPose ?? 0f:F2}, " +
+                $"goTo={Fmt(owner?.GoToSomePointData?.Point ?? Vector3.zero)}");
+
+            RecoverStrandedFollower(owner, position, leaderDistance);
+        }
+
+        /// <summary>
+        /// The distance the follower tries to keep to its leader.
+        /// </summary>
+        private float FollowDistance()
+        {
+            try
+            {
+                float distance = pitFireTeam.followDistance?.Value ?? 12f;
+                return Mathf.Clamp(distance, 8f, 30f);
+            }
+            catch
+            {
+                return 12f;
+            }
+        }
+
+        /// <summary>
+        /// Moves a follower back next to the leader when it drifted away and stopped moving.
+        /// EFT 5.0 hands bot movement to the simulation, and a follower the mod created by
+        /// itself never gets a complete navigation setup, so it can end up stranded far away.
+        /// Reusing the mod's own placement helper keeps the squad together no matter what the
+        /// simulation decides to do with the bot.
+        /// </summary>
+        private void RecoverStrandedFollower(BotOwner owner, Vector3 position, float leaderDistance)
+        {
+            if (owner == null || _player?.realPlayer == null) return;
+            if (leaderDistance < StrandedFollowerDistance) return;
+
+            try
+            {
+                Vector3 leaderPosition = _player.realPlayer.Transform.position;
+                var reserved = new List<Vector3> { leaderPosition };
+                int index = 0;
+                foreach (BotFollowerPlayer other in BossPlayers.GetFollowersByBoss(_player.realPlayer.ProfileId))
+                {
+                    if (other == null || other.GetBot() == owner) continue;
+                    reserved.Add(other.GetBot().Position);
+                    index++;
+                }
+
+                if (!pitFireTeam.TryFindTeleportSpot(leaderPosition, reserved, index, out Vector3 target))
+                {
+                    pitTeam.Modules.Logger.LogError(
+                        $"[FollowerStuck] No free spot to recover {owner.Profile?.Nickname} (dist={leaderDistance:F1}).");
+                    return;
+                }
+
+                BeginTeleportGrace(target);
+                owner.Mover.Stop();
+                owner.GetPlayer.Teleport(target);
+                _lastFollowerProbePosition = target;
+                _stuckSince = 0f;
+                pitTeam.Modules.Logger.LogInfo(
+                    $"[FollowerStuck] Recovered {owner.Profile?.Nickname}: dist={leaderDistance:F1} -> {target}");
+            }
+            catch (Exception ex)
+            {
+                pitTeam.Modules.Logger.LogError("[FollowerStuck] recovery failed: " + ex.Message);
             }
         }
 
@@ -3693,6 +3864,24 @@ namespace pitTeam.Components
         private void EnsureFollowerLayerPresent(BaseBrain brain)
         {
             if (brain == null) return;
+
+            if (!_followerLayerPresenceLogged)
+            {
+                _followerLayerPresenceLogged = true;
+                try
+                {
+                    string layers = brain._layers == null
+                        ? "<null>"
+                        : string.Join(",", brain._layers.Keys);
+                    pitTeam.Modules.Logger.LogInfo(
+                        $"[FollowerBrain] layer check: profile={_bot?.ProfileId}, nickname={_bot?.Profile?.Nickname}, " +
+                        $"role={_bot?.Profile?.Info?.Settings?.Role}, brain={brain.ShortName()}, layers=[{layers}]");
+                }
+                catch (Exception ex)
+                {
+                    pitTeam.Modules.Logger.LogInfo("[FollowerBrain] layer diagnostics failed: " + ex.Message);
+                }
+            }
 
             foreach (var kvp in brain._layers)
             {

@@ -36,6 +36,7 @@ namespace pitTeam.BigBrain
         private AICoreActionResult<BotLogicDecision, CoreActionResultParams>? lastDecision;
         private bool hadCombatSinceActivation;
         private float lingerUntil;
+        private float nextDecisionLogAt;
         private bool lingerArmed;
         private float lingerHardUntil;
         private float medicalKeepActiveStartedAt;
@@ -209,6 +210,26 @@ namespace pitTeam.BigBrain
 
         public override Action GetNextAction()
         {
+            try
+            {
+                return ResolveNextAction();
+            }
+            catch (Exception ex)
+            {
+                // A combat layer exception must never stall the brain. The exception would
+                // escape into the IL2CPP trampoline, the brain would stop dispatching nodes
+                // and the follower would neither fight nor follow any more.
+                Modules.Logger.LogError("[FollowerCombat] GetNextAction failed: " + ex);
+                currentDecision = null;
+                return new Action(
+                    typeof(CombatHoldPositionAction),
+                    "CombatLayerError",
+                    new FollowerCombatActionData(BotLogicDecision.holdPosition, "CombatLayerError", null));
+            }
+        }
+
+        private Action ResolveNextAction()
+        {
             bool combatActive = ShouldTreatCombatAsActive();
             if (combatActive &&
                 retainedLayerRearmPending &&
@@ -275,8 +296,41 @@ namespace pitTeam.BigBrain
             }
 
             currentDecision = nextDecision;
+            LogDecision(nextDecision);
             BattleRecorder.RecordDecisionSelected(BotOwner, lastDecision, nextDecision, combatLogic?.GetCurrentObjectiveName());
             return addonActionFactory?.Invoke(BotOwner, nextDecision) ?? CreateBigBrainAction(BotOwner, nextDecision);
+        }
+
+        /// <summary>
+        /// Prints what the combat layer decided and what still blocks it. Release builds strip
+        /// the mod's info logging, so without this there is no way to tell a follower that
+        /// decided to hold position from one that never found a target.
+        /// </summary>
+        private void LogDecision(AICoreActionResult<BotLogicDecision, CoreActionResultParams> decision)
+        {
+            try
+            {
+                if (Time.time < nextDecisionLogAt) return;
+                nextDecisionLogAt = Time.time + 2f;
+
+                var weapon = BotOwner?.WeaponManager?.ShootController?.Item;
+                int magazine = -1;
+                try { magazine = weapon?.GetCurrentMagazineCount() ?? -1; } catch { }
+
+                pitTeam.Modules.Logger.LogInfo(
+                    $"[FollowerCombat] bot={BotOwner?.Profile?.Nickname} decision={decision?.Action} " +
+                    $"reason={decision?.Reason} objective={combatLogic?.GetCurrentObjectiveName()} " +
+                    $"liveEnemy={HasCurrentLiveGoalEnemy()} " +
+                    $"shootData={(BotOwner?.ShootData == null ? "null" : "ok")} " +
+                    $"shooting={BotOwner?.ShootData?.Shooting} " +
+                    $"weapon={weapon?.Name ?? "<none>"} mag={magazine} " +
+                    $"aimReady={BotOwner?.AimingManager?.CurrentAiming?.IsReady} " +
+                    $"fireUnsafe={Utils.FollowerFireSafety.IsUnsafe(BotOwner)}");
+            }
+            catch (Exception ex)
+            {
+                Modules.Logger.LogError("[FollowerCombat] decision log failed: " + ex);
+            }
         }
 
         public override bool IsCurrentActionEnding()
