@@ -14,13 +14,11 @@ namespace pitTeam.Patches
     // General manual-fire compatibility covers every follower action, without an addon dependency.
     internal static class FollowerSainManualFireSafety
     {
-        private static object _suppressReason;
         private static Func<BotOwner, object> _getManual;
         private static Func<object, Vector3> _manualTarget;
         private static Func<object, bool> _manualActive;
         private static Func<object, bool> _manualSuppressing;
         private static Action<object> _stopManual;
-        private static Action<object> _stopSuppression;
 
         internal static bool TryGetManualTarget(BotOwner owner, out Vector3 target, out bool suppression)
         {

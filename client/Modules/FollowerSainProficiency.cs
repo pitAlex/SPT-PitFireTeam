@@ -53,10 +53,8 @@ namespace pitTeam.Modules
         private static FieldInfo? _currentRecoilHorizAngleField;
         private static FieldInfo? _currentRecoilVertAngleField;
         private static bool _recoilRuntimeFieldsResolved;
-        private static bool _accuracyPatchFailureReported;
         private static object? _defaultBundle;
         private static object? _loadedPreset;
-        private static bool _patchesApplied;
         private static bool _globalDefaultInitialized;
         private static bool _missingDefaultLogged;
 

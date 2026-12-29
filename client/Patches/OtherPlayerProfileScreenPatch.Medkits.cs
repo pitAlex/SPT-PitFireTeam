@@ -59,8 +59,15 @@ namespace pitTeam.Patches
 
         internal sealed class TreatmentMedkitActivePatch : ModulePatch
         {
-            protected override MethodBase GetTargetMethod() => AccessTools.DeclaredMethod(typeof(EquipItemWindow),
-                "EFT.InventoryLogic.SelectableItemContext.ISelectionContext.IsActive");
+            protected override MethodBase GetTargetMethod()
+            {
+                // EFT 5 keeps ISelectionContext nested in SelectableItemContext.
+                Type? selectionContext = AccessTools.TypeByName(
+                    "EFT.InventoryLogic.SelectableItemContext+ISelectionContext");
+                return selectionContext != null
+                    ? AccessTools.DeclaredMethod(selectionContext, "IsActive")
+                    : null;
+            }
 
             [PatchPrefix]
             private static bool Prefix(EquipItemWindow __instance, ItemContext __0, ref string __1, ref bool __result)
@@ -74,8 +81,15 @@ namespace pitTeam.Patches
 
         internal sealed class TreatmentMedkitSelectPatch : ModulePatch
         {
-            protected override MethodBase GetTargetMethod() => AccessTools.DeclaredMethod(typeof(EquipItemWindow),
-                "EFT.InventoryLogic.SelectableItemContext.ISelectionContext.ToggleSelection");
+            protected override MethodBase GetTargetMethod()
+            {
+                // EFT 5 keeps ISelectionContext nested in SelectableItemContext.
+                Type? selectionContext = AccessTools.TypeByName(
+                    "EFT.InventoryLogic.SelectableItemContext+ISelectionContext");
+                return selectionContext != null
+                    ? AccessTools.DeclaredMethod(selectionContext, "ToggleSelection")
+                    : null;
+            }
 
             [PatchPrefix]
             private static bool Prefix(EquipItemWindow __instance, SelectableItemContext __0)

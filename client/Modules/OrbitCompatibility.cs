@@ -52,12 +52,10 @@ namespace pitTeam.Modules
         private static readonly ConditionalWeakTable<object, LayerBinding> LayerBindings =
             new ConditionalWeakTable<object, LayerBinding>();
 
-        private static Type orbitLayerType;
         private static Type orbitManagerType;
         private static Type orbitRosterType;
         private static Type orbitLootHandlerType;
         private static FieldInfo orbitLootHandlerBotField;
-        private static bool patchAttempted;
 
         public static void ClaimFollower(BotOwner bot)
         {
