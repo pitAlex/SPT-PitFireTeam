@@ -134,6 +134,7 @@ namespace pitTeam.Modules
         public static bool IsEligible(EnemyInfo enemy)
         {
             if (enemy?.Owner == null || !BossPlayers.IsFollower(enemy.Owner)) return true;
+            if (FollowerSquadSafety.IsSquadTarget(enemy.Owner, enemy)) return false;
             var contact = Observe(enemy);
             float age = Time.time - contact.ObservedAt;
             if (Mode == EnemyTrackingMode.Simple) return contact.ObservedAt >= 0f && age <= RememberSeconds;

@@ -9,11 +9,30 @@ namespace pitTeam.Modules
     {
         private static readonly Random Random = new Random();
 
-        public static bool ShouldBlockCombatTalk(BotOwner owner, EPhraseTrigger phrase)
+        public static bool ShouldBlockTalk(BotOwner owner, EPhraseTrigger phrase)
         {
+            // Only filter optional chatter. Contact, noise, injury, reload and
+            // command responses retain their own priority and cooldowns.
+            bool mumble = phrase == EPhraseTrigger.MumblePhrase || phrase == EPhraseTrigger.OnMutter;
+            if (!mumble && phrase != EPhraseTrigger.OnFight) return false;
             if (owner == null || !BossPlayers.IsFollower(owner))
             {
                 return false;
+            }
+
+            if (mumble && owner.Memory?.HaveEnemy != true)
+            {
+                // A scripted Ready greeting can use a mumble on a boss voice pack.
+                // EFT may resolve MumblePhrase to OnMutter before Player.Say.
+                if (FollowerForcedPhraseGate.TryGetArmedPhrase(owner, out var armed))
+                    return armed != EPhraseTrigger.MumblePhrase && armed != EPhraseTrigger.OnMutter;
+
+                bool enabled = pitFireTeam.peaceMumbling.Value;
+                int chance = pitFireTeam.botTalk.Value;
+                bool blocked = !enabled || owner.BotTalk?.IsSilenced == true ||
+                    ShouldBlockForConfiguredFrequency(chance);
+                Logger.LogInfo($"[PeaceMumbling] follower='{owner.Profile?.Nickname}' phrase={phrase} enabled={enabled} chance={chance} allowed={!blocked}");
+                return blocked;
             }
 
             // Allied bosses keep their native combat chatter without the follower percentage roll.
@@ -23,31 +42,11 @@ namespace pitTeam.Modules
                 return false;
             }
 
-            // First-contact callouts are tactical information, not ambient combat chatter. They are
-            // still deduplicated by FollowerContactPhraseGate and explicitly suppressed for player
-            // Contact / Over There commands, but the trash-talk percentage must not mute them.
-            if (FollowerContactPhraseGate.IsContactPhrase(phrase))
-            {
-                return false;
-            }
-
-            if (!IsCombatTalkPhrase(owner, phrase))
-            {
-                return false;
-            }
-
-            return ShouldBlockForConfiguredFrequency();
+            return ShouldBlockForConfiguredFrequency(pitFireTeam.botTalk.Value);
         }
 
-        private static bool IsCombatTalkPhrase(BotOwner owner, EPhraseTrigger phrase)
+        private static bool ShouldBlockForConfiguredFrequency(int freq)
         {
-            return phrase == EPhraseTrigger.OnFight
-                || (owner.Memory?.HaveEnemy == true && (phrase == EPhraseTrigger.MumblePhrase || phrase == EPhraseTrigger.OnMutter));
-        }
-
-        private static bool ShouldBlockForConfiguredFrequency()
-        {
-            int freq = pitFireTeam.botTalk.Value;
             if (freq <= 0)
             {
                 return true;

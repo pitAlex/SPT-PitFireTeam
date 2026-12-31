@@ -176,6 +176,7 @@ namespace pitTeam
         public Dictionary<string, string> botGrenades { get; set; }
 
         public Dictionary<string, string> botTalk { get; set; }
+        public Dictionary<string, string> peaceMumbling { get; set; }
 
         public Dictionary<string, string> spawnPoint { get; set; }
         public Dictionary<string, string> battleRecorder { get; set; }
@@ -280,6 +281,7 @@ namespace pitTeam
         public static ConfigEntry<bool> botGrenades;
 
         public static ConfigEntry<int> botTalk;
+        public static ConfigEntry<bool> peaceMumbling;
 
         public static ConfigEntry<int> patrolRadius;
         public static ConfigEntry<int> followDistance;
@@ -1330,6 +1332,7 @@ namespace pitTeam
             botPrefetch = Config.Bind("", "23 BotPrefetch", true, new ConfigDescription(optionsLang.botPrefetch["Description"], null, CreateConfigAttributes(-1013, false, optionsLang.botPrefetch)));
 
             botTalk = Config.Bind("", "24 BotTalk", 100, new ConfigDescription(optionsLang.botTalk["Description"], new AcceptableValueRange<int>(0, 100), CreateConfigAttributes(-1014, false, optionsLang.botTalk)));
+            peaceMumbling = Config.Bind("", "24 PeaceMumbling", true, new ConfigDescription(optionsLang.peaceMumbling["Description"], null, CreateConfigAttributes(-1014, false, optionsLang.peaceMumbling)));
 
             spawnPoint = Config.Bind("", "25 SpawnPoint", true, new ConfigDescription(optionsLang.spawnPoint["Description"], null, CreateConfigAttributes(-1015, false, optionsLang.spawnPoint)));
 

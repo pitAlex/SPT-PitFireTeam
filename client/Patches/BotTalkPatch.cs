@@ -482,7 +482,7 @@ namespace pitTeam.Patches
                 return true;
             }
 
-            return !FollowerTalkFrequencyGate.ShouldBlockCombatTalk(owner, phrase);
+            return !FollowerTalkFrequencyGate.ShouldBlockTalk(owner, phrase);
         }
     }
 

@@ -12,6 +12,10 @@ The current phase concerns an already-equipped weapon in
 
 ## Implemented Baseline
 
+When a picked-up secondary is registered and its seated magazine has no reload space, the follower tries to move items between compartments of the same rig. For example, moving a 1×2 spare to a narrow pouch can free a 2×2 opening for a drum. The planner tries the least occupied compatible compartments first on a copy. It checks all equipped magazines against the resulting space before committing. A failed move rolls back the rearrangement. Registration stands even when there is no solution or the weapon has no magazine.
+
+This is a best-effort attempt. It keeps items intact and does not move them into pockets or the backpack, drop them, or rearrange items within one compartment. [Give Gear](../Give-Gear-Spec.md) uses the same planner on its draft.
+
 - `Pickup Weapons` may add a usable long gun to an empty second-primary slot
   when the follower already has a working primary.
 - The support weapon needs a real ammunition source but does not need to meet

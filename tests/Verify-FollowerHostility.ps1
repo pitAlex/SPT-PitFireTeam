@@ -81,7 +81,7 @@ try {
     if($start -lt 0 -or $end -le $start){throw 'Acquisition extraction boundary changed'}
     $fixture=$fixture.Replace('__ACQUISITION_METHOD__',$acquire.Substring($start,$end-$start))
     $faction=Get-Content -Raw (Join-Path $RepositoryRoot 'client/Modules/FactionHostility.cs')
-    $start=$faction.IndexOf('        internal static void EnsureNeutral(')
+    $start=$faction.IndexOf('        internal static void EnsureAlly(')
     $end=$faction.IndexOf('        private static bool EnsureEnemy(', $start)
     if($start -lt 0 -or $end -le $start){throw 'Neutral relationship extraction boundary changed'}
     $fixture=$fixture.Replace('__NEUTRAL_METHOD__',$faction.Substring($start,$end-$start))

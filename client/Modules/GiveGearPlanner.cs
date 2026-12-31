@@ -626,6 +626,19 @@ namespace pitTeam.Modules
             if (item == null || Equipped(slot) != null || !CanUseSlot(slot, item))
                 throw new InvalidOperationException("Equipment slot is unavailable or incompatible.");
             Move(item, _kit.GetSlot(slot).CreateItemAddress());
+            if (slot != EquipmentSlot.SecondPrimaryWeapon || item is not Weapon weapon) return;
+            // Trial only. A failed rearrangement must leave the existing support
+            // and storage fallbacks with the same draft they had before.
+            Try(() =>
+            {
+                var moves = FollowerMagazineRearrangement.Plan(_kit, weapon);
+                if (moves == null) return;
+                foreach (var move in moves)
+                    Move(move.Item, move.Destination.FindLocationForItem(move.Item)
+                        ?? throw new InvalidOperationException("Vest destination unavailable."));
+                RequireReloadSpace();
+                Diagnose(() => $"phase=plan category=reloadSpace moved={moves.Count}");
+            });
         }
         private bool CanUseSlot(EquipmentSlot slot, Item item) => item != null && _kit.GetSlot(slot)?.CanAccept(item) == true;
         private bool IsEquipped(Item item) => EquipmentSlots.Any(s => ReferenceEquals(Equipped(s), item));

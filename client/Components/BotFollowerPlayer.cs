@@ -612,7 +612,7 @@ namespace pitTeam.Components
                 // clear the player from being an enemy to the bot
                 if (enemyInfos != null && enemyInfos.TryGetValue(_player.realPlayer, out _))
                 {
-                    enemyInfos.Remove(_player.realPlayer);
+                    _bot.Memory.DeleteInfoAboutEnemy(_player.realPlayer);
                 }
                 // add the bot to the player's group, if not already (PickUp case here with spawn)
                 if (currentGroup != null && currentGroup.Id != _player.bossGroup.Id)
@@ -656,6 +656,7 @@ namespace pitTeam.Components
                     Utils.Enemy.ForceIgnoreUntilAggressionOff(_player.bossGroup);
                     foreach (var en in _player.bossGroup.Enemies)
                     {
+                        if (FollowerSquadSafety.IsSquadMember(_player, en.Key?.ProfileId)) continue;
                         _bot.Memory.AddEnemyInfo(en.Key, en.Value, false);
                     }
                     Utils.Enemy.ForceIgnoreUntilAggressionOff(_bot);

@@ -1,7 +1,7 @@
 param([string]$RepositoryRoot = (Split-Path $PSScriptRoot -Parent))
 $ErrorActionPreference = 'Stop'
 $source = Get-Content -Raw (Join-Path $RepositoryRoot 'client/Modules/TeammateGearSwap.cs')
-$methods = foreach ($signature in @('void ValidateFinalEquipment', 'bool IsBackpackOnlyEdit', 'IEnumerable<string> SnapshotNonBackpackSlots')) {
+$methods = foreach ($signature in @('void ValidateFinalEquipment', 'bool IsInstalledPlateEdit', 'bool IsBackpackOnlyEdit', 'IEnumerable<string> SnapshotNonBackpackSlots')) {
     $method = [regex]::Match($source, '(?ms)^        private ' + [regex]::Escape($signature) + '\(\).*?^        \}')
     if (!$method.Success) { throw "Missing production final equipment method: $signature" }
     $method.Value
@@ -10,11 +10,21 @@ $fixture = @'
 using System;
 using System.Linq;
 using System.Collections.Generic;
-public enum EquipmentSlot { FirstPrimaryWeapon, SecondPrimaryWeapon, Holster, Backpack, TacticalVest, Pockets }
-public class Weapon { public string[] MissingVitalParts = new string[0]; public string State = "original-magazine"; }
-public class Slot { public object ContainedItem; }
+public enum EquipmentSlot { FirstPrimaryWeapon, SecondPrimaryWeapon, Holster, Backpack, TacticalVest, Pockets, ArmorVest }
+public class Item {
+    public string Id;
+    public Address CurrentAddress;
+    public static implicit operator Item(string id) => new Item{Id=id};
+    public override string ToString()=>Id;
+}
+public class Address { public Slot Container; }
+public class CompoundItem : Item { public Slot[] Slots = Array.Empty<Slot>(); }
+public class ArmorPlate : Item {}
+public class Weapon : Item { public string[] MissingVitalParts = new string[0]; public string State = "original-magazine"; }
+public class Slot { public Item ContainedItem, ParentItem; }
+public class Edit { public string[] AffectedItemIds; }
 public class Equipment {
-    public Slot[] Slots = Enumerable.Range(0, 6).Select(_ => new Slot()).ToArray();
+    public Slot[] Slots = Enumerable.Range(0, 7).Select(_ => new Slot()).ToArray();
     public Equipment() { HasWeapon = true; }
     public bool HasWeapon { set { GetSlot(EquipmentSlot.FirstPrimaryWeapon).ContainedItem = value ? new Weapon() : null; } }
     public Slot GetSlot(EquipmentSlot slot) => Slots[(int)slot];
@@ -28,6 +38,8 @@ namespace pitTeam.BigBrain.Actions {
     }
 }
 public class Session {
+    public List<Edit> _edits = new();
+    public Dictionary<string,Item> _draftItems = new();
     public bool Giving;public GiveGearPlanner _donationPlan;public Equipment FollowerEquipment=new Equipment();
     private string _backpackDraftBefore;
     private string[] _otherFollowerSlotsBefore;
@@ -93,10 +105,44 @@ public static class PlateValidationChecks {
         s.Giving = false;
         s.FollowerEquipment.HasWeapon = false;
         Expect(s, "SwapGearNeedsWeapon");
+        foreach (var target in new[]{EquipmentSlot.TacticalVest, EquipmentSlot.ArmorVest}) {
+            s = new Session();
+            var carrier = new CompoundItem{Id="carrier"};
+            s.FollowerEquipment.GetSlot(target).ContainedItem=carrier;
+            var socket=new Slot{ParentItem=carrier};
+            carrier.Slots=new[]{socket};
+            var plate=new ArmorPlate{Id="plate",CurrentAddress=new Address{Container=socket}};
+            socket.ContainedItem=plate;
+            s._draftItems["plate"]=plate;
+            var edit=new Edit{AffectedItemIds=new[]{"plate"}};
+            s._edits.Add(edit);
+            before=pitTeam.BigBrain.Actions.GestureCommandAction.Calls;
+            s.Validate();
+            var old=new ArmorPlate{Id="old",CurrentAddress=new Address{Container=new Slot{ParentItem="player bag"}}};
+            s._draftItems["old"]=old;
+            edit.AffectedItemIds=new[]{"plate","old"};
+            s.Validate();
+            Check(pitTeam.BigBrain.Actions.GestureCommandAction.Calls==before,"installed plate and exchange skip pre-existing reload shortage");
+            old.CurrentAddress.Container.ParentItem=carrier;
+            Expect(s,"SwapGearMagazineSpace");
+            s.FollowerEquipment.GetSlot(EquipmentSlot.Pockets).ContainedItem="pockets";
+            old.CurrentAddress.Container.ParentItem="pockets";
+            Expect(s,"SwapGearMagazineSpace");
+            old.CurrentAddress.Container.ParentItem="player bag";
+            s._draftItems["mag"]="magazine";
+            s._edits.Add(new Edit{AffectedItemIds=new[]{"mag"}});
+            Expect(s,"SwapGearMagazineSpace");
+            s._edits.RemoveAt(1);
+            socket.ContainedItem=null;
+            Expect(s,"SwapGearMagazineSpace");
+            socket.ContainedItem=plate;
+            s.FollowerEquipment.HasWeapon=false;
+            Expect(s,"SwapGearNeedsWeapon");
+        }
         return checks;
     }
 }
 '@
 Add-Type -TypeDefinition $fixture.Replace('/* PRODUCTION */', ($methods -join "`n")) -Language CSharp
 $checks = [PlateValidationChecks]::Run()
-"PASS: $checks production plate-only donation and backpack-only Swap Gear checks using controlled inventory inputs."
+"PASS: $checks production plate and backpack checks for Give Gear and Swap Gear using controlled inventory inputs."

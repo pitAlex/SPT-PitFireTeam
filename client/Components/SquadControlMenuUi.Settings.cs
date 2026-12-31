@@ -369,7 +369,8 @@ namespace pitTeam.Components
                 pitFireTeam.enemyRemember,
                 pitFireTeam.enemyTracking,
                 pitFireTeam.scanDistance,
-                pitFireTeam.botTalk))
+                pitFireTeam.botTalk,
+                pitFireTeam.peaceMumbling))
             {
                 yield return setting;
             }
@@ -2479,6 +2480,7 @@ namespace pitTeam.Components
             if (entry == pitFireTeam.healKey) return language.botHeal;
             if (entry == pitFireTeam.botPrefetch) return language.botPrefetch;
             if (entry == pitFireTeam.botTalk) return language.botTalk;
+            if (entry == pitFireTeam.peaceMumbling) return language.peaceMumbling;
             if (entry == pitFireTeam.spawnPoint) return language.spawnPoint;
             if (entry == pitFireTeam.goToDistance) return language.goToDistance;
             if (entry == pitFireTeam.battleRecorderEnabled) return language.battleRecorder;

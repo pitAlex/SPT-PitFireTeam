@@ -238,7 +238,7 @@ foreach ($entryPoint in 'GearSwapSnapshotChecks', 'GearSwapReplayScopeFixture') 
 }
 
 $itemClone = Get-Content -Raw (Join-Path $PSScriptRoot 'GearSwapItemCloneFixture.cs')
-$itemClone = $itemClone.Replace('/* ITEM CLONE */', (Get-Region $session '        private static Item Clone(Item source)' '        internal static IEnumerable<Item> Tree('))
+$itemClone = $itemClone.Replace('/* ITEM CLONE */', (Get-Region $session '        internal static Item Clone(Item source)' '        internal static IEnumerable<Item> Tree('))
 $itemCloneSource = Join-Path $temporary 'GearSwapItemClone.cs'
 [IO.File]::WriteAllText($itemCloneSource, $itemClone)
 $itemCloneExe = Join-Path $temporary 'GearSwapItemClone.exe'

@@ -89,6 +89,13 @@ namespace pitTeam.Patches
 
                 if (value != null)
                 {
+                    // A visible ally can pass every contact check during recruitment.
+                    // Reject it before tracking or a mission can adopt the new target.
+                    if (FollowerSquadSafety.IsSquadTarget(botOwner, value))
+                    {
+                        FollowerGoalEnemyTracker.RecordSetter(botOwner, previous, value, false, "squadTarget");
+                        return false;
+                    }
                     if (botOwner != null && BossPlayers.IsFollower(botOwner) &&
                         !FollowerEnemyTracking.IsEligible(value))
                     {
@@ -133,6 +140,12 @@ namespace pitTeam.Patches
 
                 if (botOwner == null || !BossPlayers.IsFollower(botOwner))
                 {
+                    return true;
+                }
+
+                if (FollowerSquadSafety.IsSquadTarget(botOwner, previous))
+                {
+                    FollowerGoalEnemyTracker.RecordSetter(botOwner, previous, null, true);
                     return true;
                 }
 

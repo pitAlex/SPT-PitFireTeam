@@ -1677,6 +1677,76 @@ static class Program
     }
     static void CheckStoredSecondaryHandover()
     {
+        {
+            var s = new Scenario(false);
+            var rig = (SearchableItem)s.Get(EquipmentSlot.TacticalVest);
+            var kit = s.Controller.Inventory.Equipment;
+            var gun = FamilyGun("drum-gun",10,"gift",2,2);
+            s.Equip(FamilyGun("primary",80,"primary"),EquipmentSlot.FirstPrimaryWeapon);
+            s.Equip(gun,EquipmentSlot.SecondPrimaryWeapon);
+            rig.Grids = new[] {new Grid(rig,2,2),new Grid(rig,1,2),new Grid(rig,1,2)};
+            var a=FamilyMag("a",80,"primary");
+            var b=FamilyMag("b",80,"primary");
+            rig.Grids[0].Put(a); rig.Grids[0].Put(b);
+            var originalA=a.CurrentAddress;
+            var originalB=b.CurrentAddress;
+            ItemManipulator.BlockMove = b;
+            try
+            {
+                FollowerMagazineRearrangement.ApplyPickup(s.Controller,gun);
+                throw new Exception("Expected second vest move failure");
+            }
+            catch (InvalidOperationException ex) when (ex.Message=="Test move rejected") {}
+            finally { ItemManipulator.BlockMove=null; }
+            Check(a.CurrentAddress==originalA && b.CurrentAddress==originalB &&
+                s.Get(EquipmentSlot.SecondPrimaryWeapon)==gun,"Late pickup failure restores both original addresses and leaves the gun registered");
+            var applied=FollowerMagazineRearrangement.ApplyPickup(s.Controller,gun);
+            Check(applied?.Count==2 && rig.Grids[0].Items.Count==0 &&
+                pitTeam.BigBrain.Actions.GestureCommandAction.CanFitGearSwapReloadReserves(kit),"Pickup clears the drum opening");
+            Check(FollowerMagazineRearrangement.ApplyPickup(s.Controller,gun)==null,"Already clear vest is unchanged");
+            var empty=new Weapon("empty");
+            s.Equip(empty,EquipmentSlot.SecondPrimaryWeapon);
+            Check(FollowerMagazineRearrangement.ApplyPickup(s.Controller,empty)==null,"No seated magazine needs no reshuffle");
+        }
+        {
+            var s=new Scenario(false);
+            var rig=(SearchableItem)s.Get(EquipmentSlot.TacticalVest);
+            rig.Grids=new[]{new Grid(rig,2,2),new Grid(rig,1,3)};
+            var gun=FamilyGun("drum-gun",10,"gift",2,2);
+            s.Equip(FamilyGun("long-primary",80,"primary",1,3),EquipmentSlot.FirstPrimaryWeapon);
+            s.Equip(gun,EquipmentSlot.SecondPrimaryWeapon);
+            var small=new Magazine("short");
+            rig.Grids[0].Put(small);
+            Check(FollowerMagazineRearrangement.ApplyPickup(s.Controller,gun)==null && rig.Grids[0].Items.Contains(small),
+                "Do not sacrifice the only primary 1x3 opening to create a 2x2 opening");
+        }
+        foreach (int blockers in new[]{1,2})
+        {
+            var s = new Scenario(false);
+            var rig = (SearchableItem)s.Get(EquipmentSlot.TacticalVest);
+            rig.Grids = new[] { new Grid(rig,2,2), new Grid(rig,1,2), new Grid(rig,1,2) };
+            var primary = FamilyGun("primary", 80, "primary");
+            var gun = FamilyGun("secondary", 10, "gift", 2, 2);
+            s.Equip(primary,EquipmentSlot.FirstPrimaryWeapon);
+            var spares = Enumerable.Range(0,blockers).Select(i=>FamilyMag("spare"+i,80,"primary")).ToArray();
+            foreach (var spare in spares) rig.Grids[0].Put(spare);
+            var original = spares.Select(m=>m.CurrentAddress).ToArray();
+            var drum = gun.GetCurrentMagazine();
+            var moves = FollowerMagazineRearrangement.Plan(s.Controller.Inventory.Equipment,gun);
+            Check(moves?.Count == blockers && spares.Select(m=>m.CurrentAddress).SequenceEqual(original),
+                "Plan a 2x2 opening without moving the live magazines");
+            s.Offer(gun); s.Run();
+            Check(s.Get(EquipmentSlot.SecondPrimaryWeapon)==gun && gun.GetCurrentMagazine()==drum,
+                "Secondary keeps the seated drum");
+            Check(rig.Grids[0].Items.Count==0 && spares.All(s.InFastAccess) && s.Get(EquipmentSlot.FirstPrimaryWeapon)==primary,
+                "Use the narrow vest slots without losing primary support");
+            s.AssertConserved(); s.Plan.Rollback();
+            Check(spares.Select(m=>m.CurrentAddress).SequenceEqual(original) && gun.GetCurrentMagazine()==drum && s.InOffer(gun),
+                "Roll back all vest moves and restore the offered gun");
+            rig.Grids = rig.Grids.Take(blockers).ToArray();
+            Check(FollowerMagazineRearrangement.Plan(s.Controller.Inventory.Equipment,gun)==null &&
+                spares.Select(m=>m.CurrentAddress).SequenceEqual(original),"A partial solution changes nothing");
+        }
         foreach (bool backpack in new[] { false, true })
         foreach (bool inserted in new[] { false, true })
         {
@@ -1845,11 +1915,13 @@ namespace EFT.InventoryLogic
     public class GridItemAddress : ItemAddress
     {
         public int X, Y;
+        public GridItemAddress LocationInGrid => this;
         public override bool Equals(object obj) => base.Equals(obj) && obj is GridItemAddress other && X == other.X && Y == other.Y;
         public override int GetHashCode() => HashCode.Combine(base.GetHashCode(), X, Y);
     }
     public class Item
     {
+        public (int X,int Y) CalculateCellSize() => (Width,Height);
         public string Id; public int Width = 2, Height = 2, StackObjectsCount = 1; public ItemAddress CurrentAddress;
         public EquipmentSlot? AcceptedSlot; public ArmorComponent Armor; public RepairableComponent Repair;
         public HashSet<string> Conflicts = new();
@@ -1894,6 +1966,10 @@ namespace EFT.InventoryLogic
     }
     public class Grid : IContainer
     {
+        public string ID = Guid.NewGuid().ToString();
+        public bool CheckCompatibility(Item item) => true;
+        public OperationResult Remove(Item item,bool simulate) { Take(item); return new(); }
+        public OperationResult Add(Item item,GridItemAddress address,bool simulate) { Put(item,address); return new(); }
         public Item ParentItem { get; } public int GridWidth, GridHeight; public List<Item> Items = new();
         public Grid(Item parent, int w, int h) { ParentItem = parent; GridWidth = w; GridHeight = h; }
         public GridItemAddress FindLocationForItem(Item item)
@@ -1943,6 +2019,8 @@ namespace EFT.InventoryLogic
     }
     public class Weapon : CompoundItem
     {
+        public enum EReloadMode { ExternalMagazine, InternalMagazine }
+        public EReloadMode ReloadMode = EReloadMode.ExternalMagazine;
         public int ChamberAmmoCount;
         public enum EFireMode { fullauto, single, doublet, burst, doubleaction, semiauto }
         public WeaponTemplate Template = new();
@@ -1974,8 +2052,10 @@ namespace EFT.InventoryLogic
     public class OperationResult { public bool Failed; public string Error; public IOperationResult Value; }
     public static class ItemManipulator
     {
+        public static Item BlockMove;
         public static OperationResult Move(Item item, ItemAddress target, InventoryController _, bool simulate)
         {
+            if (item==BlockMove) return new() { Failed=true, Error="Test move rejected" };
             var before = item.CurrentAddress;
             if (before.Equals(target)) return new() { Failed = true, Error = "Native ItemAlreadyThereError" };
             before.Container.Take(item);
@@ -1986,6 +2066,7 @@ namespace EFT.InventoryLogic
 }
 namespace pitTeam.Modules
 {
+    internal static class Logger { public static void LogError(string message) => throw new Exception(message); }
     internal class GearSwapEdit
     {
         IOperationResult operation;
@@ -2000,6 +2081,20 @@ namespace pitTeam.Modules
     internal static class AllegianceScavCargo { internal static bool HasMixedStack(BotOwner _, Item item) => false; }
     internal static class TeammateGearSwap
     {
+        internal static Item Clone(Item source)
+        {
+            var copy = new Vest(source.Id);
+            copy.Grids = ((SearchableItem)source).Grids.Select(grid=>{
+                var result = new Grid(copy,grid.GridWidth,grid.GridHeight){ID=grid.ID};
+                foreach (var item in grid.Items)
+                {
+                    var a=(GridItemAddress)item.CurrentAddress;
+                    result.Put(new Item(item.Id){Width=item.Width,Height=item.Height},new GridItemAddress{Container=result,X=a.X,Y=a.Y});
+                }
+                return result;
+            }).ToArray();
+            return copy;
+        }
         internal static IEnumerable<Item> Tree(Item item)
         {
             if (item == null) yield break; yield return item;
@@ -2044,9 +2139,9 @@ namespace pitTeam.BigBrain.Actions
 {
     internal static class GestureCommandAction
     {
-        internal static bool CanFitGearSwapReloadReserves(InventoryEquipment kit)
+        internal static bool CanFitGearSwapReloadReserves(InventoryEquipment kit, SearchableItem trialVest=null)
         {
-            var grids = new[] { EquipmentSlot.TacticalVest, EquipmentSlot.Pockets }.Select(s => kit.GetSlot(s).ContainedItem).OfType<SearchableItem>().SelectMany(r => r.Grids).ToArray();
+            var grids = new[] { trialVest ?? kit.GetSlot(EquipmentSlot.TacticalVest).ContainedItem, kit.GetSlot(EquipmentSlot.Pockets).ContainedItem }.OfType<SearchableItem>().SelectMany(r => r.Grids).ToArray();
             return kit.Slots.Select(s => s.ContainedItem).OfType<Weapon>().All(w => w.GetCurrentMagazine() == null || grids.Any(g => g.FindLocationForItem(w.GetCurrentMagazine()) != null));
         }
     }

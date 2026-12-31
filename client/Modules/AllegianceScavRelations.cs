@@ -95,21 +95,16 @@ namespace pitTeam.Modules
             foreach (var player in Singleton<GameWorld>.Instance.AllAlivePlayersList.ToArray()) Apply(player?.AIData?.BotOwner);
         }
 
-        private static void Ally(BotsGroup group, Player player)
-        {
-            if (group == null || player == null) return;
-            FactionHostility.EnsureNeutral(group, player);
-
-            group.AddAlly(player);
-        }
-
         private static void LinkAllies(Companion companion)
         {
-            Ally(companion.Group, companion.Boss.realPlayer);
+            FactionHostility.EnsureAlly(companion.Group, companion.Boss.realPlayer);
             var pmcGroup = companion.Boss.bossGroup;
-            Ally(pmcGroup, companion.Bot.GetPlayer);
+            FactionHostility.EnsureAlly(pmcGroup, companion.Bot.GetPlayer);
             foreach (var member in companion.Boss.Followers)
-                if (member != null && member != companion.Bot && !member.IsDead) Ally(companion.Group, member.GetPlayer);
+            {
+                if (member == null || member.IsDead || member.GetPlayer?.ProfileId == companion.Bot.ProfileId) continue;
+                FactionHostility.EnsureAlly(companion.Group, member.GetPlayer);
+            }
             if (pmcGroup != null)
                 foreach (var enemy in pmcGroup.Enemies.Keys.ToArray()) MirrorEnemy(companion, enemy);
         }

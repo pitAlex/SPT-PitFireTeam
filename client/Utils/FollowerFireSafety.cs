@@ -14,6 +14,9 @@ namespace pitTeam.Utils
         {
             if (owner == null || !BossPlayers.IsFollower(owner))
                 return false;
+            // Do not wait for the next tracking tick to release a stale friendly goal.
+            if (FollowerSquadSafety.IsSquadTarget(owner, owner.Memory?.GoalEnemy))
+                return true;
             if (!FollowerCombatActionBase.TryGetActualFirearmShotVector(owner, out Vector3 origin, out Vector3 direction))
                 return target.HasValue || (owner.GetPlayer?.HandsController is Player.FirearmController firearm && firearm.CurrentFireport != null);
 

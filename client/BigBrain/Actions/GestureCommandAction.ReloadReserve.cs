@@ -6,11 +6,11 @@ namespace pitTeam.BigBrain.Actions
 {
     internal partial class GestureCommandAction
     {
-        internal static bool CanFitGearSwapReloadReserves(InventoryEquipment equipment)
+        internal static bool CanFitGearSwapReloadReserves(InventoryEquipment equipment, SearchableItem trialVest = null)
         {
             var roots = new[]
             {
-                equipment?.GetSlot(EquipmentSlot.TacticalVest)?.ContainedItem as SearchableItem,
+                trialVest ?? equipment?.GetSlot(EquipmentSlot.TacticalVest)?.ContainedItem as SearchableItem,
                 equipment?.GetSlot(EquipmentSlot.Pockets)?.ContainedItem as SearchableItem
             };
             bool fits = true;

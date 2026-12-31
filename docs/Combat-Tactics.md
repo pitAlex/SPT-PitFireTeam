@@ -61,6 +61,8 @@ Core tolerates up to **10 cumulative HP of actual body damage** from each curren
 
 Enemy acquisition, squad enemy sharing, target commitments, and retained-contact stabilization are separate responsibilities.
 
+`FollowerSquadSafety` identifies the leader and followers by profile ID under the same boss, including Scav companions in their own native groups. Registration repairs the recruit's relationship with the leader and both directions with existing followers. It releases only goals, retained contacts, missions and push orders targeting the new allies. Other enemies stay eligible. The goal setter rejects a squad target even with direct sight (`squadTarget` in the battle record). Tracking allows stale friendly goals to clear, and the firing guard blocks shots while one is still selected. Run `tests/Verify-SquadSafety.ps1` for the simulated handoff.
+
 Acquisition and sharing sources:
 
 - `AIBossPlayer.ReportEnemyToIdleFollowers()` checks every 0.5 seconds for a stable accepted squadmate goal (0.75-second stability gate), then uses the scoped contact path to refill eligible followers whose goal is null. Core and addon followers share this path. `FollowerRecovery.ClearInvalidGoalEnemy` removes dead/removed EFT goal references for every follower brain, allowing those recipients to become eligible without clearing living memory or replacing living goals. Attention suppression and reporter eligibility remain authoritative.

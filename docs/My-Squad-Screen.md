@@ -395,7 +395,8 @@ Verified entry groups:
     - `statusSound`
     - `enemyRemember`
     - `scanDistance`
-    - `botTalk`
+    - `botTalk` sets the chance for each combat taunt or enabled peaceful mumble to play. Allied bosses retain their native combat chatter.
+    - `peaceMumbling` defaults to on. When a follower has no enemy, the game chooses when to request a random mumble. Turning this off blocks those requests. Greetings, warnings and command replies keep their own rules.
 - `Raid Settings`
     - `teamEscape`
     - `teamEscapeUseAnyExtract`

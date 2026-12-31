@@ -287,6 +287,13 @@ namespace pitTeam.Modules
             }
         }
 
+        internal static void EnsureAlly(BotsGroup group, IPlayer ally)
+        {
+            if (group == null || ally == null) return;
+            ClearEnemyRelationship(group, ally);
+            group.AddAlly(ally);
+        }
+
         internal static void EnsureNeutral(BotsGroup group, IPlayer neutral)
         {
             if (group == null || neutral == null)
@@ -294,6 +301,13 @@ namespace pitTeam.Modules
                 return;
             }
 
+            ClearEnemyRelationship(group, neutral);
+            if (group.Neutrals?.ContainsKey(neutral) != true)
+                group.AddNeutral(neutral);
+        }
+
+        private static void ClearEnemyRelationship(BotsGroup group, IPlayer neutral)
+        {
             // EFT accepts both BotOwner and Player as IPlayer keys. Activation can
             // insert the owner while relationship repair receives GetPlayer.
             var aliases = new List<IPlayer>();
@@ -312,11 +326,6 @@ namespace pitTeam.Modules
             if (!string.IsNullOrEmpty(neutral.GroupId))
             {
                 group._enemyPlayerGroups?.Remove(neutral.GroupId);
-            }
-
-            if (group.Neutrals?.ContainsKey(neutral) != true)
-            {
-                group.AddNeutral(neutral);
             }
         }
 

@@ -489,6 +489,13 @@ namespace pitTeam.Modules
             return candidate.Distance <= hardSwitchDistance;
         }
 
+        internal static void ForgetTarget(BotOwner follower, string targetId)
+        {
+            if (RetainedByFollowerId.TryGetValue(follower.ProfileId, out var contact) &&
+                contact.EnemyProfileId == targetId)
+                Clear(follower);
+        }
+
         public static void Clear(BotOwner follower)
         {
             if (string.IsNullOrEmpty(follower?.ProfileId))

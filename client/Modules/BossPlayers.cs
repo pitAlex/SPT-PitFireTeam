@@ -362,6 +362,7 @@ namespace pitTeam.Modules
 
             // Group reassignment and follower lookup must be complete before repairing
             // relationships with already-selected Allegiance candidates.
+            FollowerSquadSafety.OnFollowerAdded(bot, player);
             AllegiancePmcFriendship.OnFollowerAdded(bot, player.realPlayer);
             AllegianceScavRelations.OnFollowerAdded(bot, player, squadMate);
             if (!squadMate) AllegianceScavCargo.OnRecruited(bot, player.realPlayer);

@@ -362,12 +362,40 @@ namespace pitTeam.Modules
                         $"[LootCommand][WeaponRegistration] follower='{bot?.Profile?.Nickname ?? bot?.ProfileId ?? "unknown"}' " +
                         $"support={weapon?.TemplateId ?? "unknown"} context={context} result=skipped reason={reason}");
                 }
+                else if (supportSlot == EquipmentSlot.SecondPrimaryWeapon)
+                {
+                    // This is optional maintenance after native registration. A full
+                    // vest cannot invalidate a successful pickup or unbind the gun.
+                    TryMakeSecondaryReloadSpace(bot, weapon);
+                }
             }
             catch (Exception ex)
             {
                 Logger.LogInfo(
                     $"[LootCommand][WeaponRegistration] follower='{bot?.Profile?.Nickname ?? bot?.ProfileId ?? "unknown"}' " +
                     $"support={weapon?.TemplateId ?? "unknown"} context={context} result=failed reason={ex.Message}");
+            }
+        }
+
+        private static void TryMakeSecondaryReloadSpace(BotOwner bot, Weapon weapon)
+        {
+            try
+            {
+                var inventory = bot.GetPlayer.InventoryController;
+                var applied = FollowerMagazineRearrangement.ApplyPickup(inventory, weapon);
+                if (applied == null) return;
+                foreach (var result in applied)
+                {
+                    try { result.RaiseEvents(inventory, CommandStatus.Begin); }
+                    catch (Exception ex) { Logger.LogError(ex); }
+                    try { result.RaiseEvents(inventory, CommandStatus.Succeed); }
+                    catch (Exception ex) { Logger.LogError(ex); }
+                }
+                Logger.LogInfo($"[LootCommand][ReloadSpace] follower={bot.ProfileId} moved={applied.Count}");
+            }
+            catch (Exception ex)
+            {
+                Logger.LogError($"[LootCommand][ReloadSpace] follower={bot.ProfileId} rearrangement failed: {ex}");
             }
         }
 

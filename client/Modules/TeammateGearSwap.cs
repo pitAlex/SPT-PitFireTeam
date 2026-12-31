@@ -281,7 +281,7 @@ namespace pitTeam.Modules
         // Match the descriptor used by Snapshot and the profile inventory clone above.
         // The convenience CloneItemWithSameId path omits weapon runtime state (for
         // example malfunction/chamber metadata) serialized by the Apply validator.
-        private static Item Clone(Item source)
+        internal static Item Clone(Item source)
         {
             Item clone = SerializeInventoryItem(source).Deserialize(new Il2CppSystem.Collections.Generic.Dictionary<MongoID, Item>());
             InventoryGridOrderScope.VerifyClone(source, clone);
@@ -562,10 +562,32 @@ namespace pitTeam.Modules
             // Installed plate replacements leave firearms and fast-access grids unchanged.
             // An existing packed generated kit must not veto that independent upgrade.
             if (Giving && _donationPlan?.OnlyPlateUpgrades == true) return;
-            if (!Giving && IsBackpackOnlyEdit()) return;
+            if (!Giving && (IsInstalledPlateEdit() || IsBackpackOnlyEdit())) return;
             bool magazineRoom = pitTeam.BigBrain.Actions.GestureCommandAction.CanFitGearSwapReloadReserves(FollowerEquipment);
             if (!magazineRoom)
                 throw new GearSwapValidationException("SwapGearMagazineSpace");
+        }
+
+        private bool IsInstalledPlateEdit()
+        {
+            var vest = FollowerEquipment.GetSlot(EquipmentSlot.TacticalVest)?.ContainedItem;
+            var armor = FollowerEquipment.GetSlot(EquipmentSlot.ArmorVest)?.ContainedItem;
+            var pockets = FollowerEquipment.GetSlot(EquipmentSlot.Pockets)?.ContainedItem;
+            bool installed = false;
+            foreach (string id in _edits.SelectMany(edit => edit.AffectedItemIds))
+            {
+                if (!_draftItems.TryGetValue(id, out var item) || item is not ArmorPlate ||
+                    item.CurrentAddress?.Container?.ParentItem is not Item parent) return false;
+
+                // A plate in an armored rig's storage grid still takes up reload space.
+                // Check the final slot contents, including both sides of a plate swap.
+                if (pockets != null && parent.Id == pockets.Id) return false;
+                if ((vest == null || parent.Id != vest.Id) && (armor == null || parent.Id != armor.Id)) continue;
+                if (parent is not CompoundItem carrier ||
+                    !carrier.Slots.Any(slot => slot.ContainedItem != null && slot.ContainedItem.Id == item.Id)) return false;
+                installed = true;
+            }
+            return installed;
         }
 
         private bool IsBackpackOnlyEdit()

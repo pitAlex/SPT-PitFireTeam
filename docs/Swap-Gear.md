@@ -6,6 +6,8 @@ Core owns the manual in-raid editor. This is separate from add-only commanded [l
 
 Give Gear uses the same edit/replay engine with final validation scoped to accepted changed items and affected container layouts; see [Give Gear](Give-Gear-Spec.md). Manual Swap Gear keeps full-inventory equality because both inventories are editable.
 
+An existing shortage of reload space does not block installing or exchanging plates in the follower's equipped armor or armored rig. Every edited item must be a plate and at least one must end up installed. A loose plate placed in the follower's rig grid or pockets still triggers the reload check, as do edits involving other items. The complete-firearm and replay checks still apply.
+
 ## Interaction and draft
 
 - Same 2.5 m / 18-degree targeting as View Backpack; eligible targets are the player's living active spawned squad followers. No backpack required. Field recruits cannot use Swap Gear: this prevents stripping a recruited friendly's kit before abandoning them. The existing saved/transit-aware `IsSpawnedSquadMate` identity gates both the prompt and session safety checks, including direct/bound commands and Apply revalidation. Recruitment or a later squad invitation alone does not grant access during the recruitment raid; accepted roster members become eligible when spawned as teammates in a later raid.
