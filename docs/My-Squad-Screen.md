@@ -596,7 +596,7 @@ For teammate profiles the patch:
 - hides View Hideout as shared teammate presentation before selecting the ordinary or Proficiency-only layout; suppression does not depend on rename controls
 - clears the stock right-side profile content blocks
 - keeps the stock clothing selectors near the bottom of the model preview above `PROFICIENCY`, whether the teammate is healthy or wounded. Total HP and `HEAL` appear above the selector arrows while wounded. Treating the teammate leaves the selectors in place. Closing or switching profiles restores the native panel position.
-- combines unlocked BEAR, USEC, and Savage clothing with each teammate's persisted wardrobe while keeping each suite id unique, so generated clothing remains selectable even when the player has not unlocked it
+- lists the player's unlocked BEAR, USEC, and Savage clothing once per suite. When the profile opens, each selector also includes the teammate's currently equipped piece. After a change, reopening the profile drops the previous piece unless the player has unlocked it.
 - arranges four two-column rows: top/bottom clothing selectors, `PROFICIENCY`/tactic, `EDIT LOADOUT`/`KIT LOADOUTS`, then `EDIT NAME`/voice
 - preserves the native selector geometry, row spacing and live action callbacks when placing the buttons
 - clones and hosts a filtered `SkillsScreen`

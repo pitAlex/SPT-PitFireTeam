@@ -37,13 +37,14 @@ namespace EFT
     public class BotOwner {public Player GetPlayer=new(){ProfileId="scav",Side=EPlayerSide.Savage};public bool IsDead;public string ProfileId=>GetPlayer.ProfileId;}
     public class GameWorld {public Player MainPlayer=new(){ProfileId="human",IsYourPlayer=true};public Player GetPlayerByCollider(Collider collider)=>collider.Player;}
     public class AbstractGame { }
-    public static class Converters {public static JsonConverter[] ConvertersArray=new JsonConverter[0];}
-    public static class Serialization {public static JsonConverter[] Converters=new JsonConverter[0];}
+    public static class JsonType {public record FlatItem(string _id, string _tpl, string parentId, string slotId);}
     public class ItemFactory
     {
-        public object[] TreeToFlatItems(IEnumerable<Item> roots)=>roots.SelectMany(r=>r.GetAllItems()).Distinct().Select(i=>(object)new {_id=i.Id,_tpl="template",parentId=i.Parent?.Id,slotId="main"}).ToArray();
+        public JsonType.FlatItem[] TreeToFlatItems(IEnumerable<Item> roots)=>roots.SelectMany(r=>r.GetAllItems()).Distinct()
+            .Select(i=>new JsonType.FlatItem(i.Id,"template",i.Parent?.Id,"main")).ToArray();
     }
 }
+namespace pitTeam.Utils {public static class GameJson {public static System.Text.Json.JsonSerializerOptions Options=new();}}
 namespace Comfort.Common {public static class Singleton<T> where T:new() {public static T Instance=new();}}
 namespace EFT.Interactive
 {
@@ -62,7 +63,12 @@ namespace CommonAssets.Scripts.Game
 namespace pitTeam.Modules
 {
     public static class GameplayModeRuntime {public static bool IsAllegiance=true;}
-    public static class AllegianceScavRelations {public static bool TrustBroken;}
+    public static class AllegianceScavRelations
+    {
+        public static bool TrustBroken, NativeRecruit;
+        public static bool KeepSeparateGroup(BotOwner bot,IPlayer leader,bool squadMate) =>
+            GameplayModeRuntime.IsAllegiance && !squadMate && (AllegiancePmcFriendship.Selected || NativeRecruit);
+    }
     public static class AllegiancePmcFriendship {public static bool Selected=true;public static bool IsRegularScav(BotOwner bot)=>bot?.GetPlayer?.Side==EPlayerSide.Savage;public static bool IsSelectedFriendly(BotOwner bot,IPlayer leader)=>Selected;}
     public class Boss {public Player realPlayer;}
     public class Follower {public bool IsSquadMate;public Boss Boss;public Boss GetBoss()=>Boss;}
@@ -88,8 +94,9 @@ public static class Program
     static void Check(bool value,string label){if(!value)throw new Exception(label);checks++;}
     static Player Human=>Comfort.Common.Singleton<GameWorld>.Instance.MainPlayer;
     static CommonAssets.Scripts.Game.Point Point=>CommonAssets.Scripts.Game.ExfiltrationController.Instance.ExfiltrationPoints[0];
-    static BotOwner Setup(bool playerScav=false,bool allegiance=true,bool selected=true)
+    static BotOwner Setup(bool playerScav=false,bool allegiance=true,bool selected=true,bool nativeRecruit=false)
     {
+        AllegianceScavRelations.NativeRecruit=nativeRecruit;
         AllegianceScavCargo.Reset();InteractableObjects.ProtectedIds.Clear();GameplayModeRuntime.IsAllegiance=allegiance;AllegiancePmcFriendship.Selected=selected;AllegianceScavRelations.TrustBroken=false;
         FollowerInsuranceRaidReports.Sent.Clear();BossPlayers.Followers.Clear();TeammateBackpackInspection.Flush=null;
         Comfort.Common.Singleton<GameWorld>.Instance=new();CommonAssets.Scripts.Game.ExfiltrationController.Instance=new();
@@ -265,7 +272,9 @@ public static class Program
         AllegianceScavCargo.OnRecruited(bot,Human);Give(bot);End();
         Check(FollowerInsuranceRaidReports.Sent.Count==0,"Nearby friendly Scav without actual follower registration cannot acquire return provenance");
         bot=Setup(selected:false);Give(bot);End();
-        Check(FollowerInsuranceRaidReports.Sent.Count==0,"PMC still requires selected Allegiance recruitment");
+        Check(FollowerInsuranceRaidReports.Sent.Count==0,"PMC requires a qualifying Allegiance recruit");
+        bot=Setup(selected:false,nativeRecruit:true);Give(bot);End();
+        Check(Returned().SequenceEqual(new[]{"given"}),"A registered native Scav recruit can return cargo");
         Console.WriteLine($"PASS: {checks} production Scav cargo client checks.");
     }
 }

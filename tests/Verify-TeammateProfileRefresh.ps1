@@ -128,3 +128,64 @@ __READ__
 Add-Type -TypeDefinition $fixture.Replace('__CLEAR__', $clear).Replace('__REFRESH__', $refresh).Replace('__READ__', $read) -CompilerOptions '/nowarn:0414'
 [ProfileRefreshFixture]::Run()
 Write-Output 'Teammate preview dispatch, cancellation, stale profile and failure checks passed.'
+
+$clothing = Read-ProfileMethod "$patch.ProfileOptions.cs" 'GetTeammateClothingOptions'
+$clothingFixture = @'
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using MongoID = System.String;
+using dropDownItem = EFT.Customization.Suite;
+enum EPlayerSide { Bear, Usec, Savage }
+namespace EFT.Customization
+{
+    class Suite
+    {
+        public string Id, MainBodyPartItem;
+        public T TryCast<T>() where T : class => this as T;
+    }
+    class UpperBodySuit : Suite { }
+    class LowerBodySuit : Suite { }
+}
+namespace EFT
+{
+    class CustomizationSolver
+    {
+        public Dictionary<string, dropDownItem> _customizationSuiteTemplates = new();
+        public Dictionary<EPlayerSide, List<dropDownItem>> Unlocked = new();
+        public IEnumerable<dropDownItem> GetAvailableSuites(EPlayerSide side, string version) => Unlocked[side];
+    }
+}
+public static class TeammateClothingFixture
+{
+    __CLOTHING__
+    public static void Run()
+    {
+        var solver = new EFT.CustomizationSolver();
+        var jacket = new EFT.Customization.UpperBodySuit { Id = "jacket", MainBodyPartItem = "body" };
+        var pants = new EFT.Customization.LowerBodySuit { Id = "rangemaster", MainBodyPartItem = "feet" };
+        var shirt = new EFT.Customization.UpperBodySuit { Id = "shirt", MainBodyPartItem = "shirtBody" };
+        var jeans = new EFT.Customization.LowerBodySuit { Id = "jeans", MainBodyPartItem = "jeansFeet" };
+        foreach (var item in new dropDownItem[] { jacket, pants, shirt, jeans })
+            solver._customizationSuiteTemplates.Add(item.Id, item);
+        solver.Unlocked[EPlayerSide.Bear] = new() { shirt };
+        solver.Unlocked[EPlayerSide.Usec] = new() { jeans };
+        solver.Unlocked[EPlayerSide.Savage] = new() { shirt };
+        void Check(string body, string feet, params string[] expected)
+        {
+            var ids = GetTeammateClothingOptions(solver, "test", body, feet).Select(s => s.Id).ToArray();
+            if (ids.Length != expected.Length || !new HashSet<string>(ids).SetEquals(expected))
+                throw new Exception($"Unexpected clothing for {body}/{feet}: {string.Join(", ", ids)}");
+        }
+        Check("body", "feet", "jacket", "rangemaster", "shirt", "jeans");
+        Check("body", "jeansFeet", "jacket", "shirt", "jeans");
+        Check("shirtBody", "feet", "rangemaster", "shirt", "jeans");
+        Check("shirtBody", "jeansFeet", "shirt", "jeans");
+        solver.Unlocked[EPlayerSide.Usec].Add(pants);
+        Check("shirtBody", "jeansFeet", "shirt", "jeans", "rangemaster");
+    }
+}
+'@
+Add-Type -TypeDefinition $clothingFixture.Replace('__CLOTHING__', $clothing)
+[TeammateClothingFixture]::Run()
+Write-Output 'Teammate clothing checks passed for equipped pieces, replacements, duplicates and later unlocks.'

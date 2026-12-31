@@ -14,6 +14,14 @@ public class FriendlyTeammateSocialRouter(JsonUtil jsonUtil, FriendlyTeammateSoc
     : StaticRouter(
         jsonUtil,
         [
+            new RouteAction<GetMailDialogListRequestData>("/client/mail/dialog/list",
+                (_, _, _, output, _) => FriendlyCourierMail.FormatHistory(output)),
+            new RouteAction<GetMailDialogInfoRequestData>("/client/mail/dialog/info",
+                (_, _, _, output, _) => FriendlyCourierMail.FormatHistory(output)),
+            new RouteAction<GetMailDialogViewRequestData>("/client/mail/dialog/view",
+                (_, _, _, output, _) => FriendlyCourierMail.FormatHistory(output)),
+            new RouteAction<GetAllAttachmentsRequestData>("/client/mail/dialog/getAllAttachments",
+                (_, _, _, output, _) => FriendlyCourierMail.FormatHistory(output)),
             new RouteAction<EmptyRequestData>(
                 "/client/friends",
                 async (url, info, sessionId, output, cancellationToken) => await FriendlyModeRequestGate.Run(() => callbacks.MergeFriendList(url, info, sessionId, output, includeIncomingInvites: true))

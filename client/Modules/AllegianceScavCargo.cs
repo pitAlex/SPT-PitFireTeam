@@ -35,8 +35,7 @@ namespace pitTeam.Modules
             // Player Scavs use native recruitment, not the PMC-only encounter lottery.
             if (!AllegiancePmcFriendship.IsRegularScav(bot) || human == null ||
                 leader?.IsYourPlayer != true || leader.ProfileId != human.ProfileId ||
-                (human.Side != EPlayerSide.Savage && (!GameplayModeRuntime.IsAllegiance ||
-                    !AllegiancePmcFriendship.IsSelectedFriendly(bot, leader))) ||
+                (human.Side != EPlayerSide.Savage && !AllegianceScavRelations.KeepSeparateGroup(bot, leader, false)) ||
                 Recruits.ContainsKey(bot.ProfileId)) return;
             var follower = BossPlayers.GetFollowerByProfileId(bot.ProfileId);
             if (follower?.IsSquadMate != false || follower.GetBoss()?.realPlayer?.ProfileId != leader.ProfileId) return;

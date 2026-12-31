@@ -20,6 +20,17 @@ namespace UnityEngine {
     }
 }
 namespace EFT {
+    public enum EPhraseTrigger {NoisePhrase}
+    public class Talk {
+        public bool _canSay=true,IsSilenced;
+        public int Calls;
+        public void TrySay(EPhraseTrigger phrase,bool withGroupDelay){
+            if(phrase!=EPhraseTrigger.NoisePhrase || !withGroupDelay)throw new Exception("Expected native group noise callout");
+            Calls++;
+        }
+    }
+    public class Voice {public bool Busy,Speaking;public Voice Speaker=>this;}
+    public class Memory {public bool HaveEnemy;}
     public enum EBotState {Active,Inactive}
     public class Health {public bool IsAlive=true;}
     public class GameObject {public bool activeInHierarchy=true;}
@@ -31,6 +42,8 @@ namespace EFT {
     public class Mover {public bool Sprinting;}
     public class Steering {public Vector3 Point;public void LookToPoint(Vector3 p){Point=p;}}
     public class BotOwner {
+        public Talk BotTalk=new Talk(); public Voice GetPlayer=new Voice(); public Memory Memory=new Memory();
+        public bool Forced;
         public bool Registered=true,Addon,IsDead,Accepted,Medical,Suppressed;
         public EBotState BotState=EBotState.Active; public Vector3 Position;
         public Group BotsGroup=new Group();public Follower BotFollower=new Follower();
@@ -38,10 +51,13 @@ namespace EFT {
         public BotFollowerPlayer Data=new BotFollowerPlayer();
     }
 }
+namespace pitTeam.Patches {public static class FollowerForcedPhraseGate {public static bool ShouldBlock(BotOwner owner,EPhraseTrigger phrase)=>owner.Forced;}}
 namespace pitTeam {public static class pitFireTeam {public static bool UseSainFollowerCombat(BotOwner b)=>b.Addon;}}
 namespace pitTeam.Components {
     public enum FollowerCommandType {None,HoldPosition,MoveToPoint,ComeCloser,RegroupNearBoss,Loot}
     public class BotFollowerPlayer {
+        public pitAIBossPlayer Boss;
+        public pitAIBossPlayer GetBoss()=>Boss;
         public bool IsBackpackInspectionActive,LookOverride;public FollowerCommandType Command;
         public bool TryPeekActiveCommand(out FollowerCommandType c,out Vector3 p,out float t){c=Command;p=default;t=0;return c!=FollowerCommandType.None;}
         public bool TryGetCommandLookOverride(out Vector3 p){p=default;return LookOverride;}
@@ -69,7 +85,39 @@ public static class CoreSoundChecks {
     private static void Check(bool condition,string message){checks++;if(!condition)throw new Exception(message);}
     private static bool Look(BotOwner b){b.Steering.Point=new Vector3(0,0,100);FollowerSoundAwareness.ApplyLook(b);return b.Steering.Point.z!=100;}
     private static void Hear(BotOwner b,Player p,float x=20,bool shot=false,bool audible=true,float y=0){FollowerSoundAwareness.Observe(b,p,new Vector3(x,y,0),shot,audible);}
+    private static void CheckNoiseCallouts(){
+        var boss=new pitAIBossPlayer();var enemy=new Player();var first=new BotOwner();var second=new BotOwner();
+        first.Data.Boss=second.Data.Boss=boss;
+        first.BotFollower.BossToFollow=second.BotFollower.BossToFollow=new BossPlayers.NativeBoss{Owner=boss};
+        Time.time=0;FollowerSoundAwareness.ClearRaid();
+        Hear(first,enemy,audible:false);Hear(first,enemy,26);Hear(first,new Player{ProfileId="friendly"});
+        Hear(first,enemy,shot:true);
+        Check(first.BotTalk.Calls==0,"no report for inaudible, distant, friendly or gunfire events");
+        Time.time=4;first.BotTalk.IsSilenced=true;
+        Hear(first,enemy);Hear(second,enemy);
+        Check(first.BotTalk.Calls==0 && second.BotTalk.Calls==1,"silent listener leaves the callout available to a squadmate");
+        first.BotTalk.IsSilenced=false;
+        Hear(first,new Player{ProfileId="other"});
+        Check(first.BotTalk.Calls==0,"one squad speaker even for overlapping noises");
+        for(int i=1;i<=12;i++){Time.time++;Hear(second,enemy);}
+        Check(second.BotTalk.Calls==1,"continuous steps cannot retrigger after squad cooldown");
+        Time.time+=4;Hear(second,enemy);
+        Check(second.BotTalk.Calls==2,"new audible episode can be announced");
+        FollowerSoundAwareness.Attention(second);Time.time+=12;Hear(second,enemy);
+        Check(second.BotTalk.Calls==2,"attention suppresses the callout");
+        foreach(var kind in new[]{"combat","memory","medical","forced","busy","speaking","neutral","disabled","addon"}){
+            FollowerSoundAwareness.ClearRaid();
+            first.Accepted=kind=="combat";first.Memory.HaveEnemy=kind=="memory";first.Medical=kind=="medical";
+            first.Forced=kind=="forced";first.GetPlayer.Busy=kind=="busy";first.GetPlayer.Speaking=kind=="speaking";
+            first.BotsGroup.Hostile=kind!="neutral";first.BotTalk._canSay=kind!="disabled";first.Addon=kind=="addon";
+            Hear(first,enemy);Check(first.BotTalk.Calls==0,kind+" cannot announce a noise");
+        }
+        FollowerSoundAwareness.ClearRaid();Time.time=0;Hear(second,enemy);
+        Check(second.BotTalk.Calls==3,"raid reset clears squad cooldown and attention");
+        FollowerSoundAwareness.ClearRaid();
+    }
     public static void Main(){
+        CheckNoiseCallouts();
         var bot=new BotOwner();var enemy=new Player();var boss=new pitAIBossPlayer();bot.BotFollower.BossToFollow=new BossPlayers.NativeBoss{Owner=boss};
         Hear(bot,enemy,audible:false);Check(!Look(bot),"inaudible sound ignored");
         Hear(bot,enemy);Check(Look(bot)&&bot.Steering.Point.x==20,"heard local bearing survives peaceful scanning");

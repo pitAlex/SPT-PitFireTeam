@@ -20,7 +20,7 @@ This is the source map for pitFireTeam's main plugin. Detailed behavior belongs 
 
 ## Lifecycle and invariants
 
-`FriendlyEncounterPopulation` checks living ambient populations only when a successful roll requests a new friendship. `FriendlyEncounterPopulationPolicy` owns percentage rounding and the two-slot solo-PMC minimum. Only ordinary encounter selection uses this budget, without polling per frame, rerolling existing candidates, revoking established friendships after deaths, or changing follower ownership. Scav-companion neutrality retains its independent 75% group roll and trust history; it does not consume encounter slots or confer encounter/recruitment eligibility. See [Allegiance](Allegiance.md#finding-friendly-pmcs).
+`FriendlyEncounterPopulation` checks living ambient populations only when a successful roll requests a new friendship. `FriendlyEncounterPopulationPolicy` owns percentage rounding and the two-slot solo-PMC minimum. Initial solo selection, lone survivors and new post-combat rolls share this budget. Casualties do not revoke established friendships or change follower ownership. Scav-companion neutrality retains its independent 75% group roll and trust history; it does not consume encounter slots or confer encounter/recruitment eligibility. See [Allegiance](Allegiance.md#finding-friendly-pmcs).
 
 Core converts/recruits followers, assigns player ownership, reconciles groups/hostility, installs follower layers and releases state on dismissal/raid teardown. Saved squadmates and raid pickups share the follower framework, but differ in profile persistence and command eligibility; [Commands](Commands.md) owns those distinctions.
 

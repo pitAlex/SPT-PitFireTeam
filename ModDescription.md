@@ -31,7 +31,7 @@ The in-game **My Squad** screen is your squad management hub. Choose between **G
 - **Dedicated squad screen** - manage your roster, customize teammates, and adjust settings from the in-game My Squad interface.
 - `≥ v. 1.0.0` **Two gameplay modes** - hire and customize your squad in **Guns for Hire**, or build it through field recruitment in **Allegiance**, with separate rosters.
 - **Field recruitment** - recruit friendly PMCs during raids. Eligible PMC recruits may later request to join your permanent squad.
-- `≥ v. 1.0.0` **Friendly Scav encounters** - meet and recruit friendly solo Scavs in Allegiance. Scav companions remain raid-only allies rather than permanent squad members.
+- `≥ v. 1.0.0` **Friendly Scav encounters** - meet and recruit friendly regular Scavs in Allegiance. Scav companions remain raid-only allies rather than permanent squad members.
 - **Teammate customization** - rename teammates, change clothing and equipment, select combat tactics, and tune Aggression, Vision, Precision, and Reaction.
 - `≥ v. 1.1.0` **Teammate workshop** - customize saved teammates from your server's web page: names, heads, voices, level, skills, health and pocket size, while keeping their equipment intact.
 - `≥ v. 1.0.0` **Self-Determination** - tune how independently each saved teammate acts in combat, separately from Aggression, with temporary command overrides.
@@ -476,7 +476,7 @@ Restricted protected equipment still belongs to its original saved teammate. Com
 
 Extract alive with the Scav alive and still following you to have **Fence** return the items you gave him or ordered him to collect. This also works during player-Scav raids. You do not receive his starting kit, things he looted on his own, or anything already dropped, used up, or taken back.
 
-At transit, the Scav stays behind and sends that map's cargo through Fence. Read the message when you return to the menus. A dead Scav, one you dismissed, or one who left after a betrayal cannot make this delivery.
+At transit, the Scav stays behind and sends that map's cargo through Fence. Read the message when you return to the menus. The Scav must be alive and still following you when you leave the map.
 
 **Recruited PMCs**
 
@@ -592,11 +592,11 @@ You can also choose your loadout rules, loot filters, Proficiency, health multip
 
 ### Meeting and recruiting allies
 
-**Friendly Encounter Chance** ranges from **5–80%**, default **30%**. In this mode it applies only to lone PMCs of your faction. Friendly PMC Side or Bad Guy takes priority when enabled.
+**Friendly Encounter Chance** ranges from **5–80%**, default **30%**. In this mode it applies only to solo PMCs of your faction. Friendly PMC Side or Bad Guy takes priority when enabled. The last survivor of a group can become friendly after 20 seconds out of combat. Solo PMCs get a fresh chance after each fight with other bots, unless they fought you or your squad. Each friendship roll after the first adds 10 percentage points to their chance of accepting **Cooperate**, up to 100%.
 
 Friendly PMCs can greet you, wait nearby, and offer to accompany you. Answer their invitation with **Roger / Affirmative** or the **OK gesture**, or ask with **Cooperate**.
 
-Being friendly does not guarantee a bot will join you. He may be busy fighting, your group may be full, or your level may not impress him. If he turns you down because of your level, asking again during the same raid will not change his mind.
+A friendly PMC may be busy fighting or your group may be full. With **Tiered Pickup** enabled, PMCs above your level are less likely to join. If you're just starting out, try **Easy** difficulty to meet lower-level PMCs. Once a PMC decides against joining, asking again during the same raid won't change his mind.
 
 Eligible recruits who make it out with you may send a later invitation if Recruit Pickup permits it. Scavs never join the permanent roster.
 
@@ -646,7 +646,11 @@ The locks do not overwrite your Guns for Hire preferences. Settings outside this
 
 ### Friendly Encounter Chance
 
-This **5–80%** slider, default **30%**, controls your chance of meeting friendly lone bots. It does not increase your follower limit.
+**Friendly Encounter Chance** sets the chance that pitFireTeam makes a **solo PMC** friendly to you. It also applies to **solo regular Scavs** when **Friendly Scav encounters** is enabled. The slider ranges from **5% to 80%** and defaults to **30%**.
+
+**Looking for your first recruit? Try Ground Zero.** On some maps, including Ground Zero, the game can make an entire group friendly. Approach a friendly PMC or regular Scav and use **Cooperate**. Only the bot you ask can join.
+
+Vanilla SPT often spawns bots in groups. Even at **80%**, you may meet very few friendlies while those groups stay together. The last survivor can become friendly after 20 seconds out of combat. Solo PMCs and regular Scavs get a fresh chance after each fight with other bots, unless they fought you or your squad. A new enemy restarts the wait. Each friendship roll after the first adds 10 percentage points to their chance of accepting **Cooperate**, up to 100%. If you use a compatible version of **Acid's Bot Placement System (ABPS)**, lower the PMC group chance or limit the number of groups to give solo PMCs more chances to spawn.
 
 | Slider | Same-faction PMC chance | Opposite-faction PMC / Scav base |
 |---|---|---|
@@ -658,25 +662,29 @@ This **5–80%** slider, default **30%**, controls your chance of meeting friend
 
 Opposite-faction odds match the slider at 10% or below, rise gradually between 10% and 30%, and equal half the slider from 30% upward.
 
-There is no fixed number of friendly encounters per raid. These encounters are for lone bots, not groups, bosses, guards, rogues, raiders, or sniper Scavs. A bot who simply has not attacked you is not necessarily a recruitable friendly.
+The same percentage limits how many living bots pitFireTeam can make friendly at once. PMCs and Scavs have separate limits. Bots the game already made friendly don't count toward either limit. Raising the slider won't increase your squad size. Bosses, guards, rogues, raiders and sniper Scavs are excluded from ordinary recruitment.
 
 ### Friendly Scav encounters
 
-**Friendly Scav encounters** is on by default beneath Friendly Encounter Chance. Change it outside raids to enable or disable these encounters. It does not disable friendly PMCs or Scav recruitment during player-Scav runs.
+**Friendly Scav encounters** is on by default beneath Friendly Encounter Chance. Change it outside raids to enable or disable random friendship rolls for solo Scavs. Already friendly regular Scavs can still be approached.
 
-Higher Fence reputation means more chances to meet a friendly Scav. The Scav base chance above is multiplied by your reputation, counting up to **6**. At the default slider:
+Fence reputation modifies the base chance of a friendly solo Scav encounter. At the default slider setting the chances are
 
-- **0 or negative Fence reputation:** no friendly Scav encounters.
-- **0.2 reputation:** **3%** chance.
-- **1 reputation:** **15%** chance.
-- **3 reputation:** **45%** chance.
-- **6 reputation:** **90%** chance.
+- **0 or negative Fence reputation** gives no random Scav encounters.
+- **0.2 reputation** gives a **3%** chance.
+- **1 reputation** gives a **15%** chance.
+- **3 reputation** gives a **21%** chance.
+- **6 reputation** gives a **30%** chance.
 
 Fence affects meeting a friendly Scav, not persuading him. Willingness to join depends on Friendly Encounter Chance: **100%** at 15% or below, about **79%** at 30%, and **50%** at 50–80%. Scav levels do not matter here.
 
 If a Scav turns you down, asking repeatedly will not change his mind. If he is only busy fighting or your group is full, you can try again when that changes.
 
 ### Cooperation and invitations
+
+**Found a friendly PMC who won't join?** Allegiance always uses **Tiered Pickup**. The further a PMC is above your level, the less likely he is to accept. For example, at **0.20 PMC karma**, a PMC at your level has a **50%** chance to join. Five levels above you, his chance drops to **25%**. Higher PMC karma improves your odds. Scav recruitment ignores level differences.
+
+Vanilla SPT can put you up against high-level PMCs early on. On **Normal**, the default PMC range is **20–42**. Try **Easy** for levels **1–20**, or use **Acid's Progressive Bot System (APBS)** to keep PMC levels closer to yours. Map settings and other mods can change those ranges.
 
 Friendly encounters can greet you and wait facing you at close range. They may offer to accompany you; **Roger / Affirmative** or the **OK gesture** accepts, while **Negative** or the **No gesture** declines.
 
@@ -709,6 +717,12 @@ PMC karma is separate. Killing a friendly PMC or PMC recruit costs **0.025**; ex
 Fence reputation, PMC karma, and the timed encounter penalty are three different systems.
 
 ## Known Issues and Conflicts
+
+### Finding PMCs near your level
+
+Without a mod that adjusts bot levels, SPT 5 normally sets each PMC's level range by AI difficulty. With the default settings, **Easy** generates levels **1–20**, **Normal** generates **20–42**, **Hard** generates **42–65**, and **Impossible** generates **55–69**. Map-specific limits can change these ranges.
+
+Large level gaps can make it harder to recruit higher-level PMCs with **Tiered Pickup** enabled and lower the chance of a post-raid invitation. Try **Easy** early on. If you use **ABPS**, you can also give Easy PMCs more weight in the difficulty settings. For levels that scale with your own, use **APBS**.
 
 ### BTR transport
 
@@ -762,7 +776,7 @@ If nested items still appear missing, **close the editor without applying your c
 
 Mods that change bot AI, spawning, factions, perception, grouping, or inventories can overlap with pitFireTeam. A mod appearing in the compatibility list does not cover every version, preset, or combination.
 
-**Custom spawning mods affect friendly encounters.** These encounters work only with bots spawned alone, not as part of a group. If your spawning mod or preset only spawns groups, there will be no friendly encounters. Make sure its settings allow solo PMC or Scav spawns for the encounters you want.
+**Custom spawning mods affect friendly encounters.** If your preset spawns only groups, pitFireTeam has no solo bots to make friendly. Allow some solo spawns or look for groups the game already made friendly.
 
 If faction relationships behave unexpectedly, test with **Faction Hostilities** disabled under **Raid Settings**, especially if another mod also changes faction relationships. This setting repairs relationships; it does not make followers see enemies through obstacles.
 

@@ -42,7 +42,7 @@ public partial class FriendlyTeammateService
         {
             Id = new MongoId(), UserId = FriendlyCourierTraderProfile.CourierTraderId,
             MessageType = MessageType.NpcTraderMessage, DateTime = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
-            Text = text, HasRewards = true, RewardCollected = false, MaxStorageTime = 86400,
+            Text = FriendlyCourierMail.Format(text), HasRewards = true, RewardCollected = false, MaxStorageTime = 86400,
             Items = new MessageItems { Stash = stash, Data = normalized }
         };
         return journal;

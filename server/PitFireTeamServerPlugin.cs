@@ -73,6 +73,7 @@ public class PitFireTeamServerPlugin(
         try
         {
             string traderId = FriendlyCourierTraderProfile.CourierTraderIdValue;
+            FriendlyCourierMail.SetLocales(locales.Global.Keys);
             foreach (var (locale, lazyGlobal) in locales.Global)
             {
                 lazyGlobal.AddTransformer(localized =>

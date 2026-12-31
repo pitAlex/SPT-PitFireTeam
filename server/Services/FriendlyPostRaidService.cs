@@ -99,16 +99,6 @@ public class FriendlyPostRaidService(
         }
     }
 
-    private static readonly string[] ReturnItemsMessages =
-    [
-        "Items received from your teammate. Ready for you to claim.",
-        "Your teammate transferred these. Awaiting your confirmation.",
-        "Your items are attached. Select 'Receive all' to collect them.",
-        "Transfer from your teammate completed. Items are ready to be claimed.",
-        "All items from your teammate are prepared. Confirm to receive.",
-        "These were handed over by your teammate. Ready for pickup.",
-    ];
-
     private static readonly string[] TeamEscapedMessages =
     [
         "Nice! We managed to get out.",
@@ -149,7 +139,7 @@ public class FriendlyPostRaidService(
             DialogType = MessageType.NpcTraderMessage,
             SenderDetails = sender,
             Trader = FriendlyCourierTraderProfile.CourierTraderIdValue,
-            MessageText = PickRandom(ReturnItemsMessages),
+            MessageText = FriendlyCourierMail.Format(PickRandom(languageService.GetStringArray(sessionId, "returnItems"))),
             Items = items,
             ItemsMaxStorageLifetimeSeconds = 86400,
         };
@@ -959,7 +949,7 @@ public class FriendlyPostRaidService(
             DialogType = MessageType.NpcTraderMessage,
             SenderDetails = sender,
             Trader = FriendlyCourierTraderProfile.CourierTraderIdValue,
-            MessageText = message,
+            MessageText = FriendlyCourierMail.Format(message),
         };
 
         mailSendService.SendMessageToPlayer(details);

@@ -144,6 +144,15 @@ namespace pitTeam.Modules
             return equipmentItems != null && equipmentItems.Length > 0;
         }
 
+        internal static bool IsFallenSquadmate(string profileId)
+        {
+            if (string.IsNullOrEmpty(profileId)) return false;
+            lock (FallenSnapshotLock)
+            {
+                return FallenSquadmateInfos.Exists(info => info.ProfileId == profileId);
+            }
+        }
+
         public static bool HasFallenSquadmateSnapshots()
         {
             lock (FallenSnapshotLock)

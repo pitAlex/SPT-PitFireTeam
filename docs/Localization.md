@@ -88,6 +88,8 @@ Server systems that send teammate messages should use `FriendlyLanguageService` 
 
 Do not hardcode message bodies in post-raid or courier flows when the text belongs in the language model.
 
+Keep courier language entries as plain text. After formatting names and line breaks, pass the complete message through `FriendlyCourierMail.Format` for EFT's trader inbox. Each installed game locale gets the wording selected at delivery. Older plain-text courier messages receive the same tags in outgoing mail responses. Ordinary teammate chat and native templates bypass this formatting.
+
 Server log messages and developer diagnostics do not need localization.
 
 ## Maintenance Checks

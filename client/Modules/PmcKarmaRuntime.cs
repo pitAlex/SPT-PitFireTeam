@@ -63,7 +63,8 @@ namespace pitTeam.Modules
                     follower.GetBoss()?.realPlayer?.ProfileId == player.ProfileId;
             var bot = target.AIData?.BotOwner;
             if (bot?.BotsGroup == null) return false;
-            if (GameplayModeRuntime.IsAllegiance) return AllegiancePmcFriendship.CanRecruit(bot, player);
+            // A native neutral can receive a request without becoming a karma-protected encounter.
+            if (GameplayModeRuntime.IsAllegiance) return AllegiancePmcFriendship.IsSelectedFriendly(bot, player);
             if (!IsPmc(target)) return false;
             if (AllegiancePmcFriendship.IsSelectedFriendly(bot, player)) return true;
             return target.Side == player.Side && GameplayModeRuntime.GetEffectiveValue(pitFireTeam.pitFireTeamFLAG) &&

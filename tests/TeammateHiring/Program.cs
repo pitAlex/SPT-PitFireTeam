@@ -605,6 +605,8 @@ foreach (int? fee in new int?[] { null, 0, 100 })
     Check(returnedItems.Single(item => item.Template == "gun").Upd!.Durability == 42
         && returnedItems.Single(item => item.Template == "ammo").Upd!.StackObjectsCount == 17,
         "Return preserves durability and remaining ammunition quantities");
+    Check(mail.Text == "<en>Equipment from the removed teammate is ready for pickup.</en>",
+        "Equipment delivery has native language tags before notification");
     Check(courier.saveServer.DiskProfile.DialogueRecords!.Values.Single().Messages!.Single().Id == mail.Id
         && Money(courier) == 1000 - (fee ?? 0) && courier.notificationSendHelper.Messages.Count == 1,
         "Mail is saved before notification and recruit fee stays fixed");
@@ -732,4 +734,26 @@ notificationFailure.notificationSendHelper.FailNext = true;
 Check(notificationFailure.DeleteTeammateWithPayment(session, removalRequest).Deleted
     && Mail(notificationFailure).Count == 1 && RemovalReceipt(notificationFailure).State == "complete",
     "Websocket notification failure cannot undo a saved removal or remail the package");
+{
+    const string uid = FriendlyCourierTraderProfile.CourierTraderIdValue;
+    const string report = "Post-raid squad report:\nLost: Dan\nMade it out: Jiro";
+    FriendlyCourierMail.SetLocales(["en", "es-mx", "ru"]);
+    string tagged = FriendlyCourierMail.Format(report);
+    Check(tagged == $"<en>{report}</en><es-mx>{report}</es-mx><ru>{report}</ru>",
+        "Each game locale can read the entire report, including line breaks");
+    var legacy = new { uid, type = 2, text = report, items = new { stash = "keep" } };
+    string Adapt(string json) => FriendlyCourierMail.FormatHistory(json).Result;
+    foreach (object data in new object[] { new[] { new { message = legacy } }, new { message = legacy }, new { messages = new[] { legacy } } })
+    {
+        string original = System.Text.Json.JsonSerializer.Serialize(new { data });
+        string adapted = Adapt(original);
+        Check(adapted == original.Replace(System.Text.Json.JsonSerializer.Serialize(report), System.Text.Json.JsonSerializer.Serialize(tagged))
+            && Adapt(adapted) == adapted, "Only legacy courier text changes and only once");
+    }
+    string untouched = System.Text.Json.JsonSerializer.Serialize(new { data = new { messages = new object[] {
+        new { uid, type = 1, text = "chat" }, new { uid, type = 2, templateId = "template", text = "template text" },
+        new { uid = "other", type = 2, text = "other trader" }, new { uid, type = 2, text = "<en>Already tagged</en>" }
+    } } });
+    Check(Adapt(untouched) == untouched, "Chat, templates, other traders and tagged messages pass through unchanged");
+}
 Console.WriteLine($"PASS: {checks} pricing, recruitment, purchase/deletion, courier, rollback, replay and recovery checks. Fixture database: {root}");

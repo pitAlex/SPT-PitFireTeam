@@ -20,16 +20,11 @@ namespace pitTeam.Patches
                     return false;
                 }
 
-                Slot sourceSlot = item.CurrentAddress?.Container as Slot;
-                if (sourceSlot == null ||
-                    sourceSlot.ParentItem is not InventoryEquipment corpseEquipment ||
-                    sourceSlot.ContainedItem?.Pointer != item.Pointer ||
-                    !string.Equals(sourceSlot.ID, EquipmentSlot.Dogtag.ToString(), StringComparison.Ordinal))
-                {
-                    return false;
-                }
-
-                return TeammateCorpseIdentity.IsTeammateCorpseEquipment(corpseEquipment);
+                // IL2CPP can expose the slot as IContainer and its parent as Item.
+                // Only protect the tag actually worn by the corpse, never collected cargo.
+                var equipment = item.CurrentAddress?.Container?.ParentItem?.TryCast<InventoryEquipment>();
+                return equipment?.GetSlot(EquipmentSlot.Dogtag)?.ContainedItem?.Pointer == item.Pointer &&
+                       TeammateCorpseIdentity.IsTeammateCorpseEquipment(equipment);
             }
             catch (Exception ex)
             {
@@ -73,21 +68,21 @@ namespace pitTeam.Patches
     {
         protected override MethodBase GetTargetMethod()
         {
-            return AccessTools.Method(
-                typeof(EFT.InventoryLogic.ItemManipulator),
-                nameof(EFT.InventoryLogic.ItemManipulator.Remove),
-                new[] { typeof(Item), typeof(EFT.InventoryLogic.ItemController), typeof(bool) });
+            // EFT 48982 inlines the three-argument wrapper into several inventory actions.
+            return AccessTools.Method(typeof(ItemManipulator), nameof(ItemManipulator.Remove),
+                new[] { typeof(Item), typeof(ItemController), typeof(bool), typeof(bool) });
         }
 
         [PatchPrefix]
-        private static bool PatchPrefix(Item item, bool simulate, ref Diz.LanguageExtensions.OperationResult<EFT.InventoryLogic.RemoveResult> __result)
+        private static bool PatchPrefix(Item item, bool ignoreRestrictions, ref OperationResult<RemoveResult> __result)
         {
-            if (!simulate || !TeammateCorpseDogtagGuard.IsTeammateCorpseDogtag(item))
+            // Cover validation and execution. Preserve EFT's unrestricted cleanup path.
+            if (ignoreRestrictions || !TeammateCorpseDogtagGuard.IsTeammateCorpseDogtag(item))
             {
                 return true;
             }
 
-            __result = new EFT.InventoryLogic.ItemManipulator.ItemManuallyLockedError(item);
+            __result = new ItemManipulator.ItemManuallyLockedError(item);
             return false;
         }
     }

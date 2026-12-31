@@ -1,4 +1,5 @@
 using EFT.InventoryLogic;
+using Il2CppInterop.Runtime.InteropTypes;
 using pitTeam.Modules;
 
 namespace pitTeam.Patches
@@ -12,12 +13,15 @@ namespace pitTeam.Patches
 
         public static bool IsTeammateCorpseOwner(IItemOwner owner)
         {
-            if (owner is not EFT.InventoryLogic.CorpseItemController corpseOwner)
+            var corpseOwner = (owner as Il2CppObjectBase)?.TryCast<CorpseItemController>();
+            if (corpseOwner == null)
             {
                 return false;
             }
 
-            return BossPlayers.GetFollowerByProfileId(corpseOwner.KilledProfileID)?.IsSquadMate == true;
+            string profileId = corpseOwner.KilledProfileID;
+            return BossPlayers.GetFollowerByProfileId(profileId)?.IsSquadMate == true ||
+                   FollowerDeathEscapeResolver.IsFallenSquadmate(profileId);
         }
     }
 }

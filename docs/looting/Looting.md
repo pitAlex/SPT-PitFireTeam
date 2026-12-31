@@ -674,7 +674,7 @@ Filtered body/container rules:
 
 - dogtag is moved before any vest, magazine, or weapon transaction on non-teammate USEC/BEAR bodies
 - dogtag-only body looting still says `LootNothing`
-- saved teammate dogtags are not treated as filtered dogtag loot; picked-up in-raid followers remain normal lootable corpses
+- a fallen saved teammate's equipped dogtag stays on the body in every loadout mode, including after removal from the active squad. This applies to player transfers and follower loot orders. Tags carried as cargo and dogtags on field recruits or other PMCs remain lootable.
 - backpack magazines can be looted if eligible
 - pocket and vest magazines are skipped
 - loose armor plates are ignored; installed plates may be taken as price-qualified, 50-percent-durability fallbacks after their parent armor/rig stays behind

@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using EFT;
 using pitTeam.Components;
+using pitTeam.Patches;
 using UnityEngine;
 
 namespace pitTeam.Modules;
@@ -11,6 +12,12 @@ namespace pitTeam.Modules;
 internal static class FollowerSoundAwareness
 {
     internal const float LocalRange = 25f;
+    private const float NoiseCalloutCooldown = 10f;
+    private sealed class SquadCallout
+    {
+        public SquadCallout() { }
+        internal float NextRequest;
+    }
     private sealed class State
     {
         public State() { }
@@ -21,7 +28,12 @@ internal static class FollowerSoundAwareness
         internal readonly HashSet<string> Ignored = new();
     }
     private static ConditionalWeakTable<BotOwner, State> states = new();
-    internal static void ClearRaid() => states = new();
+    private static ConditionalWeakTable<pitAIBossPlayer, SquadCallout> callouts = new();
+    internal static void ClearRaid()
+    {
+        states = new();
+        callouts = new();
+    }
     internal static bool Owns(BotOwner owner) => owner != null && BossPlayers.IsFollower(owner) &&
         !pitFireTeam.UseSainFollowerCombat(owner);
     private static bool CanOrient(BotOwner owner, out BotFollowerPlayer follower)
@@ -67,7 +79,7 @@ internal static class FollowerSoundAwareness
 
     internal static void Observe(BotOwner owner, Player source, Vector3 position, bool shot, bool audible)
     {
-        if (!audible || !CanOrient(owner, out _) || !Hostile(owner, source) ||
+        if (!audible || !CanOrient(owner, out var follower) || !Hostile(owner, source) ||
             !FollowerEnemyTracking.IsFinite(position)) return;
         if (shot ? !FacesSquad(owner, position, source.LookDirection) :
             (position - owner.Position).sqrMagnitude > LocalRange * LocalRange || IsIgnored(owner, source)) return;
@@ -75,10 +87,33 @@ internal static class FollowerSoundAwareness
         if (state.Until > Time.time && ((state.Shot && !shot) ||
             (state.Contact != source && state.Shot == shot &&
              (position - owner.Position).sqrMagnitude > (state.Point - owner.Position).sqrMagnitude + 16f))) return;
+        bool newNoise = !shot && (state.Until <= Time.time || state.Contact != source);
         state.Contact = source;
         state.Point = position + (shot ? Vector3.zero : Vector3.up);
         state.Shot = shot;
         state.Until = Time.time + 3f;
+        if (newNoise) TryReportNoise(owner, follower);
+    }
+
+    private static void TryReportNoise(BotOwner owner, BotFollowerPlayer follower)
+    {
+        var boss = follower.GetBoss();
+        if (boss == null || owner.Memory?.HaveEnemy == true) return;
+        var squad = callouts.GetOrCreateValue(boss);
+        if (Time.time < squad.NextRequest) return;
+
+        var talk = owner.BotTalk;
+        var speaker = owner.GetPlayer?.Speaker;
+        if (talk == null || !talk._canSay || talk.IsSilenced || speaker == null ||
+            speaker.Busy || speaker.Speaking || FollowerForcedPhraseGate.ShouldBlock(owner, EPhraseTrigger.NoisePhrase))
+            return;
+
+        // Reserve before TrySay, which can synchronously publish a voice event.
+        squad.NextRequest = Time.time + NoiseCalloutCooldown;
+        talk.TrySay(EPhraseTrigger.NoisePhrase, true);
+#if DEBUG
+        Logger.LogInfo($"[FollowerHearing] follower='{owner.Profile?.Nickname}' requested=NoisePhrase voice={speaker.PlayerVoice} speaking={speaker.Speaking}");
+#endif
     }
 
     internal static bool Faces(Vector3 source, Vector3 facing, Vector3 target)

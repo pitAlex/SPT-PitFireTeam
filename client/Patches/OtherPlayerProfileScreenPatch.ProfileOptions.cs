@@ -169,48 +169,42 @@ namespace pitTeam.Patches
             return current == screenRoot ? null : current.gameObject;
         }
 
+        private static IEnumerable<dropDownItem> GetTeammateClothingOptions(
+            EFT.CustomizationSolver solver, string profileVersion, MongoID selectedBody, MongoID selectedFeet)
+        {
+            // A generated outfit can be worn without a player unlock. Previously worn
+            // clothes in the server's wardrobe history grant no additional choices.
+            var wornSuites = solver._customizationSuiteTemplates.Values
+                .Where(suite => suite != null &&
+                    ((selectedBody == suite.MainBodyPartItem && suite.TryCast<EFT.Customization.UpperBodySuit>() != null)
+                    || (selectedFeet == suite.MainBodyPartItem && suite.TryCast<EFT.Customization.LowerBodySuit>() != null)));
+
+            return solver.GetAvailableSuites(EPlayerSide.Bear, profileVersion)
+                .Concat(solver.GetAvailableSuites(EPlayerSide.Usec, profileVersion))
+                .Concat(solver.GetAvailableSuites(EPlayerSide.Savage, profileVersion))
+                .Concat(wornSuites)
+                .Where(suite => suite != null)
+                .GroupBy(suite => suite.Id.ToString(), StringComparer.OrdinalIgnoreCase)
+                .Select(group => group.First());
+        }
+
         private static void DisplayClothingOptions(
             EFT.PlayerVisualRepresentation playerVisualRepresentation,
             InventoryPlayerModelWithStatsWindow window,
             InventoryController inventoryController,
             InventoryClothingSelectionPanel panel,
-            FriendlyTeammateProfileOptions options,
             string profileVersion
         )
         {
             EFT.CustomizationSolver solver = Singleton<EFT.CustomizationSolver>.Instance;
             MongoID selectedBody = playerVisualRepresentation.Customization[EBodyModelPart.Body];
             MongoID selectedFeet = playerVisualRepresentation.Customization[EBodyModelPart.Feet];
-            HashSet<string> ownedBodyIds = new HashSet<string>(
-                options.OwnedBodyCustomizationIds ?? new List<string>(),
-                StringComparer.OrdinalIgnoreCase);
-            HashSet<string> ownedFeetIds = new HashSet<string>(
-                options.OwnedFeetCustomizationIds ?? new List<string>(),
-                StringComparer.OrdinalIgnoreCase);
-
-            ownedBodyIds.Add(selectedBody.ToString());
-            ownedFeetIds.Add(selectedFeet.ToString());
-
-            IEnumerable<dropDownItem> followerOwnedSuites = solver._customizationSuiteTemplates.Values
-                .Where(suite =>
-                    (suite?.TryCast<EFT.Customization.UpperBodySuit>() != null && ownedBodyIds.Contains(suite.MainBodyPartItem.ToString()))
-                    || (suite?.TryCast<EFT.Customization.LowerBodySuit>() != null && ownedFeetIds.Contains(suite.MainBodyPartItem.ToString())));
-
-            IEnumerable<dropDownItem> availableSuites =
-                solver.GetAvailableSuites(EPlayerSide.Bear, profileVersion)
-                .Concat(solver.GetAvailableSuites(EPlayerSide.Usec, profileVersion))
-                .Concat(solver.GetAvailableSuites(EPlayerSide.Savage, profileVersion))
-                .Concat(followerOwnedSuites)
-                .Where(suite => suite != null)
-                .GroupBy(suite => suite.Id.ToString(), StringComparer.OrdinalIgnoreCase)
-                .Select(group => group.First());
-
             List<dropDownItem> upper = new List<dropDownItem>();
             List<dropDownItem> lower = new List<dropDownItem>();
             dropDownItem currentUpper = null;
             dropDownItem currentLower = null;
 
-            foreach (dropDownItem suite in availableSuites)
+            foreach (dropDownItem suite in GetTeammateClothingOptions(solver, profileVersion, selectedBody, selectedFeet))
             {
                 if (suite.TryCast<EFT.Customization.UpperBodySuit>() != null)
                 {

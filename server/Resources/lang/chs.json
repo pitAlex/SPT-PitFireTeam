@@ -68,7 +68,7 @@
     "Name": "敌人追踪",
     "Description": "在简单和真实敌人追踪模式之间切换。简单模式追踪敌人的当前位置，不受最后一次目击或报告时间的影响。真实模式使用通过目击或声音报告的位置，或敌人的最后已知位置。"
   },
-  "friendlyEncounterChance": {"Name": "友好相遇概率", "Description": "设置普通友好相遇的基础概率，以及存活 AI 中可被选为友好相遇的最大比例。Scav 与单独行动的 PMC 分别计算上限；PMC 至少保留两个可用名额。存活数量减少不会取消现有友好关系，但新的友好相遇需要空余名额。Scav 同伴带来的中立关系使用独立的信任规则。\nGuns for Hire：仅影响同阵营 PMC，且需关闭「同阵营 PMC 友好」和「恶人」。\nAllegiance：敌对阵营 PMC 使用较低概率。Fence 声望调整 Scav 的友好概率，最高为 2 倍，但不会提高数量上限。"},
+  "friendlyEncounterChance": {"Name": "友好相遇概率", "Description": "设置单独行动的 PMC 对你友好的基础概率。启用友好 Scav 遭遇后，此概率也适用于单独行动的 Scav。\n在零号地带等地图上，游戏本身可能会让整个小队对你友好。此百分比设定的名额上限只计算由 pitFireTeam 变为友方的 AI。\n在 Guns for Hire 模式下，仅同阵营 PMC 符合条件，且需关闭「同阵营 PMC 友好」和「恶人」。\n在 Allegiance 模式下，敌对阵营 PMC 的概率通常较低。Fence 声望最多可将 Scav 的友好概率提高到两倍，但不会提高数量上限。"},
   "healthMultiplier": {
     "Name": "小队生命倍率",
     "Description": "战局开始时，您的队员的每个身体部位的生命值会分别和本生命倍率相乘。"

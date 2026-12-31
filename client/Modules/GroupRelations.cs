@@ -133,6 +133,11 @@ namespace pitTeam.Modules
             group != null && person != null && (group.IsEnemy(person) ||
                 (!group.IsAlly(person) && ReadNative(group, person)?.Hostility == BotHostilityStatus.Enemy));
 
+        // A missing relationship is not proof of friendship. Use EFT's explicit
+        // verdict when it has not populated this group's relationship tables yet.
+        internal static bool HasFriendlyPolicy(BotsGroup group, IPlayer person) =>
+            ReadNative(group, person)?.Hostility is BotHostilityStatus.Ally or BotHostilityStatus.Neutral;
+
         private static void Apply(BotGroupHostility hostility, IPlayer person, BotHostilityStatus status, string rule)
         {
             hostility.UpdatePlayerHostilityCollection(person, new HostilityEvaluationResult(status, rule));

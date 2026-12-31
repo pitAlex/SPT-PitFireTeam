@@ -69,8 +69,6 @@ namespace pitTeam.Patches
         public FollowerProficiencyModifierValues Proficiency { get; set; } = new FollowerProficiencyModifierValues();
         public List<FriendlyTeammateLoadoutOption> Loadouts { get; set; }
         public List<FriendlyTeammateTacticOption> Tactics { get; set; }
-        public List<string> OwnedBodyCustomizationIds { get; set; }
-        public List<string> OwnedFeetCustomizationIds { get; set; }
         public FriendlyTeammateProfileRecoveryNotice RecoveryNotice { get; set; }
     }
 
@@ -886,7 +884,7 @@ namespace pitTeam.Patches
 
             clothingPanel.gameObject.SetActive(true);
             DisplayClothingOptions(profile.PlayerVisualRepresentation, playerModelWindow, inventoryController, clothingSelectionPanel,
-                options, session.Profile.Info.GameVersion);
+                session.Profile.Info.GameVersion);
 
             ActiveTeammateLoadoutId = DefaultLoadoutId;
             ActiveTeammateLoadoutName = DefaultLoadoutName;

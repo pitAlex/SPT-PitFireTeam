@@ -132,32 +132,9 @@ namespace pitTeam.Patches
                 // original
                 __instance.SetPhraseActive(EPhraseTrigger.LockedDoor, door != null && (door.DoorState == EDoorState.Locked || door.DoorState == EDoorState.Shut));
 
-                // Show cooperation for any alive non-follower AI target.
                 try
                 {
-                    if (!GameplayModeRuntime.GetEffectiveValue(pitFireTeam.pickupEnabled))
-                    {
-                        __instance.SetPhraseActive(EPhraseTrigger.Cooperation, false);
-                        return false;
-                    }
-
-                    if (player.InteractablePlayer != null && player.InteractablePlayer.IsAI && player.InteractablePlayer.HealthController.IsAlive)
-                    {
-                        if (!CanShowCooperation(player))
-                        {
-                            __instance.SetPhraseActive(EPhraseTrigger.Cooperation, false);
-
-                            return false;
-                        }
-                        else
-                        {
-                            __instance.SetPhraseActive(EPhraseTrigger.Cooperation, true);
-                        }
-                    }
-                    else
-                    {
-                        __instance.SetPhraseActive(EPhraseTrigger.Cooperation, false);
-                    }
+                    __instance.SetPhraseActive(EPhraseTrigger.Cooperation, CanShowCooperation(player));
                 }
                 catch (Exception e)
                 {
@@ -174,20 +151,8 @@ namespace pitTeam.Patches
         internal static bool CanShowCooperation(Player player)
         {
             var target = player?.InteractablePlayer;
-            var bot = target?.AIData?.BotOwner;
-            if (!GameplayModeRuntime.GetEffectiveValue(pitFireTeam.pickupEnabled) || target?.IsAI != true ||
-                target.HealthController?.IsAlive != true || bot == null || BossPlayers.IsFollower(bot)) return false;
-
-            if (target.Side == EPlayerSide.Savage)
-            {
-                var group = bot.BotsGroup;
-                // Offer the interaction to friendly/neutral Scavs independently of the
-                // narrower recruitment admission. Existing enemies always take priority.
-                return group != null && !group.IsEnemy(player) &&
-                    (group.IsAlly(player) || group.Neutrals.ContainsKey(player) || !group.IsPlayerEnemy(player));
-            }
-
-            return FollowRequestPatch.IsRecruitmentSideAllowed(player, bot) && AllegiancePmcFriendship.CanRecruit(bot, player);
+            return GameplayModeRuntime.GetEffectiveValue(pitFireTeam.pickupEnabled) && target?.IsAI == true &&
+                AllegiancePmcFriendship.CanOfferCooperation(target.AIData?.BotOwner, player);
         }
 
         internal static void RefreshFollowerQuickCommands(GesturesQuickPanel panel, Player player)

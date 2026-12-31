@@ -574,11 +574,20 @@ namespace pitTeam.Components
 
             bool isPickedUp = !_IsSquadMate && (_player.bossGroup == null || _player.bossGroup.Id != _bot.BotsGroup.Id);
 
+            bool nativeRecruit = !_IsSquadMate && AllegiancePmcFriendship.AcceptedNativeRecruit(_bot);
             // make bot join the player's group
             if (AllegianceScavRelations.KeepSeparateGroup(_bot, _player.realPlayer, _IsSquadMate))
             {
-                // The Scav remains a native member of his original Scav group. Players
-                // and PMC followers join it only as allies, never as bot members.
+                // Only the recruit's group will receive companion diplomacy and shared enemies.
+                if (nativeRecruit)
+                {
+                    if (AllegiancePmcFriendship.IsGrouped(_bot))
+                    {
+                        MoveToOwnScavGroup(_bot);
+                        RefreshSainEnemyListAfterGroupReassign();
+                    }
+                    else _bot.BotsGroup.Lock();
+                }
                 if (_player.bossGroup == null)
                 {
                     BotZone zone = _bot.BotsController.BotSpawner.GetClosestZone(_bot.GetPlayer.Transform.position, out var zoneDist);
@@ -609,7 +618,11 @@ namespace pitTeam.Components
                 if (currentGroup != null && currentGroup.Id != _player.bossGroup.Id)
                 {
                     // - bot is some kind of boss of a group, we have to change that
-                    if (_bot.Boss.HaveFollowers() && currentGroup.BossGroup != null && _bot.Boss.Followers.Count >= 1)
+                    if (nativeRecruit)
+                    {
+                        LeaveNativeGroup(_bot);
+                    }
+                    else if (_bot.Boss.HaveFollowers() && currentGroup.BossGroup != null && _bot.Boss.Followers.Count >= 1)
                     {
                         foreach (BotOwner follower in _bot.Boss.Followers)
                         {
@@ -617,7 +630,7 @@ namespace pitTeam.Components
                         }
                     }
 
-                    _bot.BotsGroup.RemoveAlly(_bot);
+                    if (!nativeRecruit) _bot.BotsGroup.RemoveAlly(_bot);
                     _bot.BotsGroup = _player.bossGroup;
                     RefreshSainEnemyListAfterGroupReassign();
 
@@ -653,7 +666,7 @@ namespace pitTeam.Components
             {
                 isPickedUp = true;
 
-                _bot.BotsGroup.RemoveAlly(_bot);
+                if (!nativeRecruit) _bot.BotsGroup.RemoveAlly(_bot);
 
                 foreach (var role in Utils.Props.friendlyBotTypes)
                 {
@@ -665,6 +678,7 @@ namespace pitTeam.Components
 
                 BotsGroup group = GroupRelations.CreateOwnedGroup(_bot, zone, _player);
 
+                if (nativeRecruit) LeaveNativeGroup(_bot);
                 _bot.BotsGroup = group;
                 RefreshSainEnemyListAfterGroupReassign();
 
@@ -769,6 +783,37 @@ namespace pitTeam.Components
                 _bot.WeaponManager.ShootController.ChangeFireMode(Weapon.EFireMode.fullauto);
 
             Modules.Logger.LogInfo($"Bot {_bot.Profile.Nickname} is now a follower of {_player.Player().Profile.Nickname} (IsSquadMate={_IsSquadMate}, IsPeace={_bot.Memory.IsPeace})");
+        }
+
+        private static void LeaveNativeGroup(BotOwner bot)
+        {
+            var source = bot.BotsGroup;
+            // An ordinary PMC can lead a native pair. Release only his own followers.
+            if (bot.Boss?.HaveFollowers() == true)
+            {
+                for (int i = bot.Boss.Followers.Count - 1; i >= 0; --i)
+                {
+                    var member = bot.Boss.Followers[i]?.GetPlayer?.AIData?.BotOwner;
+                    if (member?.BotFollower?.BossToFollow?.IsMe(bot.GetPlayer) != true) continue;
+                    bot.Boss.RemoveFollower(member);
+                    member.BotFollower.BossToFollow = null;
+                }
+            }
+            source.RemoveAlly(bot.GetPlayer);
+            if (source.Contains(bot)) source.RemoveMember(bot);
+        }
+
+        private static void MoveToOwnScavGroup(BotOwner bot)
+        {
+            var spawner = bot.BotsController.BotSpawner;
+            var zone = spawner.GetClosestZone(bot.GetPlayer.Transform.position, out _);
+            var separate = new BotsGroup(zone, spawner.BotGame, bot, spawner._deadBodiesController, false);
+            separate.TargetMembersCount = 1;
+            separate.Lock();
+            spawner.Groups.AddNoKey(separate, zone);
+            LeaveNativeGroup(bot);
+            bot.BotsGroup = separate;
+            separate.AddMember(bot, false);
         }
 
         protected virtual void SetFollowerSettings(BotOwner bot)

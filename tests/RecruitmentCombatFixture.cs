@@ -228,6 +228,11 @@ namespace pitTeam.Modules
         }
         public static void NoteRequestedRefusal(BotOwner bot) {Refusals++;if(bot.Side!=EPlayerSide.Savage)BossPlayers.RememberRecruitmentDenial(bot.ProfileId);Interaction?.BeginRefusal(bot);Greeting?.Cancel();}
         public static bool CanRecruit(BotOwner bot, IPlayer player) => Allowed;
+        public static bool CanOfferCooperation(BotOwner bot, IPlayer player) =>
+            bot != null && !bot.IsFollower && bot.GetPlayer.HealthController.IsAlive && !bot.BotsGroup.Hostile &&
+            (player.Side==bot.Side || (GameplayModeRuntime.IsAllegiance && player.Side!=EPlayerSide.Savage)) &&
+            (Allowed || bot.BotsGroup.Allied || bot.BotsGroup.Neutrals.ContainsKey(player) ||
+             (bot.Side==EPlayerSide.Savage && !bot.BotsGroup.PolicyEnemy));
         public static void RecordCooperationAttempt(BotOwner bot,IPlayer requester,bool canReact) { }
     }
     public class Logger

@@ -74,10 +74,10 @@ namespace pitTeam.Localization
                     "Switch between Simple and Realistic enemy tracking. Simple tracks the enemy’s current position regardless of when they were last seen or reported. Realistic uses positions reported through sight or sound, or the enemy’s last known position."),
                 friendlyEncounterChance = Entry(
                     "Friendly Encounter Chance",
-                    "Sets the base friendship chance and the maximum share of living bots selected as ordinary friendly encounters. Scavs and solo PMCs use separate limits; PMCs have at least two available slots. Existing friendships stay when population falls, but new ones need room. Scav-companion neutrality uses its separate trust rule.\nGuns for Hire: same-side PMC encounters only, when Friendly PMC Side and Bad Guy are off.\nAllegiance: opposite-side PMCs use a reduced chance. Fence reputation modifies Scav chance, up to 2x, without increasing the population limit."),
+                    "Sets the base chance that a solo PMC will be friendly to you. This also applies to solo Scavs if Friendly Scav encounters is enabled.\nOn some maps, such as Ground Zero, the game can make an entire group friendly. Only friendships created by pitFireTeam count toward the limit set by this percentage.\nIn Guns for Hire, only same-faction PMCs qualify, and both Friendly PMC Side and Bad Guy must be off.\nIn Allegiance, opposite-faction PMCs generally have a lower chance. Fence reputation can double the Scav chance without raising the limit."),
                 friendlyScavEncounters = Entry(
                     "Friendly Scav encounters",
-                    "In Allegiance mode only, allow friendly Scav encounters that follow the same rules as opposite-faction encounters."),
+                    "In Allegiance, let pitFireTeam make solo regular Scavs friendly. You can still ask Scavs who are already friendly to join you when this is off."),
                 healthMultiplier = Entry(
                     "Squad Health Multiplier",
                     "Health multiplier for the followers you spawn with. This is applied per each body part."),
@@ -444,6 +444,7 @@ namespace pitTeam.Localization
                     ["TeammateDeleteRecoveryFailed"] = "The previous teammate deletion payment could not be reconciled. Deletion is blocked to prevent an incorrect charge.",
                     ["TeammateDeleteDeliveryFailed"] = "The member has been removed, but the equipment delivery is pending. Reopen My Squad to retry delivery. If this persists, restart the server.",
                     ["RemovedTeammateEquipmentDelivery"] = "Equipment from the removed teammate is ready for pickup.",
+                    ["PreviousTeammateKitDelivery"] = "Teammate's previous kit is ready for pickup.",
                     ["RemoveTeammatePrompt"] = "Are you sure you want to remove member {0}?\nThe equipped items will be mailed via service.\nThis cannot be undone",
                     ["RemoveTeammateConfirm"] = "Remove",
                     ["SquadControlDeleteTooltip"] = "Delete",
@@ -511,7 +512,15 @@ namespace pitTeam.Localization
                     ["SettingsNotBound"] = "Not Bound",
                     ["SettingsUnavailableDuringRaid"] = "Not available during raid",
                 },
-                returnItems = new[] { "Items received from your teammate. Ready for you to claim." },
+                returnItems = new[]
+                {
+                    "Items received from your teammate. Ready for you to claim.",
+                    "Your teammate transferred these. Awaiting your confirmation.",
+                    "Your items are attached. Select 'Receive all' to collect them.",
+                    "Transfer from your teammate completed. Items are ready to be claimed.",
+                    "All items from your teammate are prepared. Confirm to receive.",
+                    "These were handed over by your teammate. Ready for pickup.",
+                },
                 scavCargoReturn = new[] { "One of my men brought your things back. Here’s your stuff, as promised." },
                 scavTransitFarewell = new[] { "One of my men is back. Thanks for looking out for him." },
                 returnItemsDeath = new[] { "Your teammate recovered these items." },

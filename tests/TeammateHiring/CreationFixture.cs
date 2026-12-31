@@ -295,7 +295,11 @@ namespace pitTeam.Server.Services
     public sealed class FixtureClone { public T Clone<T>(T value) => JsonSerializer.Deserialize<T>(JsonSerializer.Serialize(value))!; }
     public sealed class FixtureJson { public string Serialize<T>(T value) => JsonSerializer.Serialize(value); public T? Deserialize<T>(string value) => JsonSerializer.Deserialize<T>(value); }
     public sealed class FixtureLog { public void Info(string _) {} public void Warning(string _) {} }
-    public static class FriendlyCourierTraderProfile { public static readonly MongoId CourierTraderId = new("dddddddddddddddddddddddd"); }
+    public static class FriendlyCourierTraderProfile
+    {
+        public const string CourierTraderIdValue = "dddddddddddddddddddddddd";
+        public static readonly MongoId CourierTraderId = new(CourierTraderIdValue);
+    }
     public sealed class FixtureProfileHelper(FixtureSave save)
     {
         public int FailOnRead;

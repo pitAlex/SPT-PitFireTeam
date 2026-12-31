@@ -62,7 +62,8 @@ namespace pitTeam.Modules
 
         internal static bool KeepSeparateGroup(BotOwner bot, IPlayer leader, bool squadMate) =>
             Enabled && !squadMate && leader?.ProfileId == Human.ProfileId &&
-            AllegiancePmcFriendship.IsRegularScav(bot) && AllegiancePmcFriendship.IsSelectedFriendly(bot, leader);
+            AllegiancePmcFriendship.IsRegularScav(bot) &&
+            (AllegiancePmcFriendship.IsSelectedFriendly(bot, leader) || AllegiancePmcFriendship.AcceptedNativeRecruit(bot));
 
         internal static bool RefusesRecruitment(BotOwner bot) => Enabled && TrustBroken && AllegiancePmcFriendship.IsRegularScav(bot);
 
@@ -131,6 +132,10 @@ namespace pitTeam.Modules
             Encounters.TryGetValue(group, out var encounter) && !encounter.Revoked && encounter.Roll < NeutralChance;
 
         internal static bool IsCalmedGroup(BotsGroup group) => Enabled && IsNeutral(group);
+
+        internal static bool IsBorrowedNeutral(BotsGroup group, IPlayer player) =>
+            Encounters.TryGetValue(group, out var encounter) &&
+            encounter.Borrowed.Any(r => r.Group == group && r.Player.ProfileId == player.ProfileId);
 
         private static void MarkAggressive(BotsGroup group)
         {

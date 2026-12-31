@@ -6,6 +6,7 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../server/Services/FriendlyCourierMail.cs" Link="FriendlyCourierMail.cs" />
     <Compile Include="../../server/Services/TeammateEquipmentPrice.cs" Link="TeammateEquipmentPrice.cs" />
     <Compile Include="../../server/Services/FriendlyTeammateService.Creation.cs" Link="Creation.cs" />
     <Compile Include="../../server/Services/FriendlyTeammateService.HiringPrices.cs" Link="HiringPrices.cs" />

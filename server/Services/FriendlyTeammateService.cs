@@ -2236,7 +2236,8 @@ public partial class FriendlyTeammateService(
             Sender = MessageType.NpcTraderMessage,
             DialogType = MessageType.NpcTraderMessage,
             Trader = FriendlyCourierTraderProfile.CourierTraderIdValue,
-            MessageText = "Teammate's previous kit is ready for pickup.",
+            MessageText = FriendlyCourierMail.Format(GetLanguageValue(languageService.GetStringMap(sessionId, "socialUi"),
+                "PreviousTeammateKitDelivery", "PreviousTeammateKitDelivery")),
             Items = deliveryItems,
             ItemsMaxStorageLifetimeSeconds = 86400,
         });
