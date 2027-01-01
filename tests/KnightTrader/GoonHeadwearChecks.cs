@@ -39,13 +39,13 @@ internal static class GoonHeadwearChecks
             var root=new MongoId();var pumpkin=new MongoId();
             return new() {Id=new MongoId(),Info=new(){Level=60,Settings=new(){Role=role}},Inventory=new(){Equipment=root,Items=[
                 new(){Id=root,Template=ItemTpl.INVENTORY_DEFAULT},
-                new(){Id=pumpkin,Template=ItemTpl.HEADWEAR_JACKOLANTERN_TACTICAL_PUMPKIN_HELMET,ParentId=root.ToString(),SlotId="Headwear"},
+                new(){Id=pumpkin,Template=ItemTpl.HELMET_JACKOLANTERN_TACTICAL_PUMPKIN,ParentId=root.ToString(),SlotId="Headwear"},
                 new(){Id=new MongoId(),Template=ItemTpl.INVENTORY_DEFAULT,ParentId=pumpkin.ToString(),SlotId="test-child"},
                 new(){Id=new MongoId(),Template=ItemTpl.INVENTORY_DEFAULT,ParentId=root.ToString(),SlotId="TacticalVest"},
                 new(){Id=new MongoId(),Template=ItemTpl.INVENTORY_DEFAULT,ParentId=root.ToString(),SlotId="FirstPrimaryWeapon"},
                 new(){Id=new MongoId(),Template=ItemTpl.INVENTORY_DEFAULT,ParentId=root.ToString(),SlotId="test-ammo"},
                 new(){Id=new MongoId(),Template=ItemTpl.INVENTORY_DEFAULT,ParentId=root.ToString(),SlotId="test-medical"},
-                new(){Id=new MongoId(),Template=ItemTpl.HEADWEAR_JACKOLANTERN_TACTICAL_PUMPKIN_HELMET,ParentId=root.ToString(),SlotId="test-cargo"}
+                new(){Id=new MongoId(),Template=ItemTpl.HELMET_JACKOLANTERN_TACTICAL_PUMPKIN,ParentId=root.ToString(),SlotId="test-cargo"}
             ]}};
         }
         var requests=new List<GenerateEquipmentProperties>();
@@ -68,11 +68,11 @@ internal static class GoonHeadwearChecks
                 var pumpkin=inventory.Items!.Single(item=>item.SlotId=="Headwear").Id;
                 requests.Clear();policy.Ensure(profile);
                 check(!ReferenceEquals(inventory,profile.Inventory) && inventory.Items!.Any(item=>item.Id==pumpkin),"head correction commits an isolated inventory only: "+role);
-                check(!profile.Inventory!.Items!.Any(item=>item.SlotId=="Headwear" && item.Template==ItemTpl.HEADWEAR_JACKOLANTERN_TACTICAL_PUMPKIN_HELMET),"equipped pumpkin removed: "+role);
+                check(!profile.Inventory!.Items!.Any(item=>item.SlotId=="Headwear" && item.Template==ItemTpl.HELMET_JACKOLANTERN_TACTICAL_PUMPKIN),"equipped pumpkin removed: "+role);
                 check(!profile.Inventory.Items!.Any(item=>item.Id==pumpkin || item.ParentId==pumpkin.ToString()),"native item traversal removes pumpkin child tree: "+role);
                 check(keep.All(item=>profile.Inventory.Items!.Any(after=>json.Serialize(after)==item)),"weapons, armor, supplies and carried pumpkin loot preserved: "+role);
                 check(requests.Select(r=>r.RootEquipmentSlot).SequenceEqual(new[]{EquipmentSlots.FaceCover,EquipmentSlots.Headwear,EquipmentSlots.Earpiece,EquipmentSlots.Eyewear}),"native head-slot order and scope: "+role);
-                check(requests.All(r=>!r.RootEquipmentPool!.ContainsKey(ItemTpl.HEADWEAR_JACKOLANTERN_TACTICAL_PUMPKIN_HELMET) && r.BotData!.Role==role),"native role and filtered local pools reach real generator boundary: "+role);
+                check(requests.All(r=>!r.RootEquipmentPool!.ContainsKey(ItemTpl.HELMET_JACKOLANTERN_TACTICAL_PUMPKIN) && r.BotData!.Role==role),"native role and filtered local pools reach real generator boundary: "+role);
                 check(json.Serialize(bots.Types[role])==before,"shared native pools/chances unchanged: "+role);
                 var restored=profile.Inventory;requests.Clear();policy.Ensure(profile);
                 check(ReferenceEquals(restored,profile.Inventory) && requests.Count==0,"normal kit is not rerolled on repeated preparation: "+role);

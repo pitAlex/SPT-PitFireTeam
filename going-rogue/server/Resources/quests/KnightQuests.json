@@ -1,6 +1,5 @@
 {
   "6775d9957e2dbcb3bd0a02c7": {
-    "QuestName": "Who let the dogs out?",
     "_id": "6775d9957e2dbcb3bd0a02c7",
     "acceptPlayerMessage": "friendlypmc-knight-competition acceptPlayerMessage",
     "canShowNotificationsInGame": true,
@@ -266,7 +265,6 @@
     "status": 0
   },
   "6775da597e2dbcb3bd0a02c9": {
-    "QuestName": "My Land",
     "_id": "6775da597e2dbcb3bd0a02c9",
     "acceptPlayerMessage": "friendlypmc-knight-my-land acceptPlayerMessage",
     "canShowNotificationsInGame": true,
@@ -456,7 +454,6 @@
     "status": 0
   },
   "677687f2fa281ca31708b17a": {
-    "QuestName": "They robbed us!",
     "_id": "677687f2fa281ca31708b17a",
     "acceptPlayerMessage": "friendlypmc-knight-thieves acceptPlayerMessage",
     "canShowNotificationsInGame": true,
@@ -592,7 +589,6 @@
     "status": 0
   },
   "67768936fa281ca31708b17c": {
-    "QuestName": "Badge Bandit",
     "_id": "67768936fa281ca31708b17c",
     "acceptPlayerMessage": "friendlypmc-knight-payback01 acceptPlayerMessage",
     "canShowNotificationsInGame": true,
@@ -759,7 +755,6 @@
     "status": 0
   },
   "6776899afa281ca31708b17e": {
-    "QuestName": "Enemy Spotted",
     "_id": "6776899afa281ca31708b17e",
     "acceptPlayerMessage": "friendlypmc-knight-enemyspotted acceptPlayerMessage",
     "canShowNotificationsInGame": true,
@@ -932,7 +927,6 @@
     "status": 0
   },
   "677689ebfa281ca31708b180": {
-    "QuestName": "Off Limits",
     "_id": "677689ebfa281ca31708b180",
     "acceptPlayerMessage": "friendlypmc-knight-coverme acceptPlayerMessage",
     "canShowNotificationsInGame": true,
@@ -1084,7 +1078,6 @@
     "status": 0
   },
   "67768a41fa281ca31708b182": {
-    "QuestName": "A Favor",
     "_id": "67768a41fa281ca31708b182",
     "acceptPlayerMessage": "friendlypmc-knight-afavor acceptPlayerMessage",
     "canShowNotificationsInGame": true,
@@ -1269,6 +1262,10 @@
     "traderId": "67768b19fa281ca31708b187",
     "type": "Elimination",
     "progressSource": "eft",
-    "acceptanceAndFinishingSource": "eft"
+    "acceptanceAndFinishingSource": "eft",
+    "rankingModes": [],
+    "gameModes": [],
+    "arenaLocations": [],
+    "status": 0
   }
 }

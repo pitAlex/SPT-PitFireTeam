@@ -2,6 +2,14 @@
 
 Current contracts are indexed in [addon topics](docs/README.md). The [Release test checklist](../docs/validation/Release-Test-2026-11-05.md) records the current candidate. Superseded incremental quest, UI and temporary-kit notes are removed; tracked history retains their evidence. Historical fixture/build/deployment results do not qualify the current tree or live raid behavior.
 
+## 2026-12-31 — Going Rogue 1.0.1 on SPT 5.0.1
+
+Both Debug projects built against SPT 5.0.1, Core 1.2.0 and BigBrain 2.0.0. The installed client (`72EE2A4C`) and server (`52098115`) matched the build. The loader check accepted SPT 5.x and rejected 4.1 and 6.0. The client metadata check resolved 793 API references and verified the targets and parameter types of all 23 registered patches.
+
+The [Knight server fixture](../tests/KnightTrader/Program.cs) passed 2,362 checks using synthetic profiles. Client fixtures covered merchant visibility, quest counters, the pier trigger, companion preview, wave admission, Rogue relationships and reports, and team commands. The shared support planner comparison passed after accounting for IL2CPP action results.
+
+Live checks remain for startup, the locked trader card in Allegiance below level 20, trading and quest progression after unlock, actual zone entry, companion combat and transit. Metadata checks cannot verify native method bodies or in-game behavior.
+
 ## 2026-11-13 — Saved Goons in mixed-squad transit
 
 The Shoreline-to-Labyrinth log records successful capture and reuse of the carried profiles for Knight, Big Pipe and Rusak. Only Rusak reached native creation and follower registration. The Labyrinth recorder contains 215 entries referencing Rusak and none referencing Knight or Big Pipe. Transit had queued saved Goons by role, then startup selected only the account-based squad route because Rusak was present.

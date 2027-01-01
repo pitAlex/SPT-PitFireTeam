@@ -3,13 +3,26 @@ $ErrorActionPreference = 'Stop'
 $fallback = Get-Content -Raw (Join-Path $RepositoryRoot 'client/Localization/EmbeddedEnglishLanguageProvider.cs')
 foreach ($locale in 'en','ru','chs') {
     $language = Get-Content -Raw (Join-Path $RepositoryRoot "server/Resources/lang/$locale.json") | ConvertFrom-Json -AsHashtable
-    foreach ($key in 'botTalk','peaceMumbling') {
+    if ($language.ContainsKey('peaceMumbling')) { throw "Obsolete toggle in $locale" }
+    foreach ($key in 'botTalk','peaceMumblingChance') {
         foreach ($field in 'Name','Description') {
             $value = $language[$key][$field]
             if ([string]::IsNullOrWhiteSpace($value)) { throw "Missing $locale $key $field" }
             if ($locale -eq 'en' -and !$fallback.Contains($value)) { throw "English fallback mismatch for $key $field" }
         }
     }
+}
+$ui = Get-Content -Raw (Join-Path $RepositoryRoot 'client/Components/SquadControlMenuUi.Settings.cs')
+$follow = [regex]::Match($ui, '(?s)language => language\.followSettings\),(.*?)\)\)').Groups[1].Value
+$combat = [regex]::Match($ui, '(?s)language => language\.combatSettings\),(.*?)\)\)').Groups[1].Value
+if ($follow -notmatch 'pitFireTeam\.peaceMumblingChance\b' -or $ui -match 'pitFireTeam\.peaceMumbling\b' -or
+    $follow.Contains('pitFireTeam.botTalk') -or !$combat.Contains('pitFireTeam.botTalk') -or $combat.Contains('pitFireTeam.peaceMumbling')) {
+    throw 'Keep only the Peace Mumbling slider in Follow Settings and trash talk in Combat Settings'
+}
+$plugin = Get-Content -Raw (Join-Path $RepositoryRoot 'client/friendlyPlugin.cs')
+if ($plugin -notmatch 'peaceMumblingChance = Config.Bind\("", "24 PeaceMumblingChance", 30, .*AcceptableValueRange<int>\(0, 100\)' -or
+    !$ui.Contains('if (entry == pitFireTeam.peaceMumblingChance) return language.peaceMumblingChance;')) {
+    throw 'Missing localized 0–100% Peace Mumbling slider with 30% default'
 }
 $gate = Get-Content -Raw (Join-Path $RepositoryRoot 'client/Modules/FollowerTalkFrequencyGate.cs')
 $patch = Get-Content -Raw (Join-Path $RepositoryRoot 'client/Patches/BotTalkPatch.cs')
@@ -59,7 +72,7 @@ namespace pitTeam.Modules
     class Setting<T> { public T Value; }
     static class pitFireTeam
     {
-        public static Setting<bool> peaceMumbling=new();
+        public static Setting<int> peaceMumblingChance=new();
         public static Setting<int> botTalk=new();
     }
     // Enumerate the entire percentage range in a fixed order.
@@ -90,7 +103,7 @@ namespace pitTeam.Modules
             {
                 b.Role=role;
                 pitFireTeam.botTalk.Value=100;
-                pitFireTeam.peaceMumbling.Value=false;
+                pitFireTeam.peaceMumblingChance.Value=0;
                 Expect(false,mumble);
                 b.Follower=false; Expect(true,mumble); b.Follower=true;
                 b.Forced=EPhraseTrigger.MumblePhrase; Expect(true,mumble); b.Forced=EPhraseTrigger.None;
@@ -101,13 +114,11 @@ namespace pitTeam.Modules
                 foreach(var phrase in new[]{EPhraseTrigger.Roger,EPhraseTrigger.Negative,EPhraseTrigger.OnWeaponReload,
                     EPhraseTrigger.NoisePhrase,EPhraseTrigger.OnBeingHurt,EPhraseTrigger.OnFirstContact,
                     EPhraseTrigger.OnRepeatedContact,EPhraseTrigger.Ready,EPhraseTrigger.Clear}) Expect(true,phrase);
-                pitFireTeam.peaceMumbling.Value=true;
-                Expect(false,mumble);
-                pitFireTeam.botTalk.Value=100;
-                Expect(true,mumble);
+                pitFireTeam.peaceMumblingChance.Value=100;
+                Expect(true,mumble); // 100% peace, 0% combat
                 b.IsSilenced=true; Expect(false,mumble); b.IsSilenced=false;
                 b.Forced=EPhraseTrigger.Roger; Expect(false,mumble); b.Forced=EPhraseTrigger.None;
-                pitFireTeam.botTalk.Value=30;
+                pitFireTeam.peaceMumblingChance.Value=30;
                 Random.Calls=0;
                 for(int n=1;n<=100;n++) Expect(n<=30,mumble);
                 if(Random.Calls!=100) throw new Exception("Expected exactly one roll per output");

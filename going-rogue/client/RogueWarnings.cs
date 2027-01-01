@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+using Il2CppSystem.Collections.Generic;
 using Comfort.Common;
 using EFT;
 using HarmonyLib;
@@ -15,6 +15,8 @@ internal static class RogueWarningPatch
             __instance.Boss?.Profile?.Info?.Settings?.Role != WildSpawnType.exUsec ||
             RogueAlliance.Friendship("exUsec") != true) return;
         var player = Singleton<GameWorld>.Instance?.MainPlayer;
-        if (player != null) __result.RemoveAll(target => target?.Player?.ProfileId == player.ProfileId);
+        if (player == null) return;
+        for (int i = __result.Count - 1; i >= 0; --i)
+            if (__result[i]?.Player?.ProfileId == player.ProfileId) __result.RemoveAt(i);
     }
 }

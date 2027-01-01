@@ -14,7 +14,7 @@ using System;
 using Decision=AICoreActionResult<BotLogicDecision,CoreActionResultParams>;
 public enum BotLogicDecision {holdPosition,goToPoint}
 public class CoreActionResultParams {}
-public struct AICoreActionResult<T,P> {public string Reason;public AICoreActionResult(string reason){Reason=reason;}}
+public class AICoreActionResult<T,P> {public string Reason;public AICoreActionResult(string reason){Reason=reason;}}
 public class EnemyInfo {}
 public class Memory {public bool IsUnderFire;}
 public class Bot {public Memory Memory=new Memory();}
@@ -35,6 +35,7 @@ public class Common {
 public class Router {
     public Common CombatCommon=new Common();public Bot BotOwner=new Bot();public Phase repositionPhase=new Phase();
     public Func<EnemyInfo,Decision?>? companionPosition;public int Calls;
+    public Func<bool>? companionActiveSupport;
     bool Emit(string name,out Decision d){d=new Decision(name);return CombatCommon.Branch==name;}
     void ClearAggressiveRequests(){}bool HasExplicitRegroupOrder()=>CombatCommon.Branch=="Regroup";
     void ClearCommittedCoverAndRepositionState(){}void ClearRegroupCommand(){}
@@ -51,7 +52,7 @@ public static class RoutingChecks {
         int checks=0;Action<bool,string> check=(ok,why)=>{checks++;if(!ok)throw new Exception(why);};
         foreach(string branch in new[]{"Regroup","medical","committedGrenade","initial","noEnemy","reload",
             "TryContinueFiringPositionArrival","TryGetCloseQuarterDecision","TryGetRecoverDecision","position","movement",
-            "grenade","TryGetActiveCommittedTravelDecision","TryGetPushSupportDecision","TryGetSniperSupportDecision","TryGetBossUnderAttackDecision"}){
+            "grenade","TryGetActiveCommittedTravelDecision","TryGetBossUnderAttackDecision"}){
             var router=new Router();router.CombatCommon.Branch=branch;
             router.companionPosition=enemy=>{router.Calls++;return new Decision("birdEye");};
             var chosen=router.GetDecision(new EnemyInfo());
@@ -65,10 +66,19 @@ public static class RoutingChecks {
         check(separated.GetDecision(new EnemyInfo()).Reason=="Regroup" && separated.Calls==0,"companion positioning cannot renew stale sniper movement beyond regroup distance");
         separated.CombatCommon.Branch="TryGetVisibleDecision";
         check(separated.GetDecision(new EnemyInfo()).Reason=="TryGetVisibleDecision" && separated.Calls==0,"distance guard retains ordinary useful-shot routing");
-        foreach(string branch in new[]{"position","movement","TryGetActiveCommittedTravelDecision","TryGetSniperSupportDecision","TryGetBossUnderAttackDecision"}){
+        foreach(string branch in new[]{"position","movement","TryGetActiveCommittedTravelDecision","TryGetBossUnderAttackDecision"}){
             separated.CombatCommon.Branch=branch;
             check(separated.GetDecision(new EnemyInfo()).Reason==branch && separated.Calls==0,"separation does not interrupt protected work: "+branch);
         }
+        foreach(string branch in new[]{"TryGetPushSupportDecision","TryGetSniperSupportDecision"}){
+            var ordinary=new Router();ordinary.CombatCommon.Branch=branch;
+            check(ordinary.GetDecision(new EnemyInfo()).Reason==branch,"ordinary marksman retains "+branch);
+            ordinary.companionPosition=enemy=>new Decision("birdEye");
+            check(ordinary.GetDecision(new EnemyInfo()).Reason=="birdEye","companion owns support instead of "+branch);
+        }
+        separated.companionActiveSupport=()=>true;
+        separated.CombatCommon.Branch="TryGetSniperSupportDecision";
+        check(separated.GetDecision(new EnemyInfo()).Reason=="birdEye","active companion support can plan beyond regroup range");
         active.companionPosition=enemy=>null;
         check(active.GetDecision(new EnemyInfo()).Reason=="TryGetVisibleDecision","declined companion point retains ordinary Marksman fallback");
         active.companionPosition=null;

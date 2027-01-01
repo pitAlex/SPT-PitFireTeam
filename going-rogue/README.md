@@ -8,7 +8,7 @@ Back up the SPT profile before installing. Knight's trader, quests and custom it
 
 ## Mode and profiles
 
-Going Rogue is an optional client plugin and server module extending **Allegiance**. Both require Core 1.1.1 or later; Core has no assembly dependency on the addon. Guns for Hire and Allegiance are the only gameplay modes. The addon activates its quests, trader and Goon policies inside Allegiance and uses `Resources/teammates-allegiance`.
+Going Rogue is an optional client plugin and server module extending **Allegiance**. Both require SPT 5.x and Core 1.2.0 or later; Core has no assembly dependency on the addon. Guns for Hire and Allegiance are the only gameplay modes. The addon activates its quests, trader and Goon policies inside Allegiance and uses `Resources/teammates-allegiance`.
 
 First-time My Squad onboarding offers the two built-in mode cards. Going Rogue does not register a third card. Installing the addon later does not prompt an existing player to choose a mode again.
 
@@ -68,7 +68,7 @@ The addon registers [Knight as a trader](docs/Knight-Trader.md) with his old ide
 
 The [Core teammate web editor](../docs/Teammate-Web-Editor.md) offers the same two built-in modes with or without this addon. Knight, Big Pipe and Birdeye remain visible but disabled there, using the same registered `ProficiencyOnly` role policy as their client customization restrictions. Core rejects their editor load/save requests even if renamed; ordinary recruits, including exUsec, remain editable. The web editor does not load an addon assembly. Companion/recruited Rogue settings persist the generic `addonRequired` owner identifier. Without that addon, Core omits these teammates from roster, social/profile access and the web editor without deleting their saved data. Existing members are tagged while the owning addon is loaded; reinstalling restores availability.
 
-For development, build Debug with `dotnet build going-rogue/client/pitFireTeam.GoingRogue.csproj -c Debug -p:BuildSAINAddon=false` and `dotnet build going-rogue/server/pitFireTeam.GoingRogue.Server.csproj -c Debug`. For a release test, use `-c Release` for both commands; their project references build matching Core outputs. Use Core's existing minimum game/SPT references. Deploy matching Core binaries and both addon outputs; do not distribute reference assemblies or databases.
+For development, set the `SptGameRoot` environment variable to an SPT 5.x installation with generated BepInEx interop assemblies and BigBrain 2.0.0. Build Debug with `dotnet build going-rogue/client/pitFireTeam.GoingRogue.csproj -c Debug` and `dotnet build going-rogue/server/pitFireTeam.GoingRogue.Server.csproj -c Debug`. For a release test, use `-c Release` for both commands; their project references build matching Core outputs. Use Core's existing minimum game/SPT references. Deploy matching Core binaries and both addon outputs; do not distribute reference assemblies or databases.
 
 The gameplay-mode and follower-database fixtures cover configuration restoration, mode isolation and companion restrictions. Knight/Big Pipe fixtures cover objective priorities, assistance, cover timing, launcher handoff, readiness and layer restoration; installed metadata checks cover the compiled APIs and patch targets. EFT UI and raid behavior require live qualification.
 

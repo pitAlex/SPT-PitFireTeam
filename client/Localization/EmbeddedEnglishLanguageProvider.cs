@@ -242,10 +242,10 @@ namespace pitTeam.Localization
                     "Allow followers to use grenades"),
                 botTalk = Entry(
                     "Followers trash talk",
-                    "Chance (%) for each combat taunt or enabled out-of-combat mumble to play. Set to 0 to silence both. Warnings and command replies are unaffected."),
-                peaceMumbling = Entry(
+                    "Chance (%) for each combat taunt to play. The Goons keep their usual combat chatter."),
+                peaceMumblingChance = Entry(
                     "Peace Mumbling",
-                    "Allow followers to mumble randomly outside combat. Followers trash talk controls how often they speak."),
+                    "Chance (%) for each random mumble to play outside combat. Set to 0 to turn it off. Greetings, warnings and command replies are unaffected."),
                 spawnPoint = Entry(
                     "Use Coop Spawn Point",
                     "Use Coop Spawn Points when spawning with followers."),

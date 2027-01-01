@@ -480,8 +480,7 @@ namespace pitTeam.Modules
             bool sameSide = owner.Side == candidate.Side;
             if (FollowerGroupHostility.ShouldBlockCandidate(BossPlayers.ResolveBoss(owner.BotFollower?.BossToFollow), candidate))
                 return true;
-            bool scavCandidate = FactionHostility.IsScavFaction(candidate);
-            if (!sameSide && !scavCandidate)
+            if (!sameSide && !FactionHostility.RequiresScavHostileIntent(candidate))
             {
                 return false;
             }

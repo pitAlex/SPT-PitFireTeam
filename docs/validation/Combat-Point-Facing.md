@@ -1,5 +1,11 @@
 # Combat point-movement facing
 
+## 2027-01-01 — Woods shared contact
+
+In `20270101-020048-Woods.jsonl` at 742.86 seconds, Knight walked toward a sensed report while looking 141.8° away from his movement direction. The target was invisible, with personal sight times of 0 and -9999. The current approach action left native steering unchanged after the movement update.
+
+`Verify-CombatThreatFacing.ps1` passed 144 checks against production methods, including the captured direction, a shared sighting, retained personal contact, door interactions and unmarked movement. Both Debug builds passed. Live verification of the conditional correction is pending.
+
 ## 2026-11-03 — Knight slowdown turn
 
 Core contract: [combat tactics](../Combat-Tactics.md). Source: `client/BigBrain/Actions/CombatGoToPointAction.cs` and the existing `CombatAttackMoveLook.LookAlongMovementOrLevel` helper. This is a shared Core action used by Goons and ordinary Core point movement; neither the SAIN addon selector nor the Goon pursuit policy changes.

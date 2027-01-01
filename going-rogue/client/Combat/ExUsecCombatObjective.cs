@@ -89,7 +89,7 @@ internal sealed class ExUsecCombatObjective : FollowerCombatObjectiveBase
             BotOwner.GetPlayer?.MovementContext?.IsGrounded == true &&
             BotOwner.WeaponManager.IsWeaponReady && BotOwner.WeaponManager.Reload?.Reloading != true &&
             BotOwner.WeaponManager.Selector?.IsChanging != true &&
-            (BotOwner.WeaponManager.ShootController as Player.FirearmController)?.IsInReloadOperation() != true &&
+            (BotOwner.WeaponManager.ShootController?.TryCast<Player.FirearmController>())?.IsInReloadOperation() != true &&
             BotOwner.WeaponManager.Grenades?.ThrowindNow != true && BotOwner.WeaponManager.Grenades?.ReadyToThrow != true;
     }
 

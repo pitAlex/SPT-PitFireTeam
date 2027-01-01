@@ -719,22 +719,17 @@ namespace pitTeam.Components
             EnsureSainBossAndFollowersFriendly();
 
             var _bots = _bot.BotsController.BotSpawner._bots;
-            var _rougeTypes = Utils.Props.BossFollowersType.ToList();
-            if (GameplayModeAddons.IsRogueRaid) _rougeTypes.Clear();
-            _rougeTypes.Add(WildSpawnType.exUsec);
-
-            bool friendsWithRogue = GameplayModeAddons.IsExUsecFriendlyRaid ||
+            var alliedRoles = new List<WildSpawnType>();
+            if (Utils.Utils.IsKnightAlly(_player.realPlayer.Profile, WildSpawnType.bossKnight))
+                alliedRoles.AddRange(Utils.Props.BossFollowersType);
+            if (GameplayModeAddons.IsExUsecFriendlyRaid ||
                 (!GameplayModeAddons.IsRogueRaid && !Utils.Props.BossFollowersType.Contains(_botRole) &&
-                 Utils.Utils.PlayerHasKnightQuest(_player.realPlayer.Profile));
-
-            if (friendsWithRogue)
+                 Utils.Utils.PlayerHasKnightQuest(_player.realPlayer.Profile)))
+                alliedRoles.Add(WildSpawnType.exUsec);
+            foreach (var role in alliedRoles)
             {
-
-                foreach (var role in _rougeTypes)
-                {
-                    _bot.Settings.GetEnemyBotTypes().Remove(role);
-                    _bot.Settings.GetFriendlyBotTypes().Add(role);
-                }
+                _bot.Settings.GetEnemyBotTypes().Remove(role);
+                _bot.Settings.GetFriendlyBotTypes().Add(role);
             }
 
             foreach (var item in _bots.BotOwners)
@@ -748,10 +743,8 @@ namespace pitTeam.Components
                     _bot.BotsGroup.AddEnemy(item, GroupEnemyReason.SquadShare);
                 }
                 // ensure Rogues see the new member as ally and vice versa
-                else if (friendsWithRogue)
+                else if (alliedRoles.Contains(itemRole))
                 {
-                    if (!_rougeTypes.Contains(itemRole)) continue;
-
                     _bot.BotsGroup.RemoveEnemy(item);
                     _bot.BotsGroup.AddNeutral(item);
                     _bot.BotsGroup.AddAlly(item.GetPlayer);

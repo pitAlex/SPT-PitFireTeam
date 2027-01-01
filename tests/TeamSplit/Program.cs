@@ -259,7 +259,7 @@ namespace pitTeam.Components
     public class pitAIBossPlayer
     {
         public Player realPlayer = new(); public bool HasCombatCommandContext;
-        public IEnumerable<BotOwner> Followers => BossPlayers.GetFollowers().Where(f => f.GetBoss() == this).Select(f => f.GetBot());
+        public IEnumerable<BotOwner> FollowerBots => BossPlayers.GetFollowers().Where(f => f.GetBoss() == this).Select(f => f.GetBot());
         /* COMMAND_RECIPIENTS */
         private Logic aBossLogic = new();
         private BotOwner helpTarget = new();

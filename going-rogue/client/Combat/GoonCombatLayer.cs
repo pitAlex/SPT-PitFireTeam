@@ -47,7 +47,7 @@ namespace pitTeam.GoingRogue.Combat
             var follower = BossPlayers.Instance?.GetFollower(BotOwner);
             return GoonCombatScope.Matches(role, brain, GameplayModeAddons.Current.ToString(),
                 BotOwner.Profile?.Info?.Settings?.Role.ToString(), BotOwner.Brain?.BaseBrain?.ShortName(),
-                ReferenceEquals(follower?.GetBot(), BotOwner), BotOwner.BotState == EBotState.Active && !BotOwner.IsDead &&
+                follower?.GetBot()?.Pointer == BotOwner.Pointer, BotOwner.BotState == EBotState.Active && !BotOwner.IsDead &&
                 BotOwner.GetPlayer?.HealthController?.IsAlive == true, follower?.GetBoss()?.realPlayer?.IsYourPlayer == true);
         }
         internal abstract FollowerCombatLogicBase CreateLogic(BotOwner owner);
@@ -63,7 +63,7 @@ namespace pitTeam.GoingRogue.Combat
             {
                 var layer = pair.Value;
                 if (pair.Key == null || pair.Key.IsDead || pair.Key.BotState == EBotState.Disposed ||
-                    layer.lease != null && !ReferenceEquals(pair.Key.Brain?.BaseBrain, layer.lease.Brain))
+                    layer.lease != null && pair.Key.Brain?.BaseBrain?.Pointer != layer.lease.Brain.Pointer)
                 { layer.Release(); Layers.Remove(pair.Key); continue; }
                 try { layer.Refresh(); }
                 catch (Exception ex)

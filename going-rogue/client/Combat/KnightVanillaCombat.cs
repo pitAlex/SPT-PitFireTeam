@@ -5,6 +5,8 @@ using System.Collections.Generic;
 using Comfort.Common;
 using EFT;
 using pitTeam.BigBrain;
+using pitTeam.Modules;
+using pitTeam.Utils;
 using EFT.Ballistics;
 using EFT.InventoryLogic;
 using UnityEngine;
@@ -20,9 +22,9 @@ internal sealed partial class KnightVanillaCombat : BaseLogicLayer, IGoonCombatS
 			return this._owner.Settings.FileSettings.Boss.SANITAR_TWO_COVER_TACTIC;
 		}
 	}
-	public KnightVanillaCombat(BotOwner bot, int priority) : base(bot, priority)
-	{
-	}
+	private readonly Stack<System.Action> detachHandlers = new(4);
+
+	public KnightVanillaCombat(BotOwner bot, int priority) : base(bot, priority) { }
 	// Adapter only: BigBrain owns activity and common movement/medical end rules.
 	public override bool ShallUseNow() => false;
 	public override string Name()
@@ -31,18 +33,33 @@ internal sealed partial class KnightVanillaCombat : BaseLogicLayer, IGoonCombatS
 	}
 	private void Subscribe()
 	{
-		BossKnight bossKnight = this._owner.Boss.BossLogic as BossKnight;
+		BossKnight bossKnight = this._owner.Boss.BossLogic?.TryCast<BossKnight>();
 		if (bossKnight != null)
 		{
 			this.SetBossData(bossKnight);
 		}
-		this._owner.HealAnotherTarget.OnHealAsked += this.OnHealAsked;
 		// Retain the spawn profile; Core medicine owns pain management.
 		this._isCoridorZone = this._coridorZones.Contains(this._owner.BotsGroup?.BotZone?.NameZone ?? string.Empty);
 		this._period = (this._isCoridorZone ? 3f : 8f);
-		this._owner.Medecine.FirstAid.OnStartApply += this.OnStartApplyFirtsAid;
-		this._owner.Medecine.FirstAid.OnEndApply += this.OnEndApplyFirtsAid;
-		this._owner.GetPlayer.BeingHitAction += this.OnGetHit;
+
+		// Death can clear BotOwner's components before the combat driver stops.
+		// Capture each publisher and the exact native delegate used for registration.
+		var healing = _owner.HealAnotherTarget;
+		var firstAid = _owner.Medecine.FirstAid;
+		var player = _owner.GetPlayer;
+		Il2CppSystem.Action<IPlayer> healAsked = new System.Action<IPlayer>(OnHealAsked);
+		Il2CppSystem.Action<BotOwner> started = new System.Action<BotOwner>(OnStartApplyFirtsAid);
+		Il2CppSystem.Action<BotOwner> ended = new System.Action<BotOwner>(OnEndApplyFirtsAid);
+		Il2CppSystem.Action<DamageInfo, EBodyPart, float> hit = new System.Action<DamageInfo, EBodyPart, float>(OnGetHit);
+
+		healing.add_OnHealAsked(healAsked);
+		detachHandlers.Push(() => healing.remove_OnHealAsked(healAsked));
+		firstAid.add_OnStartApply(started);
+		detachHandlers.Push(() => firstAid.remove_OnStartApply(started));
+		firstAid.add_OnEndApply(ended);
+		detachHandlers.Push(() => firstAid.remove_OnEndApply(ended));
+		player.add_BeingHitAction(hit);
+		detachHandlers.Push(() => { if (player != null) player.remove_BeingHitAction(hit); });
 	}
 	private AICoreActionResult<BotLogicDecision, CoreActionResultParams> SelectVanillaDecision()
 	{
@@ -317,7 +334,7 @@ internal sealed partial class KnightVanillaCombat : BaseLogicLayer, IGoonCombatS
 	{
 		this._knightBoss = bossData;
 	}
-	public override CustomNavigationPoint FindPoint(CoverSearchData data, Func<CoverSearchData, CustomNavigationPoint> p, bool checkCurrent)
+	public override CustomNavigationPoint FindPoint(CoverSearchData data, Il2CppSystem.Func<CoverSearchData, CustomNavigationPoint> p, bool checkCurrent)
 	{
         return SelectCommonCover(checkCurrent, false);
 	}
@@ -334,7 +351,7 @@ internal sealed partial class KnightVanillaCombat : BaseLogicLayer, IGoonCombatS
 		bool flag = false;
 		for (int i = 0; i < this._owner.BotsGroup.MembersCount; i++)
 		{
-			BotOwner botOwner = this._owner.BotsGroup.Member(i);
+			BotOwner botOwner = this._owner.BotsGroup.MemberBot(i);
 			if (includeSelf || !(botOwner == this._owner))
 			{
 				flag = (flag || botOwner.Memory.HaveEnemy);
@@ -687,7 +704,7 @@ internal sealed partial class KnightVanillaCombat : BaseLogicLayer, IGoonCombatS
 		{
 			return false;
 		}
-		Vector3? pointForBoss = this._knightBoss.PointForBoss;
+		Vector3? pointForBoss = this._knightBoss.PointForBoss.AsNullable();
 		return pointForBoss != null && (pointForBoss.Value - this._owner.Position).sqrMagnitude < 4f;
 	}
 	public bool IsDamaged()
@@ -897,7 +914,7 @@ internal sealed partial class KnightVanillaCombat : BaseLogicLayer, IGoonCombatS
 	public bool CheckIsGoodForHeal(CustomNavigationPoint pointOfSearch)
 	{
 		HashSet<Vector3> positionsIMustCare = this.CarePositions();
-		return pointOfSearch != null && pointOfSearch.CanIHide(positionsIMustCare, 0f, true, true);
+		return pointOfSearch != null && pointOfSearch.CanIHide(positionsIMustCare.ToNativeList(), 0f, true, true);
 	}
 	public void FindNewPoint()
 	{
@@ -924,11 +941,11 @@ internal sealed partial class KnightVanillaCombat : BaseLogicLayer, IGoonCombatS
 	}
 	private void Unsubscribe()
 	{
-		this._owner.HealAnotherTarget.OnHealAsked -= this.OnHealAsked;
-		this._owner.GetPlayer.BeingHitAction -= this.OnGetHit;
-		this._owner.Medecine.FirstAid.OnStartApply -= this.OnStartApplyFirtsAid;
-		this._owner.Medecine.FirstAid.OnEndApply -= this.OnEndApplyFirtsAid;
-
+		while (detachHandlers.TryPop(out var detach))
+		{
+			try { detach(); }
+			catch (Exception ex) { Modules.Logger.LogError($"[GoingRogue] Knight event cleanup failed: {ex}"); }
+		}
 	}
 	public bool _healAsked;
 	public const float NEVER_SEEN = -1000f;

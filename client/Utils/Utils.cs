@@ -186,6 +186,14 @@ namespace pitTeam.Utils
             values.Clear();
         }
 
+        internal static bool IsKnightAlly(Profile playerProfile, WildSpawnType role)
+        {
+            if (role == WildSpawnType.exUsec) return PlayerHasKnightQuest(playerProfile);
+            if (!Props.BossFollowersType.Contains(role)) return false;
+            return Modules.GameplayModeAddons.GoonFriendship ??
+                   (!Modules.GameplayModeAddons.IsRogueRaid && PlayerHasKnightQuest(playerProfile));
+        }
+
         public static bool PlayerHasKnightQuest(Profile playerProfile)
         {
             // Optional-mode friendship is raid-scoped and must never enter the quest cache.

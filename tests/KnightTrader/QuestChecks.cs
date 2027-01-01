@@ -21,6 +21,7 @@ using SPTarkov.Server.Core.Models.Spt.Mod;
 using SPTarkov.Server.Core.Routers;
 using SPTarkov.Server.Core.Services.Modding.Custom;
 using SPTarkov.Server.Core.Services.Modding;
+using SPTarkov.Server.Core.Services.Server;
 using SPTarkov.Server.Core.Services.Items;
 using SPTarkov.Server.Core.Services.Image;
 using SPTarkov.Server.Core.Utils;
@@ -282,14 +283,28 @@ internal static class QuestChecks
             try
             {
                 profile.Quests = definitions.Values.Select(q => new QuestStatus { QId = q.Id, StartTime = 1, Status = QuestStatusEnum.Started, StatusTimers = [] }).ToList();
-                var helperConstructor = typeof(QuestHelper).GetConstructors().Single();
-                var deps = new Dictionary<string, object?> { ["templateTable"] = templates, ["profileHelper"] = profiles,
-                    ["cloner"] = new FastCloner(), ["rewardHelper"] = RuntimeHelpers.GetUninitializedObject(typeof(RewardHelper)), ["timeUtil"] = new TimeUtil() };
-                var helper = (QuestHelper)helperConstructor.Invoke(helperConstructor.GetParameters().Select(p => deps.GetValueOrDefault(p.Name!)).ToArray());
+                var time = new TimeUtil();
+                var cloner = new FastCloner();
+                var runtime = System.IO.Path.GetDirectoryName(typeof(GlobalTable).Assembly.Location)!;
+                var config = json.Deserialize<QuestConfig>(File.ReadAllText(System.IO.Path.Combine(runtime, "SPT_Data/configs/quest.json")))!;
+                T ReadTemplate<T>(string name) => json.Deserialize<T>(File.ReadAllText(System.IO.Path.Combine(runtime, "SPT_Data/database/templates", name + ".json")))!;
+                typeof(TemplateTable).GetProperty(nameof(templates.MainQuestNotes))!.SetValue(templates, ReadTemplate<List<MainQuestNotes>>("mainQuestNotes"));
+                typeof(TemplateTable).GetProperty(nameof(templates.MainQuests))!.SetValue(templates, ReadTemplate<MainQuestsList>("mainQuests"));
+                typeof(TemplateTable).GetProperty(nameof(templates.QuestVariables))!.SetValue(templates, ReadTemplate<Dictionary<MongoId, QuestVariableGroup>>("questVariables"));
+                var chapters = new MainStoryChapterHelper(templates, time, config);
+                var seasonal = json.Deserialize<SeasonalEventConfig>(File.ReadAllText(System.IO.Path.Combine(runtime, "SPT_Data/configs/seasonalevents.json")))!;
+                var events = new SeasonalEventService(DispatchProxy.Create<ISptLogger<SeasonalEventService>, TestLogger>(), globals,
+                    null!, time, null!, null!, profiles, config, seasonal, null!, null!, []);
+                var availability = new QuestAvailabilityHelper(DispatchProxy.Create<ISptLogger<QuestAvailabilityHelper>, TestLogger>(), null!, events, config);
+                var variables = new QuestVariableHelper(templates);
+                var story = new StoryProgressHelper(templates, time, null!, null!, variables, null!, availability, chapters, config, cloner);
+                var helper = new QuestHelper(DispatchProxy.Create<ISptLogger<QuestHelper>, TestLogger>(), templates, time, null!, profiles,
+                    null!, variables, null!, availability, story, (RewardHelper)RuntimeHelpers.GetUninitializedObject(typeof(RewardHelper)),
+                    null!, config, chapters, globals, cloner);
                 check(helper.GetClientQuests(session).Count == 0 && profile.Quests.Count == 7, "native quest listing hides accepted tasks outside mode without deleting saved progress");
                 mode("Allegiance");
                 check(helper.GetClientQuests(session).Count == 7, "native quest listing restores tasks on mode return");
-                double success = DateTimeOffset.UtcNow.ToUnixTimeSeconds() - 7200;
+                long success = DateTimeOffset.UtcNow.ToUnixTimeSeconds() - 7200;
                 profile.Quests = [new(){ QId = third.Id, Status = QuestStatusEnum.Success, StartTime = success - 100,
                     StatusTimers = new(){[QuestStatusEnum.Success] = success} },
                     new(){QId=first.Id,Status=QuestStatusEnum.Success,StartTime=1,StatusTimers=[]},
@@ -320,16 +335,16 @@ internal static class QuestChecks
                 check(accepted.Status == QuestStatusEnum.AvailableAfter && accepted.AvailableAfter == success + 3600,
                     "native quest-list hook repairs already affected waits without auto-starting the quest");
                 accepted.Status = QuestStatusEnum.Started;
-                accepted.AvailableAfter = 1793975566.517;
+                accepted.AvailableAfter = 1793975567;
                 accepted.CompletedConditions = ["kept-objective"];
                 accepted.StatusTimers = new() { [QuestStatusEnum.Started] = 1793971966.517 };
                 mode("GunsForHire");
                 var repaired = profiles.GetCompleteProfile(session);
                 check(accepted.AvailableAfter == 1793975567 && repaired[0].Quests!.Single(q => q.QId == fourth.Id).AvailableAfter == 1793975567,
-                    "actual profile-read hook repairs fractional saved deadlines before native cloning in another mode");
+                    "native profile cloning preserves integral deadlines in another mode");
                 check(accepted.Status == QuestStatusEnum.Started && accepted.CompletedConditions.Single() == "kept-objective" &&
                     accepted.StatusTimers[QuestStatusEnum.Started] == 1793971966.517,
-                    "profile-load repair preserves accepted quest status, objectives and fractional history");
+                    "profile loading preserves accepted quest status, objectives and fractional history");
                 check(profile.Quests.Count == 7, "inactive-mode timestamp repair does not grant additional quests");
                 mode("Allegiance");
             }

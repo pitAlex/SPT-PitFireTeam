@@ -183,9 +183,6 @@ namespace pitTeam.Patches
            new Action<BotOwner>((BotOwner bot) =>
            {
 
-               bool isRogue = bot.Profile.Info.Settings.Role == WildSpawnType.exUsec ||
-                   (!GameplayModeAddons.IsRogueRaid && Utils.Props.BossFollowersType.Contains(bot.Profile.Info.Settings.Role));
-
                 if(Utils.Utils.FlagGet("pitFireTeam") && (bot.Side == EPlayerSide.Bear || bot.Side == EPlayerSide.Usec))
                 {
                     bot.Settings.FileSettings.Boss.SHALL_WARN = false;
@@ -208,9 +205,8 @@ namespace pitTeam.Patches
 
                     if(bossPlayer == null) return;
 
-                    bool friendlyRogue = Utils.Utils.PlayerHasKnightQuest(bossPlayer.realPlayer.Profile);
                     // fix 0.16 bug where followers add BTR or the Rogues to their enemy list because they are spawning late
-                    if(Utils.Props.friendlyBotTypes.Contains(role) || (isRogue && friendlyRogue))
+                    if(Utils.Props.friendlyBotTypes.Contains(role) || Utils.Utils.IsKnightAlly(bossPlayer.realPlayer.Profile, role))
                     {
                         fl.BotsGroup.RemoveEnemy(bot);
                         fl.BotsGroup.AddNeutral(bot);

@@ -3,6 +3,7 @@ using EFT.InventoryLogic;
 using EFT.UI;
 using EFT.UI.DragAndDrop;
 using HarmonyLib;
+using pitTeam.Modules;
 using SPTushonka.Reflection.Patching;
 using System;
 using System.Collections.Generic;
@@ -220,15 +221,57 @@ namespace pitTeam.Patches
             return AccessTools.Method(typeof(ContainersPanel), nameof(ContainersPanel.Show));
         }
 
+        private static bool IsLivePlayerPanel(InventoryEquipment equipment, InventoryController inventoryController, bool inRaid)
+        {
+            return inRaid && equipment != null && inventoryController != null &&
+                   GamePlayerOwner.MyPlayer is { } player && player.Side != EPlayerSide.Savage &&
+                   player.InventoryController?.Pointer == inventoryController.Pointer &&
+                   inventoryController.Inventory?.Equipment?.Pointer == equipment.Pointer;
+        }
+
+        [PatchPrefix]
+        private static void PatchPrefix(InventoryEquipment equipment, InventoryController inventoryController, bool inRaid)
+        {
+            try
+            {
+                if (!IsLivePlayerPanel(equipment, inventoryController, inRaid) || TeammateGearSwap.Current != null)
+                    return;
+
+                // EFT preserves a non-null root address when constructing a controller.
+                // Both slot visibility and item removal compare the owner by native identity.
+                var previous = equipment.CurrentAddress?.Container;
+                if (previous == null || previous.Pointer == inventoryController.Pointer) return;
+
+                var player = GamePlayerOwner.MyPlayer;
+                var other = previous.TryCast<InventoryController>();
+                bool samePlayer = other != null && !string.IsNullOrEmpty(inventoryController.ID) &&
+                                  other.ID == inventoryController.ID;
+                bool sameRoot = other?.RootItem?.Pointer == equipment.Pointer &&
+                                inventoryController.RootItem?.Pointer == equipment.Pointer;
+                if (!samePlayer || !sameRoot || player?.HealthController?.IsAlive != true ||
+                    player.Profile?.Inventory?.Equipment?.Pointer != equipment.Pointer)
+                {
+                    Logger.LogWarning($"[Inventory] Left mismatched equipment owner unchanged. InventoryController={other != null} samePlayer={samePlayer} sameRoot={sameRoot}");
+                    return;
+                }
+
+                var address = inventoryController.CreateItemAddress();
+                if (address?.Container?.Pointer != inventoryController.Pointer) return;
+                equipment.CurrentAddress = address;
+                Logger.LogInfo("[Inventory] Restored live PMC equipment owner before slot binding.");
+            }
+            catch (Exception ex)
+            {
+                Logger.LogError($"[Inventory] Failed to check player equipment owner: {ex}");
+            }
+        }
+
         [PatchPostfix]
         private static void PatchPostfix(ContainersPanel __instance, ItemContext parentContext,
             InventoryEquipment equipment, InventoryController inventoryController,
             SkillManager skills, EFT.UI.Insurance.InsuranceCompany insurance, bool inRaid)
         {
-            if (inRaid && equipment != null && inventoryController != null &&
-                GamePlayerOwner.MyPlayer is { } player && player.Side != EPlayerSide.Savage &&
-                player.InventoryController?.Pointer == inventoryController.Pointer &&
-                inventoryController.Inventory?.Equipment?.Pointer == equipment.Pointer)
+            if (IsLivePlayerPanel(equipment, inventoryController, inRaid))
             {
                 EnsurePlayerPouch(__instance, parentContext, equipment, inventoryController, skills, insurance);
                 EnsurePlayerSpecialSlots(__instance, equipment);
@@ -240,8 +283,7 @@ namespace pitTeam.Patches
             }
         }
 
-        // Repair only the live player's panel. Never change inventory ownership,
-        // global visibility rules, corpse slots or either side of an exchange.
+        // View-only fallback. Keep native item locks and removal rules intact.
         private static void EnsurePlayerSpecialSlots(ContainersPanel panel, InventoryEquipment equipment)
         {
             try

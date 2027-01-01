@@ -18,7 +18,7 @@ namespace pitTeam.GoingRogue.Combat
                 !combatCommon.HasImmediateExplosiveDanger() && !BotOwner.Memory.IsUnderFire &&
                 !FollowerCombatCommon.WasHitRecently(BotOwner, 0.75f) &&
                 BotOwner.WeaponManager.IsWeaponReady && BotOwner.WeaponManager.Selector?.IsChanging != true &&
-                (BotOwner.WeaponManager.ShootController as Player.FirearmController)?.IsInReloadOperation() != true &&
+                (BotOwner.WeaponManager.ShootController?.TryCast<Player.FirearmController>())?.IsInReloadOperation() != true &&
                 BotOwner.WeaponManager.Reload?.Reloading != true &&
                 BotOwner.WeaponManager.Grenades?.ThrowindNow != true && BotOwner.WeaponManager.Grenades?.ReadyToThrow != true &&
                 !(BotOwner.Memory.GoalEnemy?.IsVisible == true && BotOwner.Memory.GoalEnemy.CanShoot) &&

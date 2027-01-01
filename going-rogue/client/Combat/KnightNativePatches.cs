@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+using Il2CppSystem.Collections.Generic;
 using EFT;
 using HarmonyLib;
 using UnityEngine;
@@ -8,9 +8,9 @@ namespace pitTeam.GoingRogue.Combat;
 [HarmonyPatch(typeof(BotBoss), nameof(BotBoss.Followers), MethodType.Getter)]
 internal static class KnightFollowerViewPatch
 {
-    private static void Postfix(BotBoss __instance, ref List<BotOwner> __result)
+    private static void Postfix(BotBoss __instance, ref List<IBotOwner> __result)
     {
-        if (KnightSquadCoordinator.TryGet(__instance.Owner, out var coordinator)) __result = coordinator.Members;
+        if (KnightSquadCoordinator.TryGet(__instance.Owner, out var coordinator)) __result = coordinator.NativeMembers;
     }
 }
 
@@ -41,14 +41,14 @@ internal static class KnightRecruitmentPatch
 [HarmonyPatch(typeof(BossKnight), nameof(BossKnight.CalcOptimalPositions))]
 internal static class KnightSingleCompanionPositionPatch
 {
-    private static bool Prefix(BossKnight __instance, List<Vector3> positions, List<BotOwner> bots,
-        ref Dictionary<BotOwner, Vector3> __result)
+    private static bool Prefix(BossKnight __instance, List<Vector3> positions, List<IBotOwner> bots,
+        ref Dictionary<IBotOwner, Vector3> __result)
     {
         if (!KnightSquadCoordinator.TryGet(__instance._owner, out _) || bots.Count != 1 || positions.Count == 0) return true;
         var closest = positions[0];
         foreach (var position in positions)
             if ((position - bots[0].Position).sqrMagnitude < (closest - bots[0].Position).sqrMagnitude) closest = position;
-        __result = new Dictionary<BotOwner, Vector3> { [bots[0]] = closest };
+        __result = new Dictionary<IBotOwner, Vector3> { [bots[0]] = closest };
         return false;
     }
 }

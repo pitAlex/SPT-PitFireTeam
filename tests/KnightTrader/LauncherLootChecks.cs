@@ -31,15 +31,16 @@ internal static class LauncherLootChecks
     private static ISptLogger<T> Log<T>() => DispatchProxy.Create<ISptLogger<T>, TestLogger>();
 
     internal static void Run(string runtime, JsonUtil json, TemplateTable templates, GlobalTable globals,
-        ProfileHelper profiles, FriendlyServerSettingsService settings, PmcData player, MongoId session,
+        ProfileHelper profiles, SPTarkov.Server.Core.Servers.SaveServer save, FriendlyServerSettingsService settings, PmcData player, MongoId session,
         Action<bool, string> check, Action<string> mode)
     {
         string database = Path.Combine(runtime, "SPT_Data/database/locations/tarkovstreets");
         T Read<T>(string name) => json.Deserialize<T>(File.ReadAllText(Path.Combine(database, name + ".json")))!;
         T Config<T>(string name) => json.Deserialize<T>(File.ReadAllText(Path.Combine(runtime, "SPT_Data/configs", name + ".json")))!;
+        var location = Read<LocationBase>("base");
         var data = Read<StaticContainerDetails>("staticContainers");
         var distribution = Read<Dictionary<MongoId, StaticLootDetails>>("staticLoot");
-        var source = new Location { StaticContainers = new(() => data), StaticLoot = new(() => distribution), StaticAmmo = Read<Dictionary<string, IEnumerable<StaticAmmoDetails>>>("staticAmmo") };
+        var source = new Location { StaticContainers = new(() => data, true), StaticLoot = new(() => distribution, true), StaticAmmo = Read<Dictionary<string, IEnumerable<StaticAmmoDetails>>>("staticAmmo") };
         var locations = (LocationTable)RuntimeHelpers.GetUninitializedObject(typeof(LocationTable));
         typeof(LocationTable).GetProperty(nameof(LocationTable.TarkovStreets))!.SetValue(locations, source);
         var clone = new FastCloner();
@@ -58,7 +59,7 @@ internal static class LauncherLootChecks
             ["randomUtil"] = random, ["itemHelper"] = helper, ["presetHelper"] = presets,
             ["seasonalEventService"] = events, ["itemFilterService"] = filter, ["locationConfig"] = locationConfig,
             ["seasonalEventConfig"] = seasonal, ["counterTrackerHelper"] = new CounterTrackerHelper(), ["cloner"] = clone });
-        var activity = new ProfileActivityService(new TimeUtil());
+        var activity = new ProfileActivityService(new TimeUtil(), save);
         activity.GetProfileActivityRaidData(session).RaidConfiguration = new() { Side = SideType.Pmc };
         var storage = new FriendlyTeammateStorage(new FileUtil(), json, Log<FriendlyTeammateStorage>(), settings);
         KnightQuestLootModule Module() => new(storage, settings, profiles, activity, locations, generator, helper, inventory, clone, json, Log<KnightQuestLootModule>());
@@ -97,10 +98,10 @@ internal static class LauncherLootChecks
                         ItemDistribution = [new() { Tpl = new("544fb25a4bdc2dfb738b4567"), RelativeProbability = 1 }] };
                     try
                     {
-                        var unrelated = new SpawnpointTemplate { Id = "unrelated", Items = [] };
+                        var unrelated = clone.Clone(data.StaticContainers.First(c => c.Template!.Id == id).Template!)! with { Id = "unrelated", Items = [] };
                         foreach (bool alreadyPresent in new[] { false, true })
                         {
-                            var result = new LocationBase { Id = "TarkovStreets", Loot = alreadyPresent ? [unrelated, clone.Clone(data.StaticContainers.First(c => c.Template!.Id == id).Template!)!] : [unrelated] };
+                            var result = location with { Id = "TarkovStreets", Loot = alreadyPresent ? [unrelated, clone.Clone(data.StaticContainers.First(c => c.Template!.Id == id).Template!)!] : [unrelated] };
                             module.Apply(session, "TarkovStreets", true, result);
                             var bag = result.Loot!.Single(c => c.Id == id);
                             check(bag.IsAlwaysSpawn == true && result.Loot.Count() == 2 && ReferenceEquals(result.Loot.First(), unrelated), "guaranteed chosen bag, no duplicate container or unrelated mutation: " + id + "/" + multiplier);
@@ -121,7 +122,7 @@ internal static class LauncherLootChecks
                 "all placement variants preserve shared map loot and weapon presets");
             void Denied(string map = "tarkovstreets", bool generate = true)
             {
-                var result = new LocationBase { Id = "TarkovStreets", Loot = [] };
+                var result = location with { Id = "TarkovStreets", Loot = [] };
                 module.Apply(session, map, generate, result);
                 check(result.Loot.Count() == 0, "ineligible request leaves map loot untouched");
             }

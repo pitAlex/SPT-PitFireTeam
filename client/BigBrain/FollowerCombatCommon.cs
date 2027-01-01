@@ -288,6 +288,7 @@ namespace pitTeam.BigBrain
         private float nextGrenadeLauncherSuppressRejectRecordAt;
         private string? lastSupportFiringCoverRejectReason;
         private string? lastSupportFiringPositionRejectReason;
+        private Dictionary<string, Vector3>? marksmanOrigins;
 
         private CustomNavigationPoint? committedCoverPoint;
         private bool hasCommittedCoverDestinationClaim;
@@ -739,6 +740,7 @@ namespace pitTeam.BigBrain
 
         public void Reset()
         {
+            marksmanOrigins?.Clear();
             initialDecision = null;
             healBlockUntil = 0f;
             healStartedAt = 0f;
@@ -4218,10 +4220,10 @@ namespace pitTeam.BigBrain
                 return false;
             }
 
-            CustomNavigationPoint? cover = FindPushSupportCover(goalEnemy, pushOwnerPosition, enemyPosition, requireEnemyShootLane: true, keepBehindBoss: true);
+            CustomNavigationPoint? cover = FindPushSupportCover(goalEnemy, pushOwnerPosition, enemyPosition, requireEnemyShootLane: true, marksmanSupport: true);
             if (cover == null)
             {
-                cover = FindPushSupportCover(goalEnemy, pushOwnerPosition, watchedDestination, requireEnemyShootLane: false, keepBehindBoss: true);
+                cover = FindPushSupportCover(goalEnemy, pushOwnerPosition, watchedDestination, requireEnemyShootLane: false, marksmanSupport: true);
                 committedReason += ".watchDestination";
             }
             else
@@ -4346,13 +4348,15 @@ namespace pitTeam.BigBrain
                 return false;
             }
 
-            if (!TryGetSupportCoverForEnemy(supportEnemy, out CustomNavigationPoint? supportCover, out _, maxSearchRadius))
+            bool ordered = reason?.StartsWith("sniper.NeedSniper", StringComparison.Ordinal) == true;
+            if (!TryGetSupportCoverForEnemy(supportEnemy, out CustomNavigationPoint? supportCover, out _, maxSearchRadius,
+                    enforceMarksmanPositionPolicy, ordered))
             {
                 lastSupportFiringCoverRejectReason = "noSupportCover";
                 return false;
             }
 
-            if (preferBackline)
+            if (preferBackline && !enforceMarksmanPositionPolicy)
             {
                 Vector3 bossPosition = GetBossPosition();
                 Vector3 enemyAnchor = GetEnemyAnchorOrFallback(supportEnemy, Vector3.zero);
@@ -4363,14 +4367,6 @@ namespace pitTeam.BigBrain
                     lastSupportFiringCoverRejectReason = "notBehindBossLine";
                     return false;
                 }
-            }
-
-            if (enforceMarksmanPositionPolicy &&
-                supportCover != null &&
-                !IsMarksmanFiringPositionAllowedForIntent(supportEnemy, supportCover.Position))
-            {
-                lastSupportFiringCoverRejectReason = "marksmanPolicyRejected";
-                return false;
             }
 
             if (enforceMarksmanPositionPolicy &&
@@ -8499,7 +8495,7 @@ namespace pitTeam.BigBrain
                 searchRadius,
                 requireShootLane,
                 requireHideFromEnemy,
-                keepBehindBoss: false,
+                marksmanSupport: false,
                 out cover);
         }
 
@@ -8509,7 +8505,7 @@ namespace pitTeam.BigBrain
             float searchRadius,
             bool requireShootLane,
             bool requireHideFromEnemy,
-            bool keepBehindBoss,
+            bool marksmanSupport,
             out CustomNavigationPoint? cover)
         {
             cover = null;
@@ -8577,13 +8573,12 @@ namespace pitTeam.BigBrain
                         point.CanIShootToEnemy = false;
                     }
 
-                    if (keepBehindBoss &&
-                        !IsSupportPositionBehindBossLine(point.Position, bossPosition, enemyAnchor))
+                    if (marksmanSupport && !IsMarksmanFiringPositionAllowedForIntent(goalEnemy, point.Position))
                     {
                         return false;
                     }
 
-                    if (!IsCoverSafeFromAlternateThreats(point, goalEnemy.ProfileId, strict: keepBehindBoss))
+                    if (!IsCoverSafeFromAlternateThreats(point, goalEnemy.ProfileId, strict: marksmanSupport))
                     {
                         return false;
                     }
@@ -8591,7 +8586,8 @@ namespace pitTeam.BigBrain
                     return true;
                 },
                 point => GetEvaluatedCoverNavDistance(point) +
-                         Vector3.Distance(point.Position, bossPosition) * 0.75f);
+                         Vector3.Distance(point.Position, bossPosition) * 0.75f +
+                         (marksmanSupport ? MarksmanPositionPenalty(point.Position, bossPosition, enemyAnchor) : 0f));
 
             if (candidate == null)
             {
@@ -8656,7 +8652,7 @@ namespace pitTeam.BigBrain
             Vector3 pushOwnerPosition,
             Vector3 targetPosition,
             bool requireEnemyShootLane,
-            bool keepBehindBoss = false,
+            bool marksmanSupport = false,
             bool avoidBossFireLane = false)
         {
             if (!IsFinite(targetPosition))
@@ -8679,7 +8675,9 @@ namespace pitTeam.BigBrain
                     return false;
                 }
 
-                if (!IsTeamSearchSupportPosition(point.Position, pushOwnerPosition, enemyAnchor))
+                if (marksmanSupport
+                    ? !IsMarksmanFiringPositionAllowedForIntent(goalEnemy, point.Position)
+                    : !IsTeamSearchSupportPosition(point.Position, pushOwnerPosition, enemyAnchor))
                 {
                     return false;
                 }
@@ -8697,13 +8695,7 @@ namespace pitTeam.BigBrain
                     return false;
                 }
 
-                if (keepBehindBoss &&
-                    !IsSupportPositionBehindBossLine(point.Position, pushOwnerPosition, enemyAnchor))
-                {
-                    return false;
-                }
-
-                if (!IsCoverSafeFromAlternateThreats(point, goalEnemy.ProfileId, strict: keepBehindBoss))
+                if (!IsCoverSafeFromAlternateThreats(point, goalEnemy.ProfileId, strict: marksmanSupport))
                 {
                     return false;
                 }
@@ -8719,6 +8711,7 @@ namespace pitTeam.BigBrain
                 searchType,
                 point => IsEligible(point, rejectBossFireLane: false),
                 point => ScoreEvaluatedCover(point, pushOwnerPosition) +
+                         (marksmanSupport ? MarksmanPositionPenalty(point.Position, pushOwnerPosition, enemyAnchor) : 0f) +
                          (avoidBossFireLane &&
                           IsBossFireLaneMovementRisk(point.Position, enemyAnchor, includePath: true)
                              ? 1000f
@@ -9012,7 +9005,7 @@ namespace pitTeam.BigBrain
                         out AICoreActionResult<BotLogicDecision, CoreActionResultParams> positionDecision,
                         preferBackline,
                         enforceMarksmanPositionPolicy,
-                        allowForwardPositions: false,
+                        allowForwardPositions: enforceMarksmanPositionPolicy,
                         allowBattlefieldPositions: allowMarksmanBattlefieldPosition,
                         maxNavDistance: allowMarksmanBattlefieldPosition ? 90f : 45f))
                 {
@@ -9101,7 +9094,8 @@ namespace pitTeam.BigBrain
             bool enforceMarksmanPositionPolicy = false,
             bool allowForwardPositions = false,
             bool allowBattlefieldPositions = false,
-            float maxNavDistance = 45f)
+            float maxNavDistance = 45f,
+            int searchPass = 0)
         {
             decision = default;
             lastSupportFiringPositionRejectReason = null;
@@ -9121,7 +9115,8 @@ namespace pitTeam.BigBrain
                     allowForwardPositions,
                     allowBattlefieldPositions,
                     maxNavDistance,
-                    out Vector3 supportPoint, commandSupport: reason?.StartsWith("sniper.NeedSniper", StringComparison.Ordinal) == true))
+                    out Vector3 supportPoint, commandSupport: reason?.StartsWith("sniper.NeedSniper", StringComparison.Ordinal) == true,
+                    searchPass: searchPass))
             {
                 return false;
             }
@@ -9413,7 +9408,8 @@ namespace pitTeam.BigBrain
             float localSearchRadius = 0f,
             float minEnemyDistance = 0f,
             bool commandSupport = false,
-            Vector3? assignedPosition = null)
+            Vector3? assignedPosition = null,
+            int searchPass = 0)
         {
             supportPoint = Vector3.zero;
             Vector3 bossPosition = GetBossPosition();
@@ -9434,6 +9430,7 @@ namespace pitTeam.BigBrain
 
             anchorToEnemy.Normalize();
             Vector3 side = new Vector3(-anchorToEnemy.z, 0f, anchorToEnemy.x);
+            bool marksmanSearch = enforceMarksmanPositionPolicy && !localSearchOrigin.HasValue && !assignedPosition.HasValue;
             List<Vector3> candidates = new List<Vector3>
             {
                 anchor - anchorToEnemy * 10f,
@@ -9453,6 +9450,24 @@ namespace pitTeam.BigBrain
                 allowForwardPositions ? botOwner.Position + anchorToEnemy * 6f + side * 6f : Vector3.positiveInfinity,
                 allowForwardPositions ? botOwner.Position + anchorToEnemy * 6f - side * 6f : Vector3.positiveInfinity
             };
+
+            if (marksmanSearch)
+            {
+                // A short step past the player can preserve range where the 6m row cannot.
+                Vector3 ahead = anchor + anchorToEnemy * 3f;
+                candidates.Add(ahead);
+                candidates.Add(ahead + side * 4f);
+                candidates.Add(ahead - side * 4f);
+
+                // Sweep parallel rows on ordered retries. The first row is level with the player.
+                int row = searchPass % 2 == 0 ? -(searchPass / 2) : (searchPass + 1) / 2;
+                Vector3 center = anchor + anchorToEnemy * (row * 2f);
+                for (int offset = 4; offset <= 12; offset += 4)
+                {
+                    candidates.Add(center + side * offset);
+                    candidates.Add(center - side * offset);
+                }
+            }
 
             if (allowBattlefieldPositions)
             {
@@ -9567,8 +9582,7 @@ namespace pitTeam.BigBrain
                     continue;
                 }
 
-                if (preferBackline &&
-                    IsFinite(bossPosition) &&
+                if (preferBackline && !enforceMarksmanPositionPolicy && IsFinite(bossPosition) &&
                     !IsSupportPositionBehindBossLine(candidate, bossPosition, enemyAnchor))
                 {
                     rejectedBackline++;
@@ -9606,6 +9620,8 @@ namespace pitTeam.BigBrain
                     ? BossFireLaneSoftPenalty
                     : 0f;
                 float score = navDistance + bossDistance * 0.35f * (BossPlayers.Instance?.GetFollower(botOwner)?.BossInfluence ?? 1f) + lanePenalty;
+                if (enforceMarksmanPositionPolicy)
+                    score += MarksmanPositionPenalty(candidate, bossPosition, enemyAnchor);
                 if (score < bestScore)
                 {
                     supportPoint = candidate;
@@ -9719,45 +9735,43 @@ namespace pitTeam.BigBrain
             return IsMarksmanFiringPositionAllowed(goalEnemy, position);
         }
 
+        private static float MarksmanPositionPenalty(Vector3 position, Vector3 boss, Vector3 enemy)
+        {
+            // Prefer a rear or lateral lane when routes are otherwise comparable.
+            return IsFinite(boss) && !IsSupportPositionBehindBossLine(position, boss, enemy) ? 2f : 0f;
+        }
+
         public bool IsMarksmanFiringPositionAllowed(EnemyInfo goalEnemy, Vector3 position)
         {
-            if (IsEnemyMarksman(goalEnemy))
-            {
-                return true;
-            }
-
             Vector3 enemyAnchor = GetEnemyAnchorOrFallback(goalEnemy, pitTeam.Modules.FollowerEnemyTracking.Position(goalEnemy));
             if (!IsFinite(position) || !IsFinite(enemyAnchor))
             {
                 return false;
             }
 
-            float currentEnemyDistance = Vector3.Distance(botOwner.Position, enemyAnchor);
-            float positionEnemyDistance = Vector3.Distance(position, enemyAnchor);
-            if (positionEnemyDistance + 1.5f >= currentEnemyDistance)
+            return WithinMarksmanRange(goalEnemy.ProfileId, botOwner.Position, position, enemyAnchor);
+        }
+
+        private bool WithinMarksmanRange(string enemyId, Vector3 current, Vector3 candidate, Vector3 enemy)
+        {
+            // Keep the first planning origin per contact until combat resets. Re-evaluate both
+            // distances against the same tracked point so enemy movement isn't counted as ours.
+            if (string.IsNullOrEmpty(enemyId) || !IsFinite(current)) return false;
+            marksmanOrigins ??= new Dictionary<string, Vector3>(StringComparer.Ordinal);
+            if (!marksmanOrigins.TryGetValue(enemyId, out Vector3 origin))
             {
-                return true;
+                origin = current;
+                marksmanOrigins.Add(enemyId, origin);
             }
 
-            float safeFloor = CombatDistanceConfiguration.Instance.GetCloseQuarterDistance() + 5f;
-            float aggression = GetAggression01();
-            if (aggression > 0.55f)
-            {
-                return positionEnemyDistance >= safeFloor;
-            }
+            float currentRange = Vector3.Distance(current, enemy);
+            float remaining = Vector3.Distance(candidate, enemy);
+            if (remaining >= currentRange) return true;
 
-            Vector3 bossPosition = GetBossPosition();
-            if (IsFinite(bossPosition) &&
-                IsSupportPositionBehindBossLine(position, bossPosition, enemyAnchor))
-            {
-                return true;
-            }
-
-            bool enemyClose = currentEnemyDistance <= 35f;
-            float distanceReduction = currentEnemyDistance - positionEnemyDistance;
-            return enemyClose &&
-                   distanceReduction <= 6f &&
-                   positionEnemyDistance >= safeFloor;
+            float referenceRange = Mathf.Max(currentRange, Vector3.Distance(origin, enemy));
+            float minimumRange = CombatDistanceConfiguration.Instance.GetCloseQuarterDistance() + 5f;
+            float retainedFraction = 0.75f - 0.20f * GetAggression01();
+            return remaining >= Mathf.Max(minimumRange, referenceRange * retainedFraction);
         }
 
         private bool IsSupportPositionSafeFromAlternateThreats(Vector3 position, string? primaryEnemyProfileId, bool strict)
@@ -13042,7 +13056,9 @@ namespace pitTeam.BigBrain
             float searchRadius,
             out CustomNavigationPoint? cover,
             out float navDistance,
-            out bool hasShootLane)
+            out bool hasShootLane,
+            EnemyInfo? marksmanEnemy = null,
+            bool ordered = false)
         {
             cover = null;
             navDistance = float.MaxValue;
@@ -13053,6 +13069,7 @@ namespace pitTeam.BigBrain
                 return false;
             }
 
+            Vector3 boss = marksmanEnemy != null ? GetBossPosition() : Vector3.zero;
             ShootToPoint shootPoint = new ShootToPoint(enemyPosition + Vector3.up * 1.1f, 1f);
             LayerMask mask = botOwner.LookSensor.Mask;
             CoverSearchType searchType = SetCoverTacticAndGetSearchType(
@@ -13075,9 +13092,11 @@ namespace pitTeam.BigBrain
                         point.CanIShootToEnemy = canShoot;
                     }
 
-                    return canShoot;
+                    return canShoot && (marksmanEnemy == null ||
+                        IsMarksmanFiringPositionAllowedForIntent(marksmanEnemy, point!.Position, ordered));
                 },
-                point => GetEvaluatedCoverNavDistance(point));
+                point => GetEvaluatedCoverNavDistance(point) +
+                         (marksmanEnemy == null ? 0f : MarksmanPositionPenalty(point.Position, boss, enemyPosition)));
 
             if (cover == null)
             {
@@ -14070,7 +14089,9 @@ namespace pitTeam.BigBrain
             EnemyInfo supportEnemy,
             out CustomNavigationPoint? supportCover,
             out float supportCoverNavDistance,
-            float maxSearchRadius = 35f)
+            float maxSearchRadius,
+            bool marksman,
+            bool ordered)
         {
             supportCover = null;
             supportCoverNavDistance = float.MaxValue;
@@ -14080,7 +14101,8 @@ namespace pitTeam.BigBrain
                 return false;
             }
 
-            if (!TryGetSupportCover(enemyPosition, maxSearchRadius, out supportCover, out supportCoverNavDistance, out _))
+            if (!TryGetSupportCover(enemyPosition, maxSearchRadius, out supportCover, out supportCoverNavDistance,
+                    out _, marksman ? supportEnemy : null, ordered))
             {
                 return false;
             }

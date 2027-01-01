@@ -24,15 +24,15 @@ internal sealed class GoonLayerLease : IDisposable
         }
     }
     private bool IsConflict(AICoreLayer<BotLogicDecision> layer)
-        => layer is BossKnightFightLayer || layer is BigPipeFightLayer || layer is BirdEyeFightLayer || layer is BirdEyeHoldLayer ||
-           layer is AssaultBuildingLayer || layer is ControlBuildingLayer ||
-           layer is AssaultHaveEnemyLayer || layer is WarnPlayerLayer || layer is PeacefulRequestLayer ||
+        => layer.TryCast<BossKnightFightLayer>() != null || layer.TryCast<BigPipeFightLayer>() != null || layer.TryCast<BirdEyeFightLayer>() != null || layer.TryCast<BirdEyeHoldLayer>() != null ||
+           layer.TryCast<AssaultBuildingLayer>() != null || layer.TryCast<ControlBuildingLayer>() != null ||
+           layer.TryCast<AssaultHaveEnemyLayer>() != null || layer.TryCast<WarnPlayerLayer>() != null || layer.TryCast<PeacefulRequestLayer>() != null ||
            layer.Name() == "SAIN : Combat Layer" || layer.Name() == "SAIN : Squad Layer" ||
            owner.Profile?.Info?.Settings?.Role == WildSpawnType.exUsec &&
-               (layer is ExUsecPeacefulRequestLayer || layer is GroupAttackLayer || layer is StationaryWithSuppressLayer);
+               (layer.TryCast<ExUsecPeacefulRequestLayer>() != null || layer.TryCast<GroupAttackLayer>() != null || layer.TryCast<StationaryWithSuppressLayer>() != null);
     public void Dispose()
     {
-        if (owner != null && !owner.IsDead && ReferenceEquals(owner.Brain?.BaseBrain, Brain))
+        if (owner != null && !owner.IsDead && owner.Brain?.BaseBrain?.Pointer == Brain.Pointer)
         {
             foreach (var layer in suspended)
             {

@@ -22,7 +22,7 @@ public enum CustomBotDecisions { attackRetreat = 100 }
 public enum EPhraseTrigger { Negative }
 public enum EInteraction { NoGesture }
 public class CoreActionResultParams { }
-public struct AICoreActionResult<T, P>
+public class AICoreActionResult<T, P>
 {
     public T Action; public string Reason;
     public AICoreActionResult(T action, string reason) { Action = action; Reason = reason; }
@@ -57,16 +57,20 @@ namespace pitTeam.BigBrain
     // execution and shared shot termination are controlled boundary stand-ins.
     internal class FollowerCombatCommon
     {
+        public static AICoreActionEnd Continue() => new AICoreActionEnd("", false);
         private readonly BotOwner owner;
         private AICoreActionResult<BotLogicDecision, CoreActionResultParams> hold;
         internal bool HasPosition, CoverFire, Heal, DogFight, Hit, Arrived, PhysicalArrival = true;
         internal float Until;
         internal int PositionSets, PlannerCalls;
+        internal bool NoCover;
+        internal int Pass = -1, DuplicateSearches;
         internal FollowerCombatCommon(BotOwner owner) { this.owner = owner; }
         public static bool IsFinite(Vector3 p) => !float.IsNaN(p.x);
         public static bool WasHitRecently(BotOwner owner, float seconds) => Current.Hit;
         internal static FollowerCombatCommon Current;
         public static Vector3 GetEnemyCurrentPosition(EnemyInfo e) => e.Position;
+        public static Vector3 GetEnemyAnchor(EnemyInfo e) => e.Position;
         public bool HasActiveCombatEnemy(EnemyInfo e) => e?.Alive == true;
         public void TrySwitchBackToPrimaryAtRange(EnemyInfo e, pitTeam.Utils.Enemy.EnemyDistance distance) { }
         public AICoreActionResult<BotLogicDecision, CoreActionResultParams>? TryGetDogFightDecision() => DogFight ? new AICoreActionResult<BotLogicDecision, CoreActionResultParams>(BotLogicDecision.dogFight, "danger") : (AICoreActionResult<BotLogicDecision, CoreActionResultParams>?)null;
@@ -101,13 +105,13 @@ namespace pitTeam.BigBrain
         public AICoreActionEnd EndGoToPoint(bool endWhenEnemyVisibleShootable) => new AICoreActionEnd(Arrived ? "arrivedAtPoint" : "travel", Arrived);
         public bool TryGetCommittedMovementDecision(EnemyInfo e, bool a, bool b, out AICoreActionResult<BotLogicDecision, CoreActionResultParams> next) { next = default; return false; }
         public bool TryForceGoalEnemy(string id, string source, out EnemyInfo e) { e = owner.Memory.GoalEnemy; return e?.ProfileId == id; }
-        public bool TryCommitSupportFiringCover(EnemyInfo e, string reason, out string coverReason, bool preferBackline, bool enforceMarksmanPositionPolicy) { PlannerCalls++; coverReason = reason; return true; }
+        public bool TryCommitSupportFiringCover(EnemyInfo e, string reason, out string coverReason, bool preferBackline, bool enforceMarksmanPositionPolicy) { PlannerCalls++; coverReason = reason; if (!enforceMarksmanPositionPolicy) throw new Exception("ordered cover bypassed standoff"); return !NoCover; }
         public AICoreActionResult<BotLogicDecision, CoreActionResultParams> CreateMoveToCommittedCoverDecision(string reason) => new AICoreActionResult<BotLogicDecision, CoreActionResultParams>(BotLogicDecision.runToCover, reason);
         public AICoreActionResult<BotLogicDecision, CoreActionResultParams> CreateCommittedCoverMoveDecision() => CreateMoveToCommittedCoverDecision("sniper.NeedSniper");
         public string LastSupportFiringCoverRejectReason => "none";
         public string LastSupportFiringPositionRejectReason => "none";
-        public bool TryCreateFiringPositionDecisionAt(EnemyInfo e, Vector3 point, string reason, out AICoreActionResult<BotLogicDecision, CoreActionResultParams> next, bool preferBackline, bool enforceMarksmanPositionPolicy, bool allowForwardPositions, bool allowBattlefieldPositions, float maxNavDistance) { next = default; return false; }
-        public bool TryCreateSupportFiringPositionDecision(EnemyInfo e, Vector3 point, string reason, out AICoreActionResult<BotLogicDecision, CoreActionResultParams> next, bool preferBackline, bool enforceMarksmanPositionPolicy, bool allowForwardPositions, bool allowBattlefieldPositions, float maxNavDistance) { next = default; return false; }
+        public bool TryCreateFiringPositionDecisionAt(EnemyInfo e, Vector3 point, string reason, out AICoreActionResult<BotLogicDecision, CoreActionResultParams> next, bool preferBackline, bool enforceMarksmanPositionPolicy, bool allowForwardPositions, bool allowBattlefieldPositions, float maxNavDistance, int searchPass) { Pass = searchPass; next = default; return false; }
+        public bool TryCreateSupportFiringPositionDecision(EnemyInfo e, Vector3 point, string reason, out AICoreActionResult<BotLogicDecision, CoreActionResultParams> next, bool preferBackline, bool enforceMarksmanPositionPolicy, bool allowForwardPositions, bool allowBattlefieldPositions, float maxNavDistance) { DuplicateSearches++; next = default; return false; }
         public bool TryGetActivePushEvent(out pitTeam.Modules.CombatEvents.PushEvent push) { push = null; return false; }
         public bool TryGetAllyEngagementEnemy(out string id, out Vector3 position) { id = null; position = default; return false; }
         public bool TrySelectPreferredSupportEnemy(string id, Vector3 position, out EnemyInfo e, bool preferBackline, bool promoteSelected) { e = owner.Memory.GoalEnemy; return true; }
@@ -192,6 +196,18 @@ public static class NeedSniperArrivalChecks
         Time.time = 120f; objective.Activate(); owner.Memory.GoalEnemy.IsVisible = owner.Memory.GoalEnemy.CanShoot = true;
         Check(objective.GetDecision(owner.Memory.GoalEnemy).Action == BotLogicDecision.shootFromPlace && objective.IsComplete,
             "next order cannot inherit prior arrival deadline");
+        objective = Create(out owner, out common);
+        common.NoCover = true;
+        for (int pass = 0; pass < 3; pass++)
+        {
+            var retry = objective.GetDecision(owner.Memory.GoalEnemy);
+            Check(common.Pass == pass && common.DuplicateSearches == 0, "fresh retry without duplicate anchor search");
+            Time.time += 0.36f;
+            Check(objective.ShallEndCurrentDecision(retry).Value, "retry scan is bounded");
+        }
+        objective.Activate();
+        objective.GetDecision(owner.Memory.GoalEnemy);
+        Check(common.Pass == 0, "new order restarts at lateral row");
         return checks;
     }
 }

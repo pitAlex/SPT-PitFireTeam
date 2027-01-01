@@ -2498,8 +2498,6 @@ namespace pitTeam.Modules
                                 }
                                 else if (enemyBot.BotsGroup != null)
                                 {
-                                    var bossAllies = Utils.Props.BossFollowersType.ToList();
-                                    bossAllies.Add(WildSpawnType.exUsec);
                                     // do not mark as enemy an ally
                                     if (
                                         enemy.Side == player.Side && new EPlayerSide[] { EPlayerSide.Bear, EPlayerSide.Usec }.Contains(enemy.Side) &&
@@ -2512,8 +2510,7 @@ namespace pitTeam.Modules
                                     // do not mark as enemy a boss allly
                                     else if (
                                         !enemyBot.BotsGroup.IsEnemy(player) &&
-                                        bossAllies.Contains(enemy.Profile.Info.Settings.Role) &&
-                                        Utils.Utils.PlayerHasKnightQuest(player.Profile)
+                                        Utils.Utils.IsKnightAlly(player.Profile, enemy.Profile.Info.Settings.Role)
                                     )
                                     {
                                         isenemy = false;

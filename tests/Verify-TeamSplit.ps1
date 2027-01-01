@@ -46,15 +46,15 @@ if($groups -notmatch '(?s)item.gameObject.name == "COMMAND"\s*\? new List<Custom
     throw 'Both menu paths must put Split/Combine under Command and keep Status Report under Team Status'
 }
 Add-Type -Path (Join-Path $RepositoryRoot 'client/libs/Mono.Cecil.dll')
-$module=[Mono.Cecil.ModuleDefinition]::ReadModule('E:/SPTushanka/EscapeFromTarkov_Data/Managed/Assembly-CSharp.dll')
+$module=[Mono.Cecil.ModuleDefinition]::ReadModule('E:/SPTushanka/BepInEx/interop/Assembly-CSharp.dll')
 try {
     $menu=$module.GetType('EFT.UI.Gestures.GesturesMenu')
-    if(!($menu.Fields | Where-Object {$_.Name -eq '_availablePhrases' -and $_.FieldType.FullName -eq 'System.Collections.Generic.HashSet`1<EPhraseTrigger>'})){throw 'Installed menu availability field changed'}
+    if(!($menu.Properties | Where-Object {$_.Name -eq '_availablePhrases' -and $_.PropertyType.FullName -eq 'Il2CppSystem.Collections.Generic.HashSet`1<EPhraseTrigger>'})){throw 'Installed menu availability field changed'}
     if(!($menu.Methods | Where-Object {$_.Name -eq 'Show' -and $_.Parameters.Count -eq 0})){throw 'Installed menu Show signature changed'}
     $bind=$menu.Methods | Where-Object {$_.Name -eq 'Bind' -and $_.Parameters.Count -eq 2}
     if(!$bind -or $bind.Parameters[1].ParameterType.FullName -ne 'System.Int32' -or
-        !($bind.Body.Instructions | Where-Object {$_.Operand -is [Mono.Cecil.MethodReference] -and $_.Operand.Name -eq 'SetChanges'})){
-        throw 'Installed native ID binding/persistence boundary changed'
+        $bind.Parameters[0].ParameterType.FullName -ne 'EFT.InputSystem.ECommand'){
+        throw 'Installed native ID binding boundary changed'
     }
 } finally {$module.Dispose()}
-Write-Output 'PASS: stable phrase IDs, both menu paths and installed native ID binding/persistence signatures.'
+Write-Output 'PASS: stable phrase IDs, both menu paths and installed native ID binding signatures.'

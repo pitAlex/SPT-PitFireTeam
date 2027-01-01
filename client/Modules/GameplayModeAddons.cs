@@ -37,6 +37,7 @@ namespace pitTeam.Modules
         private static Func<string, string, bool> questCompanionPolicy;
         private static Func<string, string, Func<string, bool>, bool> questCompanionProgressPolicy;
         private static Func<string, bool?> recruitmentFriendship;
+        private static Func<bool> goonFriendship;
         private static Func<string, float?> recruitmentChance;
         private static Func<string, bool> recruitmentAllowed;
 
@@ -49,6 +50,13 @@ namespace pitTeam.Modules
             recruitmentAllowed = allowed;
         }
         public static bool? RecruitmentFriendship(string role) => Registered.Contains(Current) ? recruitmentFriendship?.Invoke(role) : null;
+        // Ambient Goons can be allies without becoming field recruitment candidates.
+        public static void RegisterGoonFriendshipPolicy(GameplayMode mode, Func<bool> policy)
+        {
+            if (mode != GameplayMode.Allegiance || !Registered.Contains(mode)) throw new ArgumentOutOfRangeException(nameof(mode));
+            goonFriendship = policy;
+        }
+        internal static bool? GoonFriendship => Registered.Contains(Current) ? goonFriendship?.Invoke() : null;
         internal static float? RecruitmentChance(string role) => Registered.Contains(Current) ? recruitmentChance?.Invoke(role) : null;
         internal static bool RecruitmentAllowed(string role) => !Registered.Contains(Current) || recruitmentAllowed?.Invoke(role) != false;
 
@@ -100,6 +108,7 @@ namespace pitTeam.Modules
             advanceOrderPolicy = null;
             questCompanionPolicy = null;
             questCompanionProgressPolicy = null;
+            goonFriendship = null;
             recruitmentFriendship = null;
             recruitmentChance = null;
             recruitmentAllowed = null;
@@ -120,6 +129,7 @@ namespace pitTeam.Modules
             companionCombatPolicy = null;
             companionCommandPolicy = null;
             advanceOrderPolicy = null;
+            goonFriendship = null;
             recruitmentFriendship = null;
             recruitmentChance = null;
             recruitmentAllowed = null;

@@ -58,12 +58,12 @@ internal static class Program
         var globals = json.Deserialize<GlobalTable>(File.ReadAllText(Path.Combine(runtime, "SPT_Data/database/globals.json")))!;
         GoonHeadwearChecks.Run(runtime,json,globals,Check);
         LegacyGoonMigrationChecks.Run(Check);
-        InviteDeclineChecks.Run(Check);
+        InviteDeclineChecks.Run(Check, Construct<HttpResponseUtil>(new() { ["jsonUtil"] = json }));
         var catalog = KnightTraderCatalog.Create(json, templates);
         Check(catalog.Base.Id == "67768b19fa281ca31708b187" && catalog.Base.Currency == CurrencyType.USD, "legacy identity and USD currency retained");
         Check(catalog.Base.UnlockedByDefault == false && catalog.Base.IsAvailableInPVE, "modern PVE visibility and actual default lock");
         Check(catalog.Base.LoyaltyLevels!.Select(t => (t.MinLevel, t.MinStanding, t.MinSalesSum))
-            .SequenceEqual(new[] { ((int?)20, (double?)0.3, (long?)0), (20, 0.5, 0), (20, 1.5, 7000) }), "legacy three loyalty tiers retained");
+            .SequenceEqual(new[] { (20, 0.3, 0L), (20, 0.5, 0), (20, 1.5, 7000) }), "legacy three loyalty tiers retained");
         Check(catalog.Base.LoyaltyLevels!.All(t => t.BuyPriceCoefficient == 55), "legacy buy coefficient retained");
         Check(catalog.Base.Insurance!.Availability == false && catalog.Base.Repair!.Availability == false && catalog.Base.Medic == false, "no invented services");
         Check(catalog.Assort.Items.Count == 274 && catalog.Assort.Items.Count(i => i.ParentId == "hideout") == 48, "all 32 stock and 16 weapon offers loaded");
@@ -81,7 +81,7 @@ internal static class Program
         var other = new MongoId("bbbbbbbbbbbbbbbbbbbbbbbb");
         var knight = new TraderInfo { Standing = 0.5, SalesSum = 4567, Disabled = false, LoyaltyLevel = 1 };
         var ordinary = new TraderInfo { Standing = 0.77, SalesSum = 123, Unlocked = true, Disabled = false };
-        var profile = new PmcData { Id = session, Info = new() { Level = 19, Experience = 0, Side = "Usec" },
+        var profile = new PmcData { Id = session, Info = new() { Level = 19, Experience = 0, Side = "Usec", GameVersion = "standard" },
             TradersInfo = new() { [KnightTraderCatalog.Id] = knight, [other] = ordinary } };
         foreach (string mode in new[] { "Allegiance", "GunsForHire" })
         foreach (int level in new[] { 1, 19, 20, 21, 79 })
@@ -127,8 +127,8 @@ internal static class Program
             }
             var router = new ImageRouterService();
             var localeTable = new LocaleTable { Global = new() {
-                ["en"] = new(() => new GlobalLocaleDictionary()), ["ru"] = new(() => new GlobalLocaleDictionary()),
-                ["fr"] = new(() => new GlobalLocaleDictionary()) }, Menu = [], Languages = [] };
+                ["en"] = new(() => new GlobalLocaleDictionary(), true), ["ru"] = new(() => new GlobalLocaleDictionary(), true),
+                ["fr"] = new(() => new GlobalLocaleDictionary(), true) }, Menu = [], Languages = [] };
             var traderConfig = new TraderConfig { Fence = null! };
             var ragfair = Construct<RagfairConfig>(new()); ragfair.Traders = [];
             var module = new KnightTraderModule(tradersTable, templates, localeTable, json,
@@ -176,7 +176,7 @@ internal static class Program
                 "live session route unlocks level 20 without changing progression");
             Check(access.Admit(KnightTraderCatalog.Id, session, new()), "unlocked trade delegates to native execution");
             Check(profiles.GetCompleteProfile(session)[0].TradersInfo![KnightTraderCatalog.Id].Unlocked == true, "profile refresh publishes unlock");
-            foreach (var (standing, sales, tier) in new[] { (0.3, 0d, 1), (0.5, 0d, 2), (1.49, 7000d, 2), (1.5, 6999d, 2), (1.5, 7000d, 3) })
+            foreach (var (standing, sales, tier) in new[] { (0.3, 0L, 1), (0.5, 0L, 2), (1.49, 7000L, 2), (1.5, 6999L, 2), (1.5, 7000L, 3) })
             {
                 knight.Standing = standing; knight.SalesSum = sales;
                 traders.LevelUp(KnightTraderCatalog.Id, profile);
@@ -199,7 +199,7 @@ internal static class Program
             Check(initialized.Unlocked == true && initialized.SalesSum == 0 && initialized.Standing == 0,
                 "actual native ResetTrader initializes absent Knight without invented standing or trade totals");
             QuestChecks.Run(json, templates, globals, localeTable, router, profiles, settings, access, profile, session, Check, Mode);
-            LauncherLootChecks.Run(runtime, json, templates, globals, profiles, settings, profile, session, Check, Mode);
+            LauncherLootChecks.Run(runtime, json, templates, globals, profiles, save, settings, profile, session, Check, Mode);
         }
         finally
         {

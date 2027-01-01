@@ -10,7 +10,7 @@ namespace EFT {
     public struct Position {public float X;public float sqrMagnitude=>X*X;public static Position operator -(Position a,Position b)=>new(){X=a.X-b.X};}
     public enum WildSpawnType {bossKnight,followerBigPipe,followerBirdEye,exUsec,assault}
     public enum EBotState {Active,Inactive}
-    public enum EBotEnemyCause {addCauseGroup}
+    public enum GroupEnemyReason {SquadShare}
     public class Health {public bool IsAlive=true;}
     public class Settings {public WildSpawnType Role;}
     public class Info {public Settings Settings=new();}
@@ -21,9 +21,9 @@ namespace EFT {
     public class Memory {public EnemyInfo GoalEnemy;}
     public class BotOwner {public bool IsDead;public EBotState BotState=EBotState.Active;public Player GetPlayer;public Profile Profile=>GetPlayer.Profile;public Position Position=>GetPlayer.Position;public Memory Memory=new();public BotsGroup BotsGroup=new();}
     public class BotsGroup {
-        public HashSet<Player> Enemies=new();public int Adds;public bool Reject;public EBotEnemyCause Cause;
+        public HashSet<Player> Enemies=new();public int Adds;public bool Reject;public GroupEnemyReason Cause;
         public bool IsEnemy(Player player)=>Enemies.Contains(player);
-        public bool AddEnemy(Player player,EBotEnemyCause cause){Adds++;Cause=cause;if(Reject)return false;Enemies.Add(player);return true;}
+        public bool AddEnemy(Player player,GroupEnemyReason cause){Adds++;Cause=cause;if(Reject)return false;Enemies.Add(player);return true;}
     }
     public class GameWorld {public Player MainPlayer;public List<Player> AllAlivePlayersList=new();}
 }
@@ -60,7 +60,7 @@ internal static class Checks {
             var dead=Actor("dead",WildSpawnType.exUsec,10);dead.IsDead=true;var inactive=Actor("inactive",WildSpawnType.exUsec,10);inactive.BotState=EBotState.Inactive;
             RogueEnemyReports.Update();
             Check(nearby.BotsGroup.Adds==1&&edge.BotsGroup.Adds==1,"nearby Rogue groups added once, including 150m boundary: "+role);
-            Check(nearby.BotsGroup.IsEnemy(enemy)&&nearby.BotsGroup.Cause==EBotEnemyCause.addCauseGroup,"native group enemy addition uses addCauseGroup");
+            Check(nearby.BotsGroup.IsEnemy(enemy)&&nearby.BotsGroup.Cause==GroupEnemyReason.SquadShare,"native group enemy addition uses SquadShare");
             Check(new[]{distant,hostile,owned,scav,dead,inactive}.All(bot=>bot.BotsGroup.Adds==0),"range, user friendship, native role and owned-follower filters");
             RogueEnemyReports.Update();Check(nearby.BotsGroup.Adds==1,"known enemy is not repeatedly re-added");
         }

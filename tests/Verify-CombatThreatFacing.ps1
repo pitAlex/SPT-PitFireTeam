@@ -17,6 +17,8 @@ function Get-CombatMethod([string]$Source, [string]$Name) {
     if ($matches.Count -ne 1) { throw "Expected one source method: $Name; got $($matches.Count)" }
     return $matches[0].Value
 }
+$enemySource = Get-Content -Raw (Join-Path $RepositoryRoot 'client/Utils/Enemy.cs')
+$personalMethods = 'HasDirectPersonalContact','HasPersonalContactRecord' | ForEach-Object { Get-CombatMethod $enemySource $_ }
 $runMethods = @(
     'UpdateLook', 'TryApplyCommittedLook', 'TryLookAtKnownThreat', 'TryGetThreatLookPoint',
     'CommitLookMode', 'TryStopUnsafeCloseKnownThreatAdvance', 'TryLookAtCloseKnownThreat',
@@ -83,7 +85,7 @@ namespace EFT {
     public class DogState {public BotDogFightStatus DogFightState=BotDogFightStatus.dogFight;public bool _pursuitInProgress=true;}
     public class EnemyInfo {
         public string ProfileId="enemy"; public Person Person=new Person();
-        public bool IsVisible,CanShoot; public float PersonalLastSeenTime,Distance=10;
+        public bool IsVisible,CanShoot,HaveSeenPersonal; public float PersonalSeenTime,PersonalLastSeenTime,Distance=10;
         public Vector3 PersonalLastPos,EnemyLastPositionReal,CurrPosition;
         public GroupInfo? GroupInfo=new GroupInfo();
         public Vector3 GetBodyPartPosition()=>CurrPosition+Vector3.up*1.6f;
@@ -96,7 +98,7 @@ namespace EFT {
     public class Door { public bool Interacting,HaveDoorToOpen; }
     public class MovementContext { public bool IsInPronePose; }
     public class PointPlayer {public MovementContext MovementContext=new MovementContext();}
-    public class Mover { public EBotMoverState CurrentState; public bool HasPathAndNoComplete=true,Sprinting,Stopped; public Vector3 DirCurPoint; public Vector3? TargetPoint=new Vector3(190,0,-36); public void Stop(){Stopped=true;HasPathAndNoComplete=false;} }
+    public class Mover { public EBotMoverState CurrentState; public bool HasPathAndNoComplete=true,Sprinting,Stopped,NoSprint; public Vector3 DirCurPoint; public Vector3? TargetPoint=new Vector3(190,0,-36); public void Stop(){Stopped=true;HasPathAndNoComplete=false;} }
     public class LookData { public void SetLookPointByHearing(object? p){} }
     public class Observer { public void Stop(){} }
     public class Memory { public Observer botObserveData=new Observer(); public EnemyInfo? GoalEnemy,LastEnemy; }
@@ -106,8 +108,9 @@ namespace EFT {
         public void LookToDirection(Vector3 p){Mode="direction";Point=p;}
         public void LookToMovingDirection(){Mode="route";}
     }
-    public class BotsGroup { public BotOwner[] Members=Array.Empty<BotOwner>(); public IEnumerable? Allies; public int MembersCount=>Members.Length; public BotOwner Member(int i)=>Members[i]; }
+    public class BotsGroup { public BotOwner[] Members=Array.Empty<BotOwner>(); public IEnumerable? Allies; public int MembersCount=>Members.Length; public BotOwner MemberBot(int i)=>Members[i]; }
     public class BotOwner {
+        public bool CanSprintPlayer=true;
         public Door DoorOpener=new Door(); public PointPlayer GetPlayer=new PointPlayer();
         public Vector3 NativePointLook=Vector3.forward;public bool NativePointSprint;public int PointUpdates;
         public DogState DogFight=new DogState();
@@ -143,6 +146,7 @@ namespace pitTeam.Modules {
 }
 namespace pitTeam.Components { public static class BotFollowerPlayer { public static bool TryApplyCommandLookOverride(BotOwner b)=>false; } }
 namespace pitTeam.Utils {
+    public static class Enemy { __PERSONAL_METHODS__ }
     public static class FollowerAwareness {
         public static bool HasThreat; public static Vector3 Threat;
         public static bool TryGetTargetHandoffLookPoint(BotOwner bot,out Vector3 point){point=Threat;return false;}
@@ -327,25 +331,49 @@ namespace pitTeam.BigBrain.Actions {
             CombatAttackMoveLook.LookAlongMovementOrLevel(originBot);
             Check(Math.Abs(originBot.Steering.Point.y)<0.00001f,"NoPath_LevelsPreviousSkyLook");
             __POINT_SLOWDOWN_CASES__
+            var walkPoint=new DrakiaXYZ.BigBrain.Brains.CustomLayer.ActionData{Reason="knight.autonomousAdvance.walkToPoint"};
             foreach(bool interacting in new[]{false,true}){
                 var doorBot=new BotOwner();doorBot.DoorOpener.HaveDoorToOpen=true;doorBot.DoorOpener.Interacting=interacting;
                 doorBot.Mover.CurrentState=interacting?EBotMoverState.Moving:EBotMoverState.NearDoor;
                 doorBot.NativePointLook=new Vector3(1,0,0);doorBot.Mover.DirCurPoint=new Vector3(-1,0,0);
-                new CombatGoToPointAction(doorBot).Update(new DrakiaXYZ.BigBrain.Brains.CustomLayer.ActionData());
+                new CombatGoToPointAction(doorBot).Update(walkPoint);
                 Check(Same(doorBot.Steering.Point,doorBot.NativePointLook),"PointMove_ActiveDoorFacingPreserved_"+interacting);
             }
             var pointBot=new BotOwner();pointBot.Mover.DirCurPoint=new Vector3(-1,0,0);pointBot.Memory.GoalEnemy=Enemy();
             pointBot.Memory.GoalEnemy.IsVisible=true;pointBot.Memory.GoalEnemy.Distance=5f;
-            new CombatGoToPointAction(pointBot).Update(new DrakiaXYZ.BigBrain.Brains.CustomLayer.ActionData());
+            new CombatGoToPointAction(pointBot).Update(walkPoint);
             Check(pointBot.Steering.Mode=="point"&&Same(pointBot.Steering.Point,pointBot.Memory.GoalEnemy.GetBodyPartPosition()),"PointMove_CloseVisibleEnemyRetainsNativeLook");
             pointBot.Memory.GoalEnemy.IsVisible=false;
-            new CombatGoToPointAction(pointBot).Update(new DrakiaXYZ.BigBrain.Brains.CustomLayer.ActionData());
-            Check(Same(pointBot.Steering.Point,new Vector3(-1,0,0)),"PointMove_UnseenEnemyDoesNotOwnHiddenBodyLook");
+            new CombatGoToPointAction(pointBot).Update(walkPoint);
+            Check(Same(pointBot.Steering.Point,pointBot.NativePointLook),"PointMove_OldPersonalSightingPreservesNativeLook");
+            // Woods 20270101-020048, t=742.86. Knight walked towards the shared report looking 142 degrees off route.
+            foreach(var role in new[]{"knight","bigPipe"}){
+                var advance=new DrakiaXYZ.BigBrain.Brains.CustomLayer.ActionData{Reason=role+".autonomousAdvance.walkToPoint"};
+                var bot=new BotOwner{NativePointLook=new Vector3(-.5314478f,0,.92687666f)};
+                bot.Mover.DirCurPoint=new Vector3(-.1452653f,0,-.98939276f);
+                var target=bot.Memory.GoalEnemy=new EnemyInfo{PersonalLastSeenTime=-9999,Distance=15.59f};
+                target.GroupInfo!.EnemyLastSeenTimeSense=Time.time-12.69f;
+                var action=new CombatGoToPointAction(bot);
+                action.Update(advance);
+                Check(Same(bot.Steering.Point,bot.Mover.DirCurPoint.normalized),"PointMove_SharedOnlyFacesRoute_"+role);
+                target.GroupInfo.EnemyLastSeenTimeReal=Time.time;
+                action.Update(advance);
+                Check(Same(bot.Steering.Point,bot.Mover.DirCurPoint.normalized),"PointMove_GroupSightAloneFacesRoute_"+role);
+                target.HaveSeenPersonal=true;
+                action.Update(advance);
+                Check(Same(bot.Steering.Point,bot.NativePointLook),"PointMove_PersonalContactRestoresNativeLook_"+role);
+                target.HaveSeenPersonal=false;target.PersonalSeenTime=Time.time-60;
+                action.Update(advance);
+                Check(Same(bot.Steering.Point,bot.NativePointLook),"PointMove_PersonalTimePreservesNativeLook_"+role);
+                target.PersonalSeenTime=0;
+                action.Update(new DrakiaXYZ.BigBrain.Brains.CustomLayer.ActionData());
+                Check(Same(bot.Steering.Point,bot.NativePointLook),"PointMove_UnmarkedActionUnchanged_"+role);
+            }
             pointBot.Memory.GoalEnemy=null;pointBot.Mover.CurrentState=EBotMoverState.NearDoor;pointBot.DoorOpener.HaveDoorToOpen=false;
-            new CombatGoToPointAction(pointBot).Update(new DrakiaXYZ.BigBrain.Brains.CustomLayer.ActionData());
+            new CombatGoToPointAction(pointBot).Update(walkPoint);
             Check(Same(pointBot.Steering.Point,new Vector3(-1,0,0)),"PointMove_StaleDoorStateDoesNotBlockRouteFacing");
             pointBot.Mover.HasPathAndNoComplete=false;pointBot.LookDirection=new Vector3(-1,8,0);
-            new CombatGoToPointAction(pointBot).Update(new DrakiaXYZ.BigBrain.Brains.CustomLayer.ActionData());
+            new CombatGoToPointAction(pointBot).Update(walkPoint);
             Check(Same(pointBot.Steering.Point,new Vector3(-1,0,0)),"PointMove_NoPathKeepsLevelHeading");
             e=Enemy(5);e.CurrPosition=new Vector3(1000,2000,3000);
             Check(!CombatAttackMoveLook.TryGetCombatThreatLookPoint(originBot,e,out _),"Dogfight_DoesNotUseOldReportOrHiddenLiveTransform");
@@ -489,6 +517,7 @@ foreach ($case in $slowdownCases) {
     $slowdownCode += @"
             var slowdown$slowdownIndex=new BotOwner{Position=$(FacingVector $case.position),NativePointLook=$(FacingVector $case.wrongLookDirection),NativePointSprint=$sprintValue};
             slowdown$slowdownIndex.Mover.DirCurPoint=$(FacingVector $case.target)-slowdown$slowdownIndex.Position;
+            slowdown$slowdownIndex.Memory.GoalEnemy=new EnemyInfo{Distance=$($case.sprinting ? '35f' : '20f')};
             var slowdownTarget$slowdownIndex=slowdown$slowdownIndex.Mover.TargetPoint=$(FacingVector $case.target);
             new CombatGoToPointAction(slowdown$slowdownIndex).Update(new DrakiaXYZ.BigBrain.Brains.CustomLayer.ActionData{Reason="knight.onYourOwn.pursuit.runToPoint"});
             Check(Same(slowdown$slowdownIndex.Steering.Point,CombatAttackMoveLook.GetMovementOrLevelDirection(slowdown$slowdownIndex)),"CapturedPointSlowdown_$slowdownIndex`_RouteFacingOverridesWrongNativeDirection");
@@ -498,6 +527,7 @@ foreach ($case in $slowdownCases) {
     $slowdownIndex++
 }
 $harness=$harness.Replace('__POINT_SLOWDOWN_CASES__',($slowdownCode -join "`n"))
+$harness=$harness.Replace('__PERSONAL_METHODS__',($personalMethods -join "`n"))
 $harness = $harness.Replace('__DOG_CONTACT__',$dogContact).Replace('__RUN_CONSTANTS__', ($runConstants -join "`n")).Replace('__LOOK_ENUM__', $lookEnum).
     Replace('__HOLD_CONSTANTS__', ($holdConstants -join "`n")).Replace('__RUN_METHODS__', ($runMethods -join "`n")).Replace('__WALK_METHODS__', ($walkMethods -join "`n")).Replace('__HOLD_METHODS__', ($holdMethods -join "`n")).Replace('__DOG_METHODS__', ($dogMethods -join "`n"))
 $pointSource = $pointSource -replace '(?m)^using [^;]+;\r?\n', ''

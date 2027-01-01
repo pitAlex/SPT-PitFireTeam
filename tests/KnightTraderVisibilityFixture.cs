@@ -25,26 +25,27 @@ internal static class VisibilityChecks
         foreach (GameplayMode mode in Enum.GetValues(typeof(GameplayMode)))
         {
             GameplayModeAddons.Current = mode;
-            list.Show(registered);
+            list.Show(new(registered));
             Check(list.Displayed.Contains(knight) == (mode == GameplayMode.Allegiance), "merchant visibility follows mode: " + mode);
             Check(details.TradersList.Contains(knight) == (mode == GameplayMode.Allegiance), "navigation strip follows mode: " + mode);
             Check(list.Displayed.Contains(ordinary) && list.Displayed.Contains(locked), "other traders keep native visibility: " + mode);
             Check(registered.Count == 3 && registered[1] == knight && !knight.Info.Available, "registered trader and lock remain untouched: " + mode);
         }
         GameplayModeAddons.Current = GameplayMode.Allegiance;
-        list.Remember(knight); list.Show(registered);
+        list.Remember(knight); list.Show(new(registered));
         Check(list.Remembered == knight, "Allegiance retains its visible remembered Knight");
         GameplayModeAddons.Current = GameplayMode.GunsForHire;
-        list.Remember(knight); list.Show(registered);
+        list.Remember(knight); list.Show(new(registered));
         Check(list.Remembered == null, "remembered hidden Knight cannot suppress rendering of all other cards");
-        list.Remember(ordinary); list.Show(registered);
+        list.Remember(ordinary); list.Show(new(registered));
         Check(list.Remembered == ordinary, "ordinary remembered trader is preserved");
         details.SelectTrader(knight);
         Check(details.Selected == ordinary, "hidden selection falls back to an available visible trader");
         details.SelectTrader(locked);
         Check(details.Selected == locked, "other trader selections retain native behavior");
         Check(KnightTraderVisibility.Filter(null, GameplayMode.Allegiance) == null, "null list retains native handling");
-        Check(ReferenceEquals(KnightTraderVisibility.Filter(registered, GameplayMode.Allegiance), registered), "Going Rogue retains the native list reference");
+        var native = new Il2CppSystem.Collections.Generic.IEnumerable<Trader>(registered);
+        Check(ReferenceEquals(KnightTraderVisibility.Filter(native, GameplayMode.Allegiance), native), "Going Rogue retains the native list reference");
 
         var screen = new TradingScreen();
         screen.Show(new TradingScreen.TradingScreenController { Tab = TradingScreen.ETradingScreenTab.FleaMarket });
@@ -84,7 +85,7 @@ internal static class VisibilityChecks
         Check(Logger.Errors.Count == 1, "failed refresh does not create a polling error loop");
         harmony.UnpatchSelf();
         GameplayModeAddons.Current = GameplayMode.Allegiance;
-        list.Show(registered);
+        list.Show(new(registered));
         Check(list.Displayed.Contains(knight), "removing the addon restores the untouched native trader list");
         Console.WriteLine("PASS: " + checks + " production Knight trader visibility/Harmony/mode-refresh checks; native UI rendering remains a game check.");
     }
@@ -108,11 +109,11 @@ namespace EFT.UI
     public class GameObject { public bool activeInHierarchy; }
     public class MerchantsList
     {
-        private Trader _currentTrader;
+        public Trader _currentTrader { get; set; }
         public Trader Remembered => _currentTrader;
         public void Remember(Trader trader) { _currentTrader = trader; }
         public List<Trader> Displayed;
-        [MethodImpl(MethodImplOptions.NoInlining)] public void Show(IEnumerable<Trader> tradersList) => Displayed = tradersList.ToList();
+        [MethodImpl(MethodImplOptions.NoInlining)] public void Show(Il2CppSystem.Collections.Generic.IEnumerable<Trader> tradersList) => Displayed = tradersList.ToList();
     }
     public class TraderScreensGroup
     {
@@ -120,7 +121,7 @@ namespace EFT.UI
         public IEnumerable<Trader> Registered;
         public Trader Selected;
         public object Session, HealthController, InventoryController, QuestController, AchievementsController;
-        public IEnumerable<Trader> TradersList { [MethodImpl(MethodImplOptions.NoInlining)] get { return Registered; } }
+        public Il2CppSystem.Collections.Generic.IEnumerable<Trader> TradersList { [MethodImpl(MethodImplOptions.NoInlining)] get { return new(Registered); } }
         [MethodImpl(MethodImplOptions.NoInlining)] public void SelectTrader(Trader nextSelected) { Selected = nextSelected; }
         [MethodImpl(MethodImplOptions.NoInlining)] public void Show() { }
     }
@@ -140,5 +141,20 @@ namespace EFT.UI
             public TradersScreenController(object session, object health, object inventory, object quests, object achievements) { }
             public void ShowScreen(Screens.EScreenState state) { Opened++; }
         }
+    }
+}
+
+namespace Il2CppSystem.Collections.Generic
+{
+    public class IEnumerable<T> : List<T>
+    {
+        public IEnumerable(System.Collections.Generic.IEnumerable<T> source) : base(source) { }
+    }
+}
+namespace pitTeam.Utils
+{
+    internal static class GameInterop
+    {
+        public static Il2CppSystem.Collections.Generic.IEnumerable<T> ToNativeList<T>(this IEnumerable<T> items) => new(items);
     }
 }

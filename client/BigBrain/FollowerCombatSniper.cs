@@ -1085,7 +1085,7 @@ namespace pitTeam.BigBrain
                         out decision,
                         preferBackline: true,
                         enforceMarksmanPositionPolicy: true,
-                        allowForwardPositions: false,
+                        allowForwardPositions: true,
                         allowBattlefieldPositions: true,
                         maxNavDistance: 90f))
                 {
@@ -1469,7 +1469,7 @@ namespace pitTeam.BigBrain
                         out decision,
                         preferBackline: true,
                         enforceMarksmanPositionPolicy: true,
-                        allowForwardPositions: false,
+                        allowForwardPositions: true,
                         allowBattlefieldPositions: true,
                         maxNavDistance: 90f))
                 {
@@ -1750,7 +1750,7 @@ namespace pitTeam.BigBrain
                     out decision,
                     preferBackline: true,
                     enforceMarksmanPositionPolicy: true,
-                    allowForwardPositions: false,
+                    allowForwardPositions: true,
                     allowBattlefieldPositions: true,
                     maxNavDistance: 90f,
                     minDisplacement: 2f))
@@ -3217,7 +3217,7 @@ namespace pitTeam.BigBrain
                     out decision,
                     preferBackline: true,
                     enforceMarksmanPositionPolicy: true,
-                    allowForwardPositions: false,
+                    allowForwardPositions: true,
                     allowBattlefieldPositions: true,
                     maxNavDistance: 90f))
                 {
@@ -3561,7 +3561,7 @@ namespace pitTeam.BigBrain
                     CombatDistanceConfiguration.Instance.GetBossSupportShootCoverRadius(),
                     requireShootLane: true,
                     requireHideFromEnemy: false,
-                    keepBehindBoss: true,
+                    marksmanSupport: true,
                     out CustomNavigationPoint? supportCover))
             {
                 if (CombatCommon.TryCommitSelectedCombatCover(prioritizedEnemy, supportCover, "sniper.protectBossShootCover"))

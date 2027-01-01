@@ -15,14 +15,24 @@ internal static class HostileQuestChecks
             Path.Combine(runtime, "SPT_Data/database/templates/quests.json")))!;
         typeof(TemplateTable).GetProperty(nameof(TemplateTable.Quests))!.SetValue(templates, quests);
         RogueAlliance.Configure(templates);
-        var expected = new HashSet<string> {
-            "649570491bb4d158bc4d0168", "6658a15615cbb1b2c6014d5b", "66e01ad6835f78499f049180",
-            "626bdcc3a371ee3a7a3514c5", "647710905320c660d91c15a5", "6179ad0a6e9dd54ac275e3f2",
-            "6613f307fca4f2f386029409", "6615141bfda04449120269a7"
-        };
+        // Cross-check the typed model against the installed 5.x JSON. Quest IDs
+        // and role lists can change between SPT patches.
+        using var raw = System.Text.Json.JsonDocument.Parse(File.ReadAllText(
+            Path.Combine(runtime, "SPT_Data/database/templates/quests.json")));
+        var allies = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            { "bossKnight", "followerBigPipe", "followerBirdEye", "exUsec" };
         foreach (var entry in quests)
-            check(RogueAlliance.HasHostileObjectives(entry.Value) == expected.Contains(entry.Key.ToString()),
+        {
+            var objectives = raw.RootElement.GetProperty(entry.Key.ToString()).GetProperty("conditions").GetProperty("AvailableForFinish");
+            bool hostile = objectives.EnumerateArray().Any(o =>
+                o.GetProperty("conditionType").GetString() == "CounterCreator" &&
+                o.GetProperty("counter").GetProperty("conditions").EnumerateArray().Any(condition =>
+                    condition.GetProperty("conditionType").GetString() == "Kills" &&
+                    condition.TryGetProperty("savageRole", out var roles) && roles.ValueKind == System.Text.Json.JsonValueKind.Array &&
+                    roles.EnumerateArray().Any(role => allies.Contains(role.GetString()!))));
+            check(RogueAlliance.HasHostileObjectives(entry.Value) == hostile,
                 "installed quest completion/failure classification: " + entry.Key);
+        }
         // Optional installed custom content is an additional integration check.
         string armory = Path.Combine(runtime, "user/mods/WTT-Armory/db/CustomQuests/PEACEKEEPER/Quests/PeacekeeperQuests.json");
         if (File.Exists(armory))

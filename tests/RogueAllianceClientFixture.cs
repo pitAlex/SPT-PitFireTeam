@@ -6,21 +6,21 @@ using EFT;
 using EFT.Quests;
 using pitTeam.Modules;
 using pitTeam.GoingRogue;
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
 
 namespace Comfort.Common { public static class Singleton<T> { public static T Instance;public static bool Instantiated=>Instance!=null; } }
 namespace EFT.Quests {
  public enum EQuestStatus { Started,AvailableForFinish,Success,Fail,AvailableForStart,Locked,FailRestartable }
  public class Quest{public string Id;public EQuestStatus Status;public QuestTemplate Template;}
  public class QuestTemplate {public Dictionary<EQuestStatus,List<Condition>> Conditions=new();}
- public class Condition {} public class ConditionKills:Condition {public string[] savageRole;}
+ public class Condition { public T TryCast<T>() where T:class => this as T; } public class ConditionKills:Condition {public string[] savageRole;}
  public class ConditionHit:Condition {public string[] savageRole;}
  public class ConditionCounterCreator:Condition {public List<Condition> Conditions=new();}
 }
 namespace EFT {
  public enum WildSpawnType {pmcUSEC,exUsec,bossKnight,followerBigPipe,followerBirdEye}
  public enum EBotState {Active,NonActive}
- public enum EBotEnemyCause {addPlayer,addPlayerToBoss}
+ public enum GroupEnemyReason {Retaliation}
  public interface IPlayer {bool IsYourPlayer{get;} string ProfileId{get;} Profile Profile{get;} }
  public class Profile { public List<Quest> QuestsData=new();public Info Info=new();public Trader Trader=new();public bool TryGetTraderInfo(string id,out Trader trader){trader=Trader;return true;} }
  public class Trader {public bool Disabled;public double Standing=1;public void SetStanding(double value){Standing=value;} }
@@ -31,32 +31,32 @@ namespace EFT {
  public class BotOwner {public EBotState BotState=EBotState.Active;public bool IsDead;public Player GetPlayer;public Profile Profile=>GetPlayer.Profile;public BotsGroup BotsGroup=new();}
  public class GameWorld {public Player MainPlayer;public List<Player> AllAlivePlayersList=new();public void OnGameStarted(){} }
  public interface IEftSession {} public class ClientApplication<T> {public Session Session;public Session GetClientBackEndSession()=>Session;}public class Session {public Profile Profile;}
- public class BotsGroup {public HashSet<IPlayer> Enemies=new();public int Attempts,RejectNext;public bool IsEnemy(IPlayer p)=>Enemies.Contains(p);public bool AddEnemy(IPlayer p,EBotEnemyCause cause){Attempts++;if(RejectNext>0){RejectNext--;return false;}return Enemies.Add(p);}}
+ public class BotsGroup {public HashSet<IPlayer> Enemies=new();public int Attempts,RejectNext;public bool IsEnemy(IPlayer p)=>Enemies.Contains(p);public bool AddEnemy(IPlayer p,GroupEnemyReason cause){Attempts++;if(RejectNext>0){RejectNext--;return false;}return Enemies.Add(p);}}
 }
 namespace pitTeam.Utils {public static class Props {public const string KnightTrader="knight";} }
 public class BotGroupEnemyInfo {public Player Player;}
 public class BotGroupWarnData {
  public BotOwner Boss;
  [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
- public List<BotGroupEnemyInfo> UpdateWarnTargets(List<BotGroupEnemyInfo> targets)=>new(targets);
+ public Il2CppSystem.Collections.Generic.List<BotGroupEnemyInfo> UpdateWarnTargets(Il2CppSystem.Collections.Generic.List<BotGroupEnemyInfo> targets)=>new(targets);
 }
 namespace pitTeam.Modules {
  public enum GameplayMode{Allegiance,GunsForHire}
- public static class GameplayModeAddons {public static GameplayMode Current=GameplayMode.Allegiance;}
+ public static class GameplayModeAddons {public static GameplayMode Current=GameplayMode.Allegiance;public static bool HasSelectedBossCompanions;}
  public static class GameplayModeRuntime {public static List<Task> Pending=new(); public static Task RunRosterRequest(Action action){var task=Task.Run(action);Pending.Add(task);return task;} }
  public static class FriendlyEncounterPenaltyRuntime {public static int Reduction;public static int GetRecruitmentReductionPercent()=>Reduction;}
  public class Follower {public string LeaderId="human";public BotOwner Bot;public bool HasPersistentProgress;public BotOwner GetBot()=>Bot;}
  public static class BossPlayers {public static List<Follower> Followers=new();public static bool IsFollower(BotOwner bot)=>Followers.Any(f=>f.Bot==bot);public static List<Follower> GetFollowersByBoss(string id)=>Followers.Where(f=>f.LeaderId==id).ToList();public static Follower GetFollowerByProfileId(string id)=>Followers.FirstOrDefault(f=>f.Bot.GetPlayer.ProfileId==id);}
  public static class Logger {public static List<string> Errors=new();public static void LogInfo(string value){}public static void LogError(string value)=>Errors.Add(value);}
 }
-namespace SPT.Common.Http {
+namespace SPTushonka.Common.Http {
  public static class RequestHandler {
   public static int Calls;public static double Standing=1;public static bool LoseFirstResponse;private static HashSet<string> receipts=new();
   public static void Reset(){Calls=0;Standing=1;LoseFirstResponse=false;receipts.Clear();}
-  public static string PostJson(string url,string body){Calls++;var data=JObject.Parse(body);string key=(string)data["raidId"]+"/"+(string)data["victimId"];
+  public static string PostJson(string url,string body){Calls++;var data=JsonNode.Parse(body);string key=(string)data["raidId"]+"/"+(string)data["victimId"];
    if(receipts.Add(key))Standing=RogueAlliancePolicy.AfterPenalty(Standing,(string)data["role"]);
    if(LoseFirstResponse){LoseFirstResponse=false;throw new System.IO.IOException("lost after commit");}
-   return new JObject{["err"]=0,["data"]=new JObject{["standing"]=Standing}}.ToString();
+   return new JsonObject{["err"]=0,["data"]=new JsonObject{["standing"]=Standing}}.ToString();
   }
  }
 }
@@ -93,7 +93,8 @@ internal static class Checks {
  }
  static void Wait(){Task.WaitAll(GameplayModeRuntime.Pending.ToArray());GameplayModeRuntime.Pending.Clear();}
  static Player Actor(string id,WildSpawnType role,bool follower=false,bool saved=false){var player=new Player{ProfileId=id,GameWorld=world,IsAI=true};player.Profile.Info.Settings.Role=role;var bot=new BotOwner{GetPlayer=player};player.AIData.BotOwner=bot;world.AllAlivePlayersList.Add(player);if(follower)BossPlayers.Followers.Add(new(){Bot=bot,HasPersistentProgress=saved});return player;}
- static void Setup(){Wait();RogueAlliance.Reset();SPT.Common.Http.RequestHandler.Reset();BossPlayers.Followers.Clear();Logger.Errors.Clear();GameplayModeAddons.Current=GameplayMode.Allegiance;FriendlyEncounterPenaltyRuntime.Reduction=0;
+ static void Setup(){Wait();RogueAlliance.Reset();SPTushonka.Common.Http.RequestHandler.Reset();BossPlayers.Followers.Clear();Logger.Errors.Clear();GameplayModeAddons.Current=GameplayMode.Allegiance;FriendlyEncounterPenaltyRuntime.Reduction=0;
+  GameplayModeAddons.HasSelectedBossCompanions=false;
   world=new();human=new(){ProfileId="human",IsYourPlayer=true,GameWorld=world};world.MainPlayer=human;Comfort.Common.Singleton<GameWorld>.Instance=world;
   human.Profile.QuestsData=RogueAlliancePolicy.Quests.Select(id=>new Quest{Id=id,Status=EQuestStatus.Success}).ToList();
  }
@@ -120,11 +121,49 @@ internal static class Checks {
    controller.Boss=Actor("other-warning-"+role,role).AIData.BotOwner;Check(Warns(),"non-Rogue warning groups unchanged: "+role);
   }
  }
+ private static void GoonFriendshipChecks(){
+  foreach(var status in Enum.GetValues<EQuestStatus>()){
+   Setup();human.Profile.QuestsData=new(){new(){Id=RogueAlliancePolicy.Quests[0],Status=status}};
+   bool accepted=status is EQuestStatus.Started or EQuestStatus.AvailableForFinish or EQuestStatus.Success;
+   Check(RogueAlliance.GoonsFriendly()==accepted,"ambient Goons use acceptance: "+status);
+   Check(RogueAlliance.Friendship("exUsec")== (status==EQuestStatus.Success),"Rogues still require hand-in: "+status);
+   Check(RogueAlliance.Friendship("bossKnight")==null,"allied Goons are not field recruits");
+   human.Profile.QuestsData.Add(HostileQuest());
+   Check(!RogueAlliance.GoonsFriendly(),"hostile objective suspends Goon friendship: "+status);
+  }
+  Setup();human.Profile.QuestsData.Clear();Check(!RogueAlliance.GoonsFriendly(),"missing quest");
+  human.Profile.QuestsData.Add(new(){Id=RogueAlliancePolicy.Quests[0],Status=EQuestStatus.Started});
+  human.Profile.Trader.Disabled=true;Check(!RogueAlliance.GoonsFriendly(),"disabled trader");
+  human.Profile.Trader.Disabled=false;
+  RogueAlliance.PlayerKilled(Actor("rogue",WildSpawnType.exUsec),human);
+  Check(RogueAlliance.GoonsFriendly(),"unallied Rogue kill before hand-in");
+  RogueAlliance.PlayerKilled(Actor("pipe",WildSpawnType.followerBigPipe),human);Wait();
+  Check(!RogueAlliance.GoonsFriendly()&&SPTushonka.Common.Http.RequestHandler.Calls==0,
+   "killing an allied wild Goon ends the truce without early standing penalties");
+ }
+ private static void GoonEscortChecks(){
+  Setup();human.Profile.QuestsData=new(){new(){Id=RogueAlliancePolicy.Quests[0],Status=EQuestStatus.Started}};
+  Check(RogueAlliance.Friendship("exUsec")==false,"no early friendship without a Goon");
+  GameplayModeAddons.HasSelectedBossCompanions=true;
+  Check(BossPlayers.Followers.Count==0&&RogueAlliance.Friendship("exUsec")==true,"selection applies before any bot registers");
+  Check(!RogueAlliance.CanRecruit("exUsec"),"early friendship never unlocks recruitment");
+  var guard=Actor("guard",WildSpawnType.exUsec);
+  var warning=new BotGroupWarnData{Boss=guard.AIData.BotOwner};
+  Check(warning.UpdateWarnTargets(new(){new(){Player=human}}).Count==0,"Goon escort truce includes guard warnings");
+  var hostile=HostileQuest();human.Profile.QuestsData.Add(hostile);
+  Check(RogueAlliance.Friendship("exUsec")==false,"conflicting task overrides Goon escort");
+  human.Profile.QuestsData.Remove(hostile);
+  RogueAlliance.PlayerKilled(guard,human);Wait();
+  Check(RogueAlliance.Friendship("exUsec")==false&&!RogueAlliance.GoonsFriendly()&&SPTushonka.Common.Http.RequestHandler.Calls==0,
+   "betrayal ends Goon escort truce without early standing penalties");
+ }
  public static void Main(){
+  GoonFriendshipChecks();
   HostileQuestChecks();
   HostileTaskRelationships();
   RecruitmentChecks();
   WarningChecks();
+  GoonEscortChecks();
   Setup();Check(RogueAlliance.Friendship("exUsec")==true&&RogueAlliance.Acceptance("exUsec")==0.5f,"completed chain at standing one unlocks 50 percent acceptance");
   FriendlyEncounterPenaltyRuntime.Reduction=15;Check(Math.Abs(RogueAlliance.Acceptance("exUsec").Value-0.425f)<0.000001,"one friendly Rogue kill reduces unescorted acceptance by 15 percent relative");
   FriendlyEncounterPenaltyRuntime.Reduction=30;Check(Math.Abs(RogueAlliance.Acceptance("exUsec").Value-0.35f)<0.000001,"two friendly Rogue kills reduce unescorted acceptance by 30 percent relative");
@@ -134,26 +173,26 @@ internal static class Checks {
   Check(RogueAlliance.Conflict&&RogueAlliance.Friendship("exUsec")==false&&!RogueAlliance.NeedsCompanion("6775d9957e2dbcb3bd0a02c7","woods",_=>false),"active hostile task suspends friendship/automatic companions");
   foreach(var role in new[]{WildSpawnType.exUsec,WildSpawnType.bossKnight,WildSpawnType.followerBigPipe,WildSpawnType.followerBirdEye}){
    Setup();var saved=Actor("saved-"+role,role,true,true);RogueAlliance.PlayerKilled(saved,human);Wait();
-   Check(SPT.Common.Http.RequestHandler.Calls==0&&human.Profile.Trader.Standing==1&&RogueAlliance.Friendship("exUsec")==true,"spawned saved ally exempt from standing tax and betrayal: "+role);
+   Check(SPTushonka.Common.Http.RequestHandler.Calls==0&&human.Profile.Trader.Standing==1&&RogueAlliance.Friendship("exUsec")==true,"spawned saved ally exempt from standing tax and betrayal: "+role);
   }
   Setup();var questGoon=Actor("quest-knight",WildSpawnType.bossKnight,true);RogueAlliance.PlayerKilled(questGoon,human);Wait();
-  Check(SPT.Common.Http.RequestHandler.Calls==0&&RogueAlliance.Friendship("exUsec")==true,"temporary quest Goon is spawned and exempt too");
+  Check(SPTushonka.Common.Http.RequestHandler.Calls==0&&RogueAlliance.Friendship("exUsec")==true,"temporary quest Goon is spawned and exempt too");
   Setup();var fieldRogue=Actor("field-rogue",WildSpawnType.exUsec,true);RogueAlliance.PlayerKilled(fieldRogue,human);Wait();
-  Check(SPT.Common.Http.RequestHandler.Calls==1&&human.Profile.Trader.Standing==0.975&&RogueAlliance.Friendship("exUsec")==false,"field recruited Rogue retains standing tax and raid betrayal");
+  Check(SPTushonka.Common.Http.RequestHandler.Calls==1&&human.Profile.Trader.Standing==0.975&&RogueAlliance.Friendship("exUsec")==false,"field recruited Rogue retains standing tax and raid betrayal");
   Setup();var victim=Actor("victim",WildSpawnType.exUsec);var ambient=Actor("ambient",WildSpawnType.followerBigPipe);var recruit=Actor("recruit",WildSpawnType.exUsec,true);var ordinary=Actor("ordinary",WildSpawnType.pmcUSEC,true);
   var enemyPmc=Actor("enemy-pmc",WildSpawnType.pmcUSEC);RogueAlliance.PlayerKilled(victim,enemyPmc);Wait();
-  Check(SPT.Common.Http.RequestHandler.Calls==0&&RogueAlliance.Friendship("exUsec")==true,"AI kills never tax the player or betray alliance");
-  SPT.Common.Http.RequestHandler.LoseFirstResponse=true;RogueAlliance.PlayerKilled(victim,human);Wait();
-  Check(Math.Abs(human.Profile.Trader.Standing-0.975)<0.000001&&SPT.Common.Http.RequestHandler.Standing==0.975,"player Rogue kill deducts exactly 0.025 locally/backend");
-  Check(SPT.Common.Http.RequestHandler.Calls==2&&Logger.Errors.Count==0,"lost report response retries same receipt");
+  Check(SPTushonka.Common.Http.RequestHandler.Calls==0&&RogueAlliance.Friendship("exUsec")==true,"AI kills never tax the player or betray alliance");
+  SPTushonka.Common.Http.RequestHandler.LoseFirstResponse=true;RogueAlliance.PlayerKilled(victim,human);Wait();
+  Check(Math.Abs(human.Profile.Trader.Standing-0.975)<0.000001&&SPTushonka.Common.Http.RequestHandler.Standing==0.975,"player Rogue kill deducts exactly 0.025 locally/backend");
+  Check(SPTushonka.Common.Http.RequestHandler.Calls==2&&Logger.Errors.Count==0,"lost report response retries same receipt");
   Check(ambient.AIData.BotOwner.BotsGroup.Enemies.SetEquals(new IPlayer[]{human,recruit,ordinary}),"ambient Goons target the player and both Rogue/ordinary teammates");
   Check(!recruit.AIData.BotOwner.BotsGroup.IsEnemy(human)&&!ordinary.AIData.BotOwner.BotsGroup.IsEnemy(human),"saved/recruited teammates never turn against the player");
   Check(RogueAlliance.Friendship("exUsec")==false&&!RogueAlliance.CanRecruit("exUsec"),"betrayal disables friendship/recruitment for the raid");
-  RogueAlliance.PlayerKilled(victim,human);Wait();Check(SPT.Common.Http.RequestHandler.Calls==2,"duplicate victim death callback never reports twice");
+  RogueAlliance.PlayerKilled(victim,human);Wait();Check(SPTushonka.Common.Http.RequestHandler.Calls==2,"duplicate victim death callback never reports twice");
   var later=Actor("late-rogue",WildSpawnType.exUsec);RogueAlliance.ApplyHostility();Check(later.AIData.BotOwner.BotsGroup.IsEnemy(human)&&later.AIData.BotOwner.BotsGroup.IsEnemy(recruit),"late spawns inherit raid hostility to full squad");
-  RogueAlliance.PlayerKilled(ambient,human);Wait();Check(Math.Abs(SPT.Common.Http.RequestHandler.Standing-0.875)<0.000001,"Goon death costs 0.1 after Rogue death");
+  RogueAlliance.PlayerKilled(ambient,human);Wait();Check(Math.Abs(SPTushonka.Common.Http.RequestHandler.Standing-0.875)<0.000001,"Goon death costs 0.1 after Rogue death");
   Setup();Check(RogueAlliance.Friendship("exUsec")==true,"new raid restores eligible alliance");
-  GameplayModeAddons.Current=GameplayMode.GunsForHire;victim=Actor("other-mode",WildSpawnType.exUsec);RogueAlliance.PlayerKilled(victim,human);Wait();Check(SPT.Common.Http.RequestHandler.Calls==0,"other mode has no Rogue penalties");
+  GameplayModeAddons.Current=GameplayMode.GunsForHire;victim=Actor("other-mode",WildSpawnType.exUsec);RogueAlliance.PlayerKilled(victim,human);Wait();Check(SPTushonka.Common.Http.RequestHandler.Calls==0,"other mode has no Rogue penalties");
   Console.WriteLine("PASS: "+count+" production Rogue alliance client/death/hostility/report checks. Controlled EFT hosts.");
  }
  private static void HostileTaskRelationships(){
@@ -163,7 +202,7 @@ internal static class Checks {
    var ambient=Actor("ambient",role);var ordinary=Actor("ordinary-pmc",WildSpawnType.pmcUSEC);
    RogueAlliance.ApplyHostility();
    Check(ambient.AIData.BotOwner.BotsGroup.IsEnemy(human),"active hostile task declares ambient enemy without a betrayal kill or followers: "+role+"/"+status);
-   Check(!ordinary.AIData.BotOwner.BotsGroup.IsEnemy(human)&&SPT.Common.Http.RequestHandler.Calls==0&&human.Profile.Trader.Standing==1,
+   Check(!ordinary.AIData.BotOwner.BotsGroup.IsEnemy(human)&&SPTushonka.Common.Http.RequestHandler.Calls==0&&human.Profile.Trader.Standing==1,
     "hostile task does not alter ordinary PMC relations, standing or reports");
    var member=Actor("saved-pmc",WildSpawnType.pmcUSEC,true,true);var savedRogue=Actor("saved-rogue",WildSpawnType.exUsec,true,true);var savedGoon=Actor("saved-pipe",WildSpawnType.followerBigPipe,true,true);
    RogueAlliance.ApplyHostility();
@@ -220,4 +259,14 @@ internal static class Checks {
   }
   Setup();Check(RogueAlliance.Acceptance("pmcUSEC")==null&&RogueAlliance.CanRecruit("pmcUSEC"),"ordinary PMC policy remains outside Rogue gates");
  }
+}
+
+namespace SPTushonka.Reflection.Il2Cpp { public static class MainThread { public static void Post(Action callback) => callback(); } }
+namespace Il2CppSystem.Collections.Generic
+{
+    public class List<T> : System.Collections.Generic.List<T>
+    {
+        public List() { }
+        public List(IEnumerable<T> source) : base(source) { }
+    }
 }

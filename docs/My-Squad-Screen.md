@@ -387,6 +387,7 @@ Verified entry groups:
     - `statusReportShowCombatStatus`
 - `Follow Settings`
     - `goToDistance`
+    - `peaceMumblingChance` is the Peace Mumbling slider. It defaults to 30%. At 0% followers skip random chatter outside combat. At 100% EFT still controls the timing. Greetings, warnings and command replies keep their own rules.
 - `Combat Settings`
     - `botGrenades`
     - `enemyMarker`
@@ -395,8 +396,7 @@ Verified entry groups:
     - `statusSound`
     - `enemyRemember`
     - `scanDistance`
-    - `botTalk` sets the chance for each combat taunt or enabled peaceful mumble to play. Allied bosses retain their native combat chatter.
-    - `peaceMumbling` defaults to on. When a follower has no enemy, the game chooses when to request a random mumble. Turning this off blocks those requests. Greetings, warnings and command replies keep their own rules.
+    - `botTalk` sets the chance for each combat taunt to play. Allied bosses retain their native combat chatter.
 - `Raid Settings`
     - `teamEscape`
     - `teamEscapeUseAnyExtract`
@@ -466,6 +466,8 @@ Fresh configurations and Reset to Defaults use:
 ### Raid faction hostility setting
 
 `Faction Hostilities` is a default-on Raid setting that registers BEAR and USEC as opposing factions and registers PMCs against Scavs, Scav bosses, and their followers when bots activate. Follower groups do not accept a Scav from that faction matrix alone: the Scav must first have the player or any follower in its enemy relationship, actively target one of them, or enter through a direct aggression cause. This keeps a follower from initiating against a Scav that remains neutral to the whole squad while still reacting when the Scav is hostile to the player but has not separately targeted the follower. Scavs start neutral toward Cultists, Raiders, and Rogues; those three factions warn Scavs and can turn hostile if the warning is ignored. Partisan is excluded so his stock karma, zone, and proximity hostility logic remains authoritative. A player Scav already marked hostile by Fence karma or as free-to-kill keeps the game's existing hostility instead of being reset to neutral. Existing non-combat/quest-protected roles remain excluded. It does not make same-side PMCs hostile or bypass normal sight and hearing. The setting is disabled while a raid is active because existing bot relationships cannot be safely undone or rebuilt mid-raid.
+
+EFT controls the Shoreline gate sentries' access checks and the relationship between RUAF and the player inside Terminal. Faction Hostilities skips `sentry`, `vsRF`, `vsRFSniper`, `vsRFFight` and `civilian` on activation and reassessment. Followers still require hostile intent toward the squad before engaging these characters on their own and can retaliate when attacked. Black Division remains hostile to PMCs.
 
 When EFT reassesses two ordinary bot groups, the same hostile faction pairs remain enemies even on maps with missing hostility settings. Squad relationships, recruited Scavs, explicit allies and noncombat roles retain their own rules. A hostile relationship alone does not grant detection or permission to fire.
 

@@ -1,5 +1,6 @@
 using System;
-using System.Collections.Generic;
+using pitTeam.Utils;
+using Il2CppSystem.Collections.Generic;
 using System.Linq;
 using EFT.Trading;
 using EFT.UI;
@@ -22,7 +23,7 @@ internal static class KnightTraderVisibility
         !string.Equals(trader.Id, pitTeam.Utils.Props.KnightTrader, StringComparison.Ordinal);
 
     internal static IEnumerable<Trader> Filter(IEnumerable<Trader> traders, GameplayMode mode) =>
-        traders == null || mode == GameplayMode.Allegiance ? traders : traders.Where(trader => IsVisible(trader, mode)).ToArray();
+        traders == null || mode == GameplayMode.Allegiance ? traders : traders.Where(trader => IsVisible(trader, mode)).ToNativeList();
 
     internal static void Opened(TradingScreen value, TradingScreen.ETradingScreenTab tab)
     {
@@ -59,13 +60,13 @@ internal static class KnightTraderVisibility
 [HarmonyPatch(typeof(MerchantsList), nameof(MerchantsList.Show))]
 internal static class KnightMerchantListVisibilityPatch
 {
-    private static void Prefix(ref IEnumerable<Trader> __0, ref Trader ____currentTrader)
+    private static void Prefix(MerchantsList __instance, ref IEnumerable<Trader> __0)
     {
         var mode = GameplayModeAddons.Current;
         __0 = KnightTraderVisibility.Filter(__0, mode);
         // Native list rendering otherwise tries to reopen the remembered trader and
         // skips every card when that trader is absent from the filtered list.
-        if (!KnightTraderVisibility.IsVisible(____currentTrader, mode)) ____currentTrader = null;
+        if (!KnightTraderVisibility.IsVisible(__instance._currentTrader, mode)) __instance._currentTrader = null;
     }
 }
 

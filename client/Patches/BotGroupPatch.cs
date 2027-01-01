@@ -106,10 +106,10 @@ namespace pitTeam.Patches
                 return true;
             if (personBoss != null && group.InitialBotType == WildSpawnType.shooterBTR) return true;
 
-            if (initial && personBoss != null && IsRogueFriendlyType(group.InitialBotType) &&
-                Utils.Utils.PlayerHasKnightQuest(personBoss.realPlayer.Profile)) return true;
-            if (boss != null && initial && role.HasValue && IsRogueFriendlyType(role.Value) &&
-                Utils.Utils.PlayerHasKnightQuest(boss.realPlayer.Profile)) return true;
+            if (initial && personBoss != null &&
+                Utils.Utils.IsKnightAlly(personBoss.realPlayer.Profile, group.InitialBotType)) return true;
+            if (boss != null && initial && role.HasValue &&
+                Utils.Utils.IsKnightAlly(boss.realPlayer.Profile, role.Value)) return true;
 
             if (initial && person.Profile.Info.Side == group.Side &&
                 group.Side is EPlayerSide.Bear or EPlayerSide.Usec &&
@@ -117,7 +117,7 @@ namespace pitTeam.Patches
 
             if (boss == null || !Enemy.RequiresAcquisitionAwarenessGate(reason)) return false;
             var candidate = person as Player ?? person.AIData?.BotOwner?.GetPlayer;
-            if (candidate != null && FactionHostility.IsScavFaction(candidate) &&
+            if (candidate != null && FactionHostility.RequiresScavHostileIntent(candidate) &&
                 !FollowerCalcGoalEnemyAcquire.CandidateHasBossOrFollowerAsEnemy(boss, candidate) &&
                 !FollowerCalcGoalEnemyAcquire.CandidateHasGoalEnemyBossOrFollower(boss, candidate)) return true;
             if (reason == GroupEnemyReason.SquadShare) return false;
@@ -134,9 +134,6 @@ namespace pitTeam.Patches
             }
             return true;
         }
-
-        private static bool IsRogueFriendlyType(WildSpawnType role) =>
-            role == WildSpawnType.exUsec || (!GameplayModeAddons.IsRogueRaid && Props.BossFollowersType.Contains(role));
 
         [PatchPrefix]
         private static void Before(BotGroupHostility __instance, IPlayer __0, HostilityEvaluationResult __1, out bool __state)

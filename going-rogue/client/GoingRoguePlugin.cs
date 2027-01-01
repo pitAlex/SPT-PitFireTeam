@@ -1,4 +1,7 @@
 using BepInEx;
+using BepInEx.Unity.IL2CPP;
+using pitTeam.GoingRogue.Quests;
+using pitTeam.GoingRogue.Trading;
 using pitTeam.Modules;
 using EFT;
 using System.Linq;
@@ -11,14 +14,30 @@ using UnityEngine;
 namespace pitTeam.GoingRogue;
 
 [BepInPlugin("xyz.pit.fireteam.goingrogue", "PitFireTeam Going Rogue", "1.0.1")]
-[BepInDependency("xyz.pit.fireteam", "1.1.1")]
-[BepInDependency("xyz.drakia.bigbrain", BepInDependency.DependencyFlags.HardDependency)]
-public sealed class GoingRoguePlugin : BaseUnityPlugin
+[BepInDependency("com.sptushonka.core", "5.x")]
+[BepInDependency("xyz.pit.fireteam", ">=1.2.0")]
+[BepInDependency("xyz.drakia.bigbrain", "2.0.0")]
+public sealed class GoingRoguePlugin : BasePlugin
 {
     private Harmony harmony;
-    private float nextRefresh;
+    private GoingRogueLifecycle lifecycle;
     internal static bool CombatEnabled { get; private set; }
-    private void Awake()
+    public override void Load()
+    {
+        try
+        {
+            Register();
+            lifecycle = AddComponent<GoingRogueLifecycle>();
+            Log.LogInfo("[GoingRogue] Registered Allegiance, Knight quests and companion combat.");
+        }
+        catch
+        {
+            Shutdown();
+            throw;
+        }
+    }
+
+    private void Register()
     {
         GameplayModeAddons.Register(GameplayMode.Allegiance, HasRogueCompanions, HasGoonCompanions, exUsecFriendly: false,
             resolveSelection: RogueRaidContext.ResolveSelection,
@@ -28,13 +47,28 @@ public sealed class GoingRoguePlugin : BaseUnityPlugin
             ownsCombat: role => RogueRosterSelection.IsGoonRole(role) || ExUsecCombatExtension.OwnsCombat(role));
         GameplayModeAddons.RegisterRecruitmentPolicy(GameplayMode.Allegiance,
             RogueAlliance.Friendship, RogueAlliance.Acceptance, RogueAlliance.CanRecruit);
+        GameplayModeAddons.RegisterGoonFriendshipPolicy(GameplayMode.Allegiance, RogueAlliance.GoonsFriendly);
         GameplayModeAddons.RegisterCommandPolicy(GameplayMode.Allegiance,
             role => GoonCommandPolicy.ForRole(role, KnightSquadCoordinator.HasLocalKnight()));
         GameplayModeAddons.RegisterAdvanceOrderPolicy(GameplayMode.Allegiance, GoonPushLeadership.Evaluate);
         GameplayModeAddons.RegisterQuestCompanionProgressPolicy(GameplayMode.Allegiance, RogueAlliance.NeedsCompanion);
         GameplayModeAddons.RegisterSessionRefresh(GameplayMode.Allegiance, Trading.KnightSessionRefresh.RefreshAsync);
         harmony = new Harmony("xyz.pit.fireteam.goingrogue");
-        harmony.PatchAll(typeof(GoingRoguePlugin).Assembly);
+        foreach (var patch in new[]
+        {
+            typeof(RogueRaidContext.RaidSelectionPatch), typeof(RogueRaidContext.FollowerConversionPatch),
+            typeof(RogueRaidContext.CompanionDogtagPatch),
+            typeof(RogueAllianceDeathPatch), typeof(RogueAllianceRaidPatch), typeof(RogueWarningPatch),
+            typeof(KnightQuestCounterPatch), typeof(KnightQuestDeathPatch),
+            typeof(KnightQuestZoneStartPatch), typeof(KnightQuestZoneDisposePatch),
+            typeof(KnightMerchantListVisibilityPatch), typeof(KnightTraderStripVisibilityPatch),
+            typeof(KnightTraderSelectionVisibilityPatch), typeof(KnightTraderScreenVisibilityPatch),
+            typeof(KnightTradingScreenVisibilityPatch), typeof(KnightFollowerViewPatch),
+            typeof(KnightBossTickPatch), typeof(KnightRecruitmentPatch), typeof(KnightSingleCompanionPositionPatch),
+            typeof(KnightRecalculationPatch), typeof(KnightMemberRecalculationPatch),
+            typeof(BigPipePlannedWeaponSelectionPatch), typeof(BirdEyeFollowerTacticPatch), typeof(ExUsecFollowerTacticPatch)
+        })
+            harmony.CreateClassProcessor(patch).Patch();
         BrainManager.AddCustomLayer(typeof(KnightCombatLayer), new List<string> { "Knight" },
             KnightCombatLayer.LayerPriority, new List<WildSpawnType> { WildSpawnType.bossKnight });
         BrainManager.AddCustomLayer(typeof(BigPipeCombatLayer), new List<string> { "BigPipe" },
@@ -46,10 +80,17 @@ public sealed class GoingRoguePlugin : BaseUnityPlugin
         CompanionTeamCommands.Register(GoonTeamSplit.Available, GoonTeamSplit.SetSplit, GoonTeamSplit.Refresh);
         CombatEnabled = true;
     }
-    private void Update()
+
+    public override bool Unload()
     {
-        if (Time.time < nextRefresh) return;
-        nextRefresh = Time.time + 0.25f;
+        if (lifecycle != null) UnityEngine.Object.Destroy(lifecycle);
+        Shutdown();
+        return true;
+    }
+
+    internal static void Refresh()
+    {
+        if (!CombatEnabled) return;
         Trading.KnightTraderVisibility.RefreshMode();
         GoonCombatLayer.RefreshAll();
         ExUsecCombatExtension.RefreshAnchors();
@@ -57,7 +98,7 @@ public sealed class GoingRoguePlugin : BaseUnityPlugin
         RogueAlliance.ApplyHostility();
         RogueEnemyReports.Update();
     }
-    private void OnDestroy()
+    private void Shutdown()
     {
         CombatEnabled = false;
         GoonTeamSplit.Reset();
@@ -80,4 +121,17 @@ public sealed class GoingRoguePlugin : BaseUnityPlugin
         BossPlayers.GetFollowers().Any(follower => follower.GetBoss()?.realPlayer?.IsYourPlayer == true &&
             follower.GetBot() is BotOwner bot && !bot.IsDead &&
             pitTeam.Utils.Props.BossFollowersType.Contains(bot.Profile.Info.Settings.Role));
+}
+
+public sealed class GoingRogueLifecycle : MonoBehaviour
+{
+    private float nextRefresh;
+    public GoingRogueLifecycle(System.IntPtr pointer) : base(pointer) { }
+
+    private void Update()
+    {
+        if (Time.time < nextRefresh) return;
+        nextRefresh = Time.time + 0.25f;
+        GoingRoguePlugin.Refresh();
+    }
 }

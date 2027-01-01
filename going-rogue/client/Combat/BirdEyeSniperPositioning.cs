@@ -33,7 +33,7 @@ internal sealed class BirdEyeSniperPositioning
             common.HasActiveOrPendingHealWork() || common.HasImmediateExplosiveDanger() ||
             common.HasRecoveryPressure(1f) || owner.Memory.IsUnderFire || FollowerCombatCommon.WasHitRecently(owner, 0.75f) ||
             enemy.IsVisible && enemy.CanShoot || owner.WeaponManager.Reload?.Reloading == true ||
-            (owner.WeaponManager.ShootController as Player.FirearmController)?.IsInReloadOperation() == true ||
+            (owner.WeaponManager.ShootController?.TryCast<Player.FirearmController>())?.IsInReloadOperation() == true ||
             !owner.WeaponManager.IsWeaponReady || owner.WeaponManager.Selector?.IsChanging == true ||
             owner.WeaponManager.Grenades?.ThrowindNow == true || owner.WeaponManager.Grenades?.ReadyToThrow == true)
             return null;

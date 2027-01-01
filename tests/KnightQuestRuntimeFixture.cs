@@ -326,7 +326,7 @@ namespace EFT
     public class Settings { public WildSpawnType Role; }
     public class Info { public Settings Settings = new Settings(); }
     public class Profile { public string Id; public Info Info = new Info(); }
-    public class Health { public bool IsAlive = true; public object BodyPartEffects; }
+    public class Health { public string[] ActiveBuffsNames() => new[] { "test-buff" }; public bool IsAlive = true; public object BodyPartEffects; }
     public class Inventory { public List<string> EquippedInSlotsTemplateIds = new List<string>(); }
     public class GameWorld { public Player MainPlayer; }
     public class BotOwner { public string ProfileId; public Profile Profile; public bool IsDead; public Vector3 Position; public Player GetPlayer; }
@@ -358,6 +358,7 @@ namespace EFT.Quests
     public enum EQuestStatus { Started, AvailableForFinish, Fail }
     public class Quest
     {
+        public object Pointer => this;
         public string Id;
         public EQuestStatus QuestStatus;
         public ConditionCounterManager ConditionCountersManager = new ConditionCounterManager();
@@ -375,7 +376,7 @@ namespace EFT.Quests
         public List<TaskConditionCounter> Counters = new List<TaskConditionCounter>();
         public void Test(int value, params ConditionCheck[] checks) { foreach (var counter in Counters) Test(value, counter, checks); }
         [MethodImpl(MethodImplOptions.NoInlining)]
-        public static void Test(int valueToAdd, TaskConditionCounter counter, ConditionCheck[] checks)
+        public static void Test(int valueToAdd, TaskConditionCounter counter, Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray<ConditionCheck> checks)
         {
             if (counter.Id == KnightQuestPolicy.AFavorKills && (!checks.Any(c=>c.Type==typeof(ConditionKills) && c.Value is Hit hit && hit.Target=="Savage" && hit.Role=="bossPartisan") ||
                 !checks.Any(c=>c.Type==typeof(ConditionLocation) && string.Equals(c.Value as string,"lighthouse",StringComparison.OrdinalIgnoreCase)))) return;
@@ -393,7 +394,7 @@ namespace EFT.Quests
     {
         public Profile Profile;
         public List<Quest> Quests = new List<Quest>();
-        public object CheckHitConditionCounter(string target, List<string> equipment, object weapon, EBodyPart part, float distance, string role, int hour, object effects) => weapon == null ? null : new Hit { Target=target, Role=role };
+        public object CheckHitConditionCounter(string target, List<string> equipment, object weapon, EBodyPart part, float distance, string role, int hour, object effects, Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStringArray enemyBuffs) => !enemyBuffs.Contains("test-buff") || weapon == null ? null : new Hit { Target=target, Role=role };
     }
 }
 namespace pitTeam.Modules
@@ -405,3 +406,31 @@ namespace pitTeam.Modules
     public static class Logger { public static void LogError(string text) { throw new Exception(text); } public static void LogInfo(string text) {} }
 }
 namespace pitTeam.Patches {public static class PlayerKilledPatch {public static bool IsForwardingRosterKill;}}
+
+namespace Il2CppInterop.Runtime { public static class Il2CppType { public static Type Of<T>() => typeof(T); } }
+namespace Il2CppInterop.Runtime.InteropTypes.Arrays
+{
+    public class Il2CppReferenceArray<T> : List<T>
+    {
+        public static implicit operator Il2CppReferenceArray<T>(T[] source) => new(source);
+        public Il2CppReferenceArray(T[] source) : base(source) { }
+    }
+    public class Il2CppStringArray : List<string>
+    {
+        public static implicit operator Il2CppStringArray(string[] source) => new(source);
+        public Il2CppStringArray(string[] source) : base(source) { }
+    }
+}
+namespace Il2CppSystem.Collections.Generic { public class List<T> : System.Collections.Generic.List<T> { } }
+namespace pitTeam.Utils
+{
+    internal static class GameInterop
+    {
+        public static Il2CppSystem.Collections.Generic.List<T> ToNativeList<T>(this IEnumerable<T> items)
+        {
+            var list = new Il2CppSystem.Collections.Generic.List<T>();
+            list.AddRange(items);
+            return list;
+        }
+    }
+}

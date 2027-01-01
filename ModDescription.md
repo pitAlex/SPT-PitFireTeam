@@ -67,15 +67,16 @@ The mod is still sensitive to other mods that heavily change bot AI, grouping, p
 
 ## Installation
 
-**Required SPT version: 4.1.x (minimum 4.1.0).**
+**Required SPT version: 5.x.**
 
 **Required dependency:**
 
 - [BigBrain](https://sp-mod.com/mod/902/bigbrain)
 
-**Recommended:**
+**Recommended navigation mods**
 
-- [WAYPOINTS - EXPANDED NAVMESH](https://sp-mod.com/mod/827/waypoints-expanded-navmesh), because teammates can have a harder time navigating without expanded navmesh data.
+- **SPT 5.x** — We recommend [Pathing Fixes](https://github.com/MrFums/PathingFixes-SPT5/releases) by MrFums. It adds missing routes through rooms and outdoor areas and helps bots use unlocked doors.
+- **Older pitFireTeam releases on SPT 4.1.x** — We recommend [Waypoints – Expanded Navmesh](https://sp-mod.com/mod/827/waypoints-expanded-navmesh) by DrakiaXYZ. The author retired Waypoints for SPT 5.
 
 Extract the downloaded archive into your SPT install directory. It should add files under **BepInEx/plugins/pitFireTeam** and **SPT_Runtime/user/mods/pitFireTeam-ServerMod**.
 
@@ -739,6 +740,8 @@ If **Give Gear** stays missing afterward, keep the session logs and report it. A
 This remains a known issue. Swap Gear and Give Gear also deliberately refuse to open during real combat, healing, reloads, or other busy actions; those normal restrictions are not the same as a stuck reload.
 
 ### Movement and combat troubleshooting
+
+**Missing routes on some maps** — The game's navigation data (navmesh) can have gaps, even on open ground. You may be able to walk into a room or across a field that your followers cannot reach. On SPT 5.x, we recommend [Pathing Fixes](https://github.com/MrFums/PathingFixes-SPT5/releases) to improve coverage. If teleportation also fails, move back to a spot your followers could reach, leave some open space around you and try again.
 
 **Keep track of your followers' positions and be mindful of the terrain you lead them through.** Bots cannot reliably follow you everywhere you can go. Dense vegetation, obstacles, steep terrain, stairs and tight spaces can slow them down or prevent them from reaching you. Choose accessible routes and check that your followers have caught up before advancing into another fight.
 

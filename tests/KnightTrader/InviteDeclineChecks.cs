@@ -49,7 +49,7 @@ internal static class InviteDeclineChecks
     private static bool SystemMessage(string message)
     { system.Add(message); done.TrySetResult(); return false; }
 
-    internal static void Run(Action<bool, string> check)
+    internal static void Run(Action<bool, string> check, HttpResponseUtil response)
     {
         var harmony = new Harmony("pit.fixture.companion-invite-declines");
         var admission = typeof(FriendlyTeammateService).GetMethods().Single(method =>
@@ -62,7 +62,7 @@ internal static class InviteDeclineChecks
         try
         {
             var callback = new FriendlyTeammateMatchCallbacks(
-                (FriendlyTeammateService)RuntimeHelpers.GetUninitializedObject(typeof(FriendlyTeammateService)), null!, null!, null!,
+                (FriendlyTeammateService)RuntimeHelpers.GetUninitializedObject(typeof(FriendlyTeammateService)), null!, null!, response,
                 (NotificationSendHelper)RuntimeHelpers.GetUninitializedObject(typeof(NotificationSendHelper)),
                 (MailSendService)RuntimeHelpers.GetUninitializedObject(typeof(MailSendService)), null!);
             var session = new MongoId();
@@ -73,8 +73,10 @@ internal static class InviteDeclineChecks
                 character = new() { Id = new MongoId(), Aid = 123, Info = new() { Nickname = nickname } };
                 sender = nickname is "ordinary PMC" or "accepted" ? null : new() { Id = character.Id, Aid = 123, Info = new() { Nickname = nickname } };
                 reason = accept ? null : "localized refusal for " + nickname;
-                check(callback.SendGroupInvite("", new() { To = "123" }, session, "existing response").Result == "existing response",
-                    "native invitation route response preserved: " + nickname);
+                var wire = callback.SendGroupInvite("", new() { To = "123" }, session, "existing response").Result;
+                var pending = System.Text.Json.Nodes.JsonNode.Parse(wire)!["data"]!;
+                check(pending["requestId"] != null && pending["groupPlayer"]!["isReady"]!.GetValue<bool>() == false,
+                    "pending player shown until invitation resolves: " + nickname);
                 check(done.Task.Wait(TimeSpan.FromSeconds(5)), "delayed native reply dispatch finishes: " + nickname);
                 if (accept)
                     check(notifications.Single() is FriendlyGroupMatchInviteAccept && personal.Count == 0 && system.Count == 0,

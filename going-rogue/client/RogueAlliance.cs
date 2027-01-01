@@ -7,9 +7,9 @@ using Comfort.Common;
 using EFT;
 using EFT.Quests;
 using HarmonyLib;
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
 using pitTeam.Modules;
-using SPT.Common.Http;
+using SPTushonka.Common.Http;
 
 namespace pitTeam.GoingRogue;
 
@@ -33,14 +33,26 @@ internal static class RogueAlliance
         template?.Conditions?.TryGetValue(EQuestStatus.AvailableForFinish, out var objectives) == true &&
         HasHostileConditions(objectives);
     private static bool HasHostileConditions(IEnumerable<Condition> conditions) => conditions?.Any(condition =>
-        condition is ConditionKills kills && RogueAlliancePolicy.HostileKill("Kills", kills.savageRole) ||
-        condition is ConditionCounterCreator counter && HasHostileConditions(counter.Conditions)) == true;
+        condition?.TryCast<ConditionKills>() is { } kills && RogueAlliancePolicy.HostileKill("Kills", kills.savageRole) ||
+        condition?.TryCast<ConditionCounterCreator>() is { } counter && HasHostileConditions(counter.Conditions)) == true;
     private static int Completed => RogueAlliancePolicy.Completed(id => Profile?.QuestsData?.Any(q => q.Id == id && q.Status == EQuestStatus.Success) == true);
-    private static bool Unlocked => Profile?.TryGetTraderInfo(pitTeam.Utils.Props.KnightTrader, out var info) == true && !info.Disabled &&
-        Profile.QuestsData?.Any(q => q.Id == RogueAlliancePolicy.Quests[0] && q.Status == EQuestStatus.Success) == true;
+    private static EQuestStatus? FirstQuest
+    {
+        get
+        {
+            var profile = Profile;
+            if (profile?.TryGetTraderInfo(pitTeam.Utils.Props.KnightTrader, out var info) != true || info.Disabled) return null;
+            return profile.QuestsData?.FirstOrDefault(q => q.Id == RogueAlliancePolicy.Quests[0])?.Status;
+        }
+    }
+    private static bool Unlocked => FirstQuest == EQuestStatus.Success;
+    // Raid selection includes automatic quest companions before follower conversion.
+    private static bool RogueTruce => Unlocked || GameplayModeAddons.HasSelectedBossCompanions;
+    private static bool GoonsUnlocked => FirstQuest is EQuestStatus.Started or EQuestStatus.AvailableForFinish or EQuestStatus.Success;
+    internal static bool GoonsFriendly() => GoonsUnlocked && !betrayed && !Conflict;
     private static double Standing => Profile?.TryGetTraderInfo(pitTeam.Utils.Props.KnightTrader, out var info) == true ? info.Standing : 0d;
     internal static bool? Friendship(string role) => RogueAlliancePolicy.IsExUsec(role) ?
-        Unlocked && !Conflict && !betrayed : (bool?)null;
+        RogueTruce && !Conflict && !betrayed : (bool?)null;
     internal static float? Acceptance(string role)
     {
         if (!RogueAlliancePolicy.IsExUsec(role)) return null;
@@ -69,7 +81,7 @@ internal static class RogueAlliance
     }
     private static void Observe(GameWorld world)
     {
-        if (raid != null && raid.TryGetTarget(out var previous) && ReferenceEquals(previous, world)) return;
+        if (raid != null && raid.TryGetTarget(out var previous) && previous == world) return;
         Reset();
         raid = new WeakReference<GameWorld>(world);
     }
@@ -77,20 +89,24 @@ internal static class RogueAlliance
     {
         if (GameplayModeAddons.Current != GameplayMode.Allegiance || victim?.IsAI != true || killer?.IsYourPlayer != true ||
             victim.GameWorld?.MainPlayer?.ProfileId != killer.ProfileId ||
-            !RogueAlliancePolicy.IsAlly(victim.Profile?.Info?.Settings?.Role.ToString()) || !Unlocked) return;
+            !RogueAlliancePolicy.IsAlly(victim.Profile?.Info?.Settings?.Role.ToString())) return;
+        string role = victim.Profile.Info.Settings.Role.ToString();
+        bool standingUnlocked = Unlocked;
+        if (!standingUnlocked && !(RogueAlliancePolicy.IsGoon(role) ? GoonsUnlocked : GameplayModeAddons.HasSelectedBossCompanions)) return;
         Observe(victim.GameWorld);
         var follower = BossPlayers.GetFollowerByProfileId(victim.ProfileId);
         if (follower != null && (follower.HasPersistentProgress || RogueAlliancePolicy.IsGoon(victim.Profile.Info.Settings.Role.ToString()))) return;
         if (!Deaths.Add(victim.ProfileId)) return;
         betrayed = true;
         ApplyHostility();
+        // Only the raid truce starts at acceptance. Standing penalties still require hand-in.
+        if (!standingUnlocked) return;
         // Reuse native client trader publication, but persist/deduplicate on the server.
-        string role = victim.Profile.Info.Settings.Role.ToString();
-        string report = new JObject { ["raidId"] = raidId, ["victimId"] = victim.ProfileId, ["role"] = role }.ToString();
+        string report = new JsonObject { ["raidId"] = raidId, ["victimId"] = victim.ProfileId, ["role"] = role }.ToString();
         var targetProfile = killer.Profile;
         if (targetProfile.TryGetTraderInfo(pitTeam.Utils.Props.KnightTrader, out var local))
             local.SetStanding(RogueAlliancePolicy.AfterPenalty(local.Standing, role));
-        var context = SynchronizationContext.Current;
+
         int revision = ++reportRevision;
         Task previous;
         var finished = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -104,14 +120,14 @@ internal static class RogueAlliance
                 {
                     try
                     {
-                        var response = JObject.Parse(RequestHandler.PostJson("/singleplayer/going-rogue/knight/standing", report));
+                        var response = JsonNode.Parse(RequestHandler.PostJson("/singleplayer/going-rogue/knight/standing", report));
                         if ((int?)response["err"] != 0 || response["data"]?["standing"] == null)
                             throw new InvalidOperationException("Knight standing report was not acknowledged.");
                         double confirmed = (double)response["data"]["standing"];
-                        context?.Post(_ => {
+                        SPTushonka.Reflection.Il2Cpp.MainThread.Post(() => {
                             if (revision == reportRevision && targetProfile.TryGetTraderInfo(pitTeam.Utils.Props.KnightTrader, out var info))
                                 info.SetStanding(confirmed);
-                        }, null);
+                        });
                         Logger.LogInfo($"[RogueAlliance] Player kill role={role} penalty={RogueAlliancePolicy.Penalty(role)} standing={confirmed} raidHostile=true");
                         return;
                     }
@@ -136,14 +152,14 @@ internal static class RogueAlliance
             var bot = person?.AIData?.BotOwner;
             if (bot == null || bot.IsDead || BossPlayers.IsFollower(bot) || bot.BotsGroup == null ||
                 !RogueAlliancePolicy.IsAlly(bot.Profile?.Info?.Settings?.Role.ToString())) continue;
-            if (!bot.BotsGroup.IsEnemy((IPlayer)human) && bot.BotsGroup.AddEnemy((IPlayer)human, EBotEnemyCause.addPlayer))
+            if (!bot.BotsGroup.IsEnemy((IPlayer)human) && bot.BotsGroup.AddEnemy((IPlayer)human, GroupEnemyReason.Retaliation))
                 Logger.LogInfo($"[RogueAlliance] Ambient enemy admitted: bot={person.ProfileId} role={bot.Profile.Info.Settings.Role} player={human.ProfileId} reason={(betrayed ? "betrayal" : "hostileTask")}");
             foreach (var follower in BossPlayers.GetFollowersByBoss(human.ProfileId))
             {
                 var member = follower?.GetBot();
                 if (member == null || member.IsDead || member.GetPlayer == null) continue;
-                if (!bot.BotsGroup.IsEnemy((IPlayer)member.GetPlayer)) bot.BotsGroup.AddEnemy((IPlayer)member.GetPlayer, EBotEnemyCause.addPlayerToBoss);
-                if (member.BotsGroup?.IsEnemy((IPlayer)person) == false) member.BotsGroup.AddEnemy((IPlayer)person, EBotEnemyCause.addPlayerToBoss);
+                if (!bot.BotsGroup.IsEnemy((IPlayer)member.GetPlayer)) bot.BotsGroup.AddEnemy((IPlayer)member.GetPlayer, GroupEnemyReason.Retaliation);
+                if (member.BotsGroup?.IsEnemy((IPlayer)person) == false) member.BotsGroup.AddEnemy((IPlayer)person, GroupEnemyReason.Retaliation);
             }
         }
     }

@@ -1671,17 +1671,8 @@ namespace pitTeam.Components
                 return false;
             }
 
-            if (role.HasValue)
-            {
-                List<WildSpawnType> protectedBossAllies = Props.BossFollowersType.ToList();
-                protectedBossAllies.Add(WildSpawnType.exUsec);
-                if (protectedBossAllies.Contains(role.Value) &&
-                    !alreadyHostile &&
-                    Utils.Utils.PlayerHasKnightQuest(realPlayer.Profile))
-                {
-                    return false;
-                }
-            }
+            if (role.HasValue && !alreadyHostile && Utils.Utils.IsKnightAlly(realPlayer.Profile, role.Value))
+                return false;
 
             return true;
         }

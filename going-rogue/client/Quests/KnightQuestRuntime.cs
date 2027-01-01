@@ -4,6 +4,9 @@ using System.Linq;
 using Comfort.Common;
 using EFT;
 using EFT.Quests;
+using Il2CppInterop.Runtime;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
+using pitTeam.Utils;
 using HarmonyLib;
 using pitTeam.Modules;
 using UnityEngine;
@@ -80,7 +83,7 @@ internal static class KnightQuestRuntime
         var player = LocalPlayer;
         var owner = player?.QuestController;
         // Never alter AI quest books or non-local profiles that happen to contain these IDs.
-        if (owner?.Quests == null || !owner.Quests.Any(q => ReferenceEquals(q, counter.Conditional))) return false;
+        if (owner?.Quests == null || !owner.Quests.Any(q => q.Pointer == counter.Conditional?.Pointer)) return false;
         ObserveRaid(player.GameWorld);
         bool badge = id == KnightQuestPolicy.BadgeBanditKills || id == KnightQuestPolicy.BadgeBanditFailure;
         bool birdeye = id == KnightQuestPolicy.EnemySpottedKills || id == KnightQuestPolicy.EnemySpottedFailure ||
@@ -107,7 +110,8 @@ internal static class KnightQuestRuntime
         internal Player Player;
         internal Player Victim;
         internal Player Killer;
-        internal List<string> Zones;
+        internal Il2CppSystem.Collections.Generic.List<string> Zones;
+        internal Il2CppStringArray EnemyBuffs;
         internal bool KnightDied;
         internal bool GoonDied;
         internal bool BirdeyeDied;
@@ -135,7 +139,8 @@ internal static class KnightQuestRuntime
             GoonDied = died, KnightDied = died && knight.Profile.Info.Settings.Role == WildSpawnType.bossKnight,
             BirdeyeDied = died && knight.Profile.Info.Settings.Role == WildSpawnType.followerBirdEye,
             PipeDied = died && knight.Profile.Info.Settings.Role == WildSpawnType.followerBigPipe,
-            Zones = new List<string>(victim.TriggerZones ?? new List<string>()) };
+            EnemyBuffs = victim.HealthController?.ActiveBuffsNames() ?? Array.Empty<string>(),
+            Zones = victim.TriggerZones?.ToNativeList() ?? new() };
     }
 
     internal static void CompleteDeath(DeathInput input, EFT.Ballistics.DamageInfo damage, EBodyPart bodyPart)
@@ -170,16 +175,16 @@ internal static class KnightQuestRuntime
                     victim.Side == EPlayerSide.Savage ? "Savage" : birdeyeQuest ? "AnyPmc" : "Any";
                 var hit = controller.CheckHitConditionCounter(target, victim.Inventory.EquippedInSlotsTemplateIds,
                     damage.Weapon, bodyPart, Vector3.Distance(killer.Position, victim.Position),
-                    victim.Profile.Info.Settings.Role.ToString(), victim.CurrentHour, victim.HealthController?.BodyPartEffects);
+                    victim.Profile.Info.Settings.Role.ToString(), victim.CurrentHour, victim.HealthController?.BodyPartEffects, input.EnemyBuffs);
                 if (hit == null) continue;
                 forwardingKnightKill = true;
                 forwardedCounter = quest.Id == KnightQuestPolicy.AFavor ? KnightQuestPolicy.AFavorKills :
                     quest.Id == KnightQuestPolicy.OffLimits ? KnightQuestPolicy.OffLimitsKills :
                     birdeyeQuest ? KnightQuestPolicy.EnemySpottedKills : quest.Id == KnightQuestPolicy.MyLand ? KnightQuestPolicy.MyLandKills : KnightQuestPolicy.BadgeBanditKills;
                 quest.ConditionCountersManager.Test(1,
-                    new ConditionCheck(typeof(ConditionKills)).Test(hit),
-                    new ConditionCheck(typeof(ConditionLocation)).Test(killer.Location),
-                    new ConditionCheck(typeof(ConditionInZone)).Test(input.Zones));
+                    new ConditionCheck(Il2CppType.Of<ConditionKills>()).Test(hit),
+                    new ConditionCheck(Il2CppType.Of<ConditionLocation>()).Test(killer.Location),
+                    new ConditionCheck(Il2CppType.Of<ConditionInZone>()).Test(input.Zones));
             }
         }
         catch (Exception ex) { pitTeam.Modules.Logger.LogError("[GoingRogueQuests] Companion death/kill processing failed: " + ex); }
@@ -187,7 +192,7 @@ internal static class KnightQuestRuntime
     }
 }
 
-[HarmonyPatch(typeof(ConditionCounterManager), nameof(ConditionCounterManager.Test), new[] { typeof(int), typeof(TaskConditionCounter), typeof(ConditionCheck[]) })]
+[HarmonyPatch(typeof(ConditionCounterManager), nameof(ConditionCounterManager.Test), new[] { typeof(int), typeof(TaskConditionCounter), typeof(Il2CppReferenceArray<ConditionCheck>) })]
 internal static class KnightQuestCounterPatch
 {
     private static bool Prefix(TaskConditionCounter counter)

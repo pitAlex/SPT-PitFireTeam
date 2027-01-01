@@ -27,11 +27,10 @@ namespace pitTeam.Modules
                 if (FollowerForcedPhraseGate.TryGetArmedPhrase(owner, out var armed))
                     return armed != EPhraseTrigger.MumblePhrase && armed != EPhraseTrigger.OnMutter;
 
-                bool enabled = pitFireTeam.peaceMumbling.Value;
-                int chance = pitFireTeam.botTalk.Value;
-                bool blocked = !enabled || owner.BotTalk?.IsSilenced == true ||
+                int chance = pitFireTeam.peaceMumblingChance.Value;
+                bool blocked = owner.BotTalk?.IsSilenced == true ||
                     ShouldBlockForConfiguredFrequency(chance);
-                Logger.LogInfo($"[PeaceMumbling] follower='{owner.Profile?.Nickname}' phrase={phrase} enabled={enabled} chance={chance} allowed={!blocked}");
+                Logger.LogInfo($"[PeaceMumbling] follower='{owner.Profile?.Nickname}' phrase={phrase} chance={chance} allowed={!blocked}");
                 return blocked;
             }
 

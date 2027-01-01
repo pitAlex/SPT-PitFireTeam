@@ -1,6 +1,7 @@
 using DrakiaXYZ.BigBrain.Brains;
 using EFT;
 using pitTeam.Modules;
+using pitTeam.Utils;
 using System;
 
 namespace pitTeam.BigBrain.Actions
@@ -44,7 +45,8 @@ namespace pitTeam.BigBrain.Actions
             // Native go-to-point updates can overwrite sprint. The admitted aggressor policy
             // owns the final run/walk choice only for its explicitly marked point decisions.
             baseLogic.UpdateNodeByBrain(GetData<CoreActionResultGoToPoint>(data));
-            run = run && BotOwner.Memory?.GoalEnemy is { } enemy && FollowerEnemyTracking.Distance(enemy) > 30f;
+            var enemy = BotOwner.Memory?.GoalEnemy;
+            run = run && enemy != null && FollowerEnemyTracking.Distance(enemy) > 30f;
             run = run && BotOwner.CanSprintPlayer && BotOwner.Mover?.NoSprint != true;
             if (run)
             {
@@ -52,8 +54,16 @@ namespace pitTeam.BigBrain.Actions
                 SetCombatSprint(true);
                 BotOwner.SetPose(1f);
             }
-
             else SetCombatSprint(false);
+
+            // A shared report can supply the route without a personal sighting.
+            // Leave EFT free to watch a personally known target while moving diagonally.
+            if (BotOwner.Mover == null || Enemy.HasPersonalContactRecord(enemy)) return;
+            var door = BotOwner.DoorOpener;
+            if (door?.Interacting == true ||
+                (door?.HaveDoorToOpen == true && BotOwner.Mover.CurrentState == EBotMoverState.NearDoor)) return;
+
+            CombatAttackMoveLook.LookAlongMovementOrLevel(BotOwner);
         }
 
         private static bool ShouldRunToPoint(CustomLayer.ActionData data)

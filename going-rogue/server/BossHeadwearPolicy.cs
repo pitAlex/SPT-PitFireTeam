@@ -25,7 +25,7 @@ public sealed class BossHeadwearPolicy(BotTable bots, BotConfig config, BotInven
         return role is "bossknight" or "followerbigpipe" or "followerbirdeye" &&
             profile.Inventory?.Equipment is { } root && profile.Inventory.Items?.Any(item =>
                 item.ParentId == root.ToString() && item.SlotId == nameof(EquipmentSlots.Headwear) &&
-                item.Template == ItemTpl.HEADWEAR_JACKOLANTERN_TACTICAL_PUMPKIN_HELMET) == true;
+                item.Template == ItemTpl.HELMET_JACKOLANTERN_TACTICAL_PUMPKIN) == true;
     }
 
     public void Ensure(BotBase profile)
@@ -51,7 +51,9 @@ public sealed class BossHeadwearPolicy(BotTable bots, BotConfig config, BotInven
         var items = inventory.Items!;
         string root = inventory.Equipment!.Value.ToString();
         var pumpkin = items.Single(item => item.ParentId == root && item.SlotId == nameof(EquipmentSlots.Headwear));
-        var removed = itemHelper.FindAndReturnChildrenByAssort(pumpkin.Id, items).Select(item => item.Id).ToHashSet();
+        var children = items.Where(item => item.ParentId != null).GroupBy(item => item.ParentId!)
+            .ToDictionary(group => group.Key, group => group.ToList());
+        var removed = itemHelper.FindAndReturnChildrenByAssort(pumpkin.Id, children).Select(item => item.Id).ToHashSet();
         removed.Add(pumpkin.Id);
         items.RemoveAll(item => removed.Contains(item.Id));
         string role = profile.Info!.Settings!.Role!.ToLowerInvariant();
@@ -61,7 +63,7 @@ public sealed class BossHeadwearPolicy(BotTable bots, BotConfig config, BotInven
         {
             if (items.Any(item => item.ParentId == root && item.SlotId == slot.ToString()) ||
                 native.BotInventory?.Equipment?.TryGetValue(slot, out var pool) != true || pool == null) continue;
-            pool.Remove(ItemTpl.HEADWEAR_JACKOLANTERN_TACTICAL_PUMPKIN_HELMET);
+            pool.Remove(ItemTpl.HELMET_JACKOLANTERN_TACTICAL_PUMPKIN);
             generate(new GenerateEquipmentProperties
             {
                 BotId = botId, RootEquipmentSlot = slot, RootEquipmentPool = pool,

@@ -16,6 +16,7 @@ internal sealed class KnightSquadCoordinator : IDisposable
     private static readonly Dictionary<BotOwner, KnightSquadCoordinator> Owners = new();
     private readonly BotOwner owner;
     private readonly BossKnight boss;
+    private readonly System.Action positionsRecalculated;
     private readonly Dictionary<BotOwner, Vector3> previousPositions;
     private readonly Dictionary<BotOwner, FollowerCombatCommon> contacts = new();
     private float nextRefresh;
@@ -31,15 +32,20 @@ internal sealed class KnightSquadCoordinator : IDisposable
     private readonly Dictionary<BotOwner, int> pendingDirectives = new();
     private int nextDirective;
     internal readonly List<BotOwner> Members = new();
+    internal readonly Il2CppSystem.Collections.Generic.List<IBotOwner> NativeMembers = new();
 
     internal KnightSquadCoordinator(BotOwner knight)
     {
         owner = knight;
-        boss = (BossKnight)knight.Boss.BossLogic;
-        previousPositions = new Dictionary<BotOwner, Vector3>(boss.FollowersPositions);
+        boss = knight.Boss.BossLogic.Cast<BossKnight>();
+        previousPositions = new Dictionary<BotOwner, Vector3>();
+        foreach (var pair in boss.FollowersPositions)
+            if (pair.Key?.TryCast<BotOwner>() is { } member)
+                previousPositions[member] = pair.Value;
         boss.FollowersPositions.Clear();
         Owners[knight] = this;
-        boss.OnPositionsRecalculated += OnPositionsRecalculated;
+        positionsRecalculated = OnPositionsRecalculated;
+        boss.OnPositionsRecalculated += positionsRecalculated;
     }
 
     internal static bool TryGet(BotOwner knight, out KnightSquadCoordinator coordinator)
@@ -143,7 +149,9 @@ internal sealed class KnightSquadCoordinator : IDisposable
             boss._shooterPosGood.Remove(removed.Id);
         }
         Members.Clear();
+        NativeMembers.Clear();
         Members.AddRange(members);
+        foreach (var member in members) NativeMembers.Add(member);
         foreach (var member in Members)
         {
             if (!contacts.ContainsKey(member)) contacts[member] = new FollowerCombatCommon(member);
@@ -203,7 +211,7 @@ internal sealed class KnightSquadCoordinator : IDisposable
 
     public void Dispose()
     {
-        boss.OnPositionsRecalculated -= OnPositionsRecalculated;
+        boss.OnPositionsRecalculated -= positionsRecalculated;
         foreach (var member in Members)
         {
             GoonPushLeadership.Complete(member);
@@ -211,9 +219,10 @@ internal sealed class KnightSquadCoordinator : IDisposable
             boss._shooterPosGood.Remove(member.Id);
         }
         foreach (var old in previousPositions)
-            if (old.Key != null && !old.Key.IsDead && ReferenceEquals(old.Key.BotFollower?.BossToFollow, owner.Boss))
+            if (old.Key != null && !old.Key.IsDead && owner.Boss != null && old.Key.BotFollower?.BossToFollow?.Pointer == owner.Boss.Pointer)
                 boss.FollowersPositions[old.Key] = old.Value;
         Members.Clear();
+        NativeMembers.Clear();
         contacts.Clear();
         orders.Clear();
         pendingDirectives.Clear();

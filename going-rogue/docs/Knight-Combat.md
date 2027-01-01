@@ -10,6 +10,10 @@ The original `BossKnightLayersStrategy` remains installed. A bot-local `GoonLaye
 
 `KnightCombatLayer` hosts Core's combat driver with an injected `KnightCombatLogic` and action factory. The driver supplies combat activity, tracking, command routing, post-combat handoff and recorder publication. Knight's default objective runs one addon selector; it does not run a second Rifleman selector. Higher-priority danger/maintenance interrupts execution while the addon preserves the existing command objective. Final release resets it and removes native event subscriptions. Cleanup attempts each stage independently so a reset failure cannot skip layer restoration.
 
+Knight retains the original event sources and native delegates until release. Cleanup can run after EFT has cleared the bot owner's medical and player references. Partial setup also releases any handlers already installed.
+
+The addon remembers local Goon companions by profile ID for the raid, including during death cleanup. The leader's PMC side can cause EFT to write death information to a dogtag that a native Goon kit lacks. Only these companions with an empty dogtag slot skip that write. Existing tags and other players use EFT's normal handling.
+
 Core supplies the internal driver factories, friend-assembly access, shared support planner, boss tick guard and generic saved-spawn preflight/readiness/rollback. Character selection and the combat-readiness acknowledgement remain in the addon. Core has no assembly reference to Going Rogue. Other combat brains retain their normal driver lifecycle.
 
 ## Decisions and actions

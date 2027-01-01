@@ -20,10 +20,10 @@ public record GoingRogueMetadata : IModMetadata
     public string Author { get; init; } = "PitAlex";
     public List<string>? Contributors { get; init; }
     public Version Version { get; init; } = new("1.0.1");
-    public Range SptVersion { get; init; } = new("~4.1.0");
+    public Range SptVersion { get; init; } = new("5.x");
     public bool HasPrepatcher { get; init; }
     public List<string>? Incompatibilities { get; init; }
-    public Dictionary<string, Range>? ModDependencies { get; init; } = new() { ["xyz.pit.fireteam"] = new(">=1.1.1") };
+    public Dictionary<string, Range>? ModDependencies { get; init; } = new() { ["xyz.pit.fireteam"] = new(">=1.2.0") };
     public string? Url { get; init; }
     public string License { get; init; } = "MIT";
 }

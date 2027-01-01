@@ -4,6 +4,8 @@ Core owns [Allegiance encounters](../../docs/Allegiance.md), recruitment convers
 
 ## Progression and recruitment
 
+Accepting *Who let the dogs out?* (Competition) makes naturally spawned Knight, Big Pipe and Birdeye friendly to the player and squad. The truce remains active while the quest is ready to turn in and after hand-in. It requires an enabled Knight trader and is suspended by hostile tasks or betrayal. Killing an ambient Goon during the quest breaks the truce for that raid. Standing penalties begin after hand-in. This friendship does not enable field recruitment of Goons.
+
 The player is an ally. Existing PMC/Scav roster members keep their profiles and roles. Deploying with a Goon prevents friendly PMC encounter selection. Rogue-only accompaniment instead adds one 15% relative reduction to PMC encounter chances, regardless of Rogue count. This temporary squad modifier adds to actual kill penalties without creating a saved kill entry. Scav chances are unaffected by accompaniment.
 
 Handing in Competition unlocks exUsec friendship, including grouped Rogues and raids without the Goons. Rogue friendship is independent of the ambient solo-PMC/Scav population cap and recruitment acceptance. Recruitment requires native Success on all seven Knight quests and standing of at least 1.0. Ready-to-hand-in, failed or missing quests do not satisfy that gate. Without a Goon escort, base acceptance is 50% at standing 1.0, increasing linearly to 70% at 2.0 and remaining capped at 70% above that. Existing timed recruitment penalties reduce this unescorted chance. Levels, Fence reputation and donation bonuses do not replace it.
@@ -12,7 +14,9 @@ A living, active Knight, Big Pipe or Birdeye registered to this human guarantees
 
 Rogue recruitment and deployment require Knight standing >=1.0. Invited Big Pipe and Birdeye require >=0.5, while unlocked Knight has no additional standing minimum. Unlocks and availability are separate: low standing never deletes an existing member. The server rechecks invitation, auto-join, saved-kit preparation and actual spawn. Temporary quest companions retain quest-specific admission rather than the saved-member standing threshold, but all obey the hostile-task restriction.
 
-After Competition Success, allied Rogue groups exclude the local player from native warning-zone intruder targets. This works without invited Goons and independently of recruitment standing. Suspended alliances, other gameplay modes and non-Rogue warning groups retain their native behavior. Other intruders are not filtered.
+Before hand-in, deploying with any Goon grants exUsec friendship for that raid on any map. The raid selection includes automatic quest companions before follower registration. This does not unlock recruitment or standing penalties early. Killing an allied Rogue breaks the truce for the raid.
+
+Allied Rogue groups exclude the local player from native warning-zone intruder targets during either form of friendship. Suspended alliances, other gameplay modes and non-Rogue warning groups retain their native behavior. Other intruders are not filtered.
 
 Rogues with a taken stationary weapon, an assigned weapon they are moving to take, or a stationary weapon in their hands refuse recruitment with Negative. This check precedes acceptance rolls and is repeated before deferred conversion. Friendly interaction cannot pull a guard away from his job.
 

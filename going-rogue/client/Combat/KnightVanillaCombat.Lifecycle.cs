@@ -7,7 +7,6 @@ namespace pitTeam.GoingRogue.Combat
     internal sealed partial class KnightVanillaCombat
     {
         private FollowerCombatCommon common;
-        private bool subscribed;
         private int positionRevision;
         internal BotLogicDecision? LastSelectedDecision { get; set; }
         internal float RetryUntil { get; private set; }
@@ -19,10 +18,14 @@ namespace pitTeam.GoingRogue.Combat
         internal void Begin(FollowerCombatCommon context)
         {
             common = context;
-            if (!subscribed)
+            if (detachHandlers.Count == 0)
             {
-                Subscribe();
-                subscribed = true;
+                try { Subscribe(); }
+                catch
+                {
+                    Unsubscribe();
+                    throw;
+                }
             }
             _enterFightLayerTime = Time.time;
             _badCovers = 0;
@@ -32,8 +35,7 @@ namespace pitTeam.GoingRogue.Combat
 
         public override void Dispose()
         {
-            if (subscribed) Unsubscribe();
-            subscribed = false;
+            Unsubscribe();
             _enterFightLayerTime = -1000f;
             _pointOfSearch = null;
             LastSelectedDecision = null;

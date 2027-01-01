@@ -13,9 +13,9 @@ namespace pitTeam.GoingRogue.Combat
         internal override FollowerCombatLogicBase CreateLogic(BotOwner owner) => new KnightCombatLogic(owner);
         internal override bool InitializeRole()
         {
-            if (BotOwner.Brain.BaseBrain is not BossKnightLayersStrategy strategy || BotOwner.Boss == null) return false;
+            if (BotOwner.Brain.BaseBrain?.TryCast<BossKnightLayersStrategy>() is not { } strategy || BotOwner.Boss == null) return false;
             if (BotOwner.Boss.BossLogic == null) BotOwner.Boss.Activate();
-            if (BotOwner.Boss.BossLogic is not BossKnight nativeBoss) return false;
+            if (BotOwner.Boss.BossLogic?.TryCast<BossKnight>() is not { } nativeBoss) return false;
             BotOwner.Boss.IamBoss = true; strategy._fightLayer.SetBossData(nativeBoss);
             coordinator = new KnightSquadCoordinator(BotOwner);
             return true;

@@ -4,6 +4,5 @@
     <Compile Include="../../going-rogue/client/Quests/KnightQuestZones.cs" Link="KnightQuestZones.cs" />
     <Compile Include="../../going-rogue/shared/KnightQuestPolicy.cs" Link="KnightQuestPolicy.cs" />
     <EmbeddedResource Include="../../going-rogue/client/Resources/quests/FriendlyPMC_Zones.json" LogicalName="pitFireTeam.GoingRogue.Resources.quests.FriendlyPMC_Zones.json" />
-    <Reference Include="Newtonsoft.Json"><HintPath>../../client/libs4.1/Newtonsoft.Json.dll</HintPath></Reference>
   </ItemGroup>
 </Project>

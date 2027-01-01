@@ -23,7 +23,8 @@ $sniperMethods = @(
 ) | ForEach-Object { Get-ArrivalMethod $sniperSource $_ }
 $commonMethods = @(
     'TryCreateLocalFiringPositionAdjustment', 'TryCreateAssignedFiringPositionDecision', 'TryPlanAssignedFiringPositionDecision', 'TryFindSupportFiringPosition',
-    'IsWithinLocalFiringPositionRadius', 'EndLocalFiringPositionAdjustment'
+    'IsWithinLocalFiringPositionRadius', 'EndLocalFiringPositionAdjustment',
+    'WithinMarksmanRange', 'MarksmanPositionPenalty', 'IsSupportPositionBehindBossLine'
 ) | ForEach-Object { Get-ArrivalMethod $commonSource $_ }
 $harness = @'
 #nullable enable
@@ -51,6 +52,7 @@ namespace UnityEngine {
         public float sqrMagnitude=>x*x+y*y+z*z;
         public void Normalize(){float m=(float)Math.Sqrt(sqrMagnitude);x/=m;y/=m;z/=m;}
         public static float Distance(Vector3 a,Vector3 b)=>(float)Math.Sqrt((a-b).sqrMagnitude);
+        public static float Dot(Vector3 a,Vector3 b)=>a.x*b.x+a.y*b.y+a.z*b.z;
         public static Vector3 operator -(Vector3 a,Vector3 b)=>new Vector3(a.x-b.x,a.y-b.y,a.z-b.z);
         public static Vector3 operator +(Vector3 a,Vector3 b)=>new Vector3(a.x+b.x,a.y+b.y,a.z+b.z);
         public static Vector3 operator *(Vector3 a,float b)=>new Vector3(a.x*b,a.y*b,a.z*b);
@@ -93,7 +95,12 @@ public static class FollowerCombatCommon {
 namespace Utils { public static class Utils {
     public static bool Complete=true,Lane=true; public static float NavDistance=10f;
     public static bool TryGetCompletePathDistance(Vector3 a,Vector3 b,out float distance){distance=NavDistance;return Complete;}
-    public static bool CanShootToTarget(ShootToPoint s,Vector3 p,int mask,bool a)=>Lane;
+    public static Vector3? OnlyLane;
+    public static bool CanShootToTarget(ShootToPoint s,Vector3 p,int mask,bool a){
+        if(!OnlyLane.HasValue) return Lane;
+        var delta=p-OnlyLane.Value;
+        return Lane && delta.x*delta.x+delta.z*delta.z<0.25f;
+    }
 } }
 public class PhaseStub { public void Clear(){} public void BeginTravel(){} }
 public class ArrivalCommon {
@@ -108,15 +115,24 @@ public class ArrivalCommon {
     private static bool IsFinite(float v)=>!float.IsNaN(v)&&!float.IsInfinity(v);
     private static bool IsFinite(Vector3 v)=>IsFinite(v.x)&&IsFinite(v.y)&&IsFinite(v.z);
     private static Vector3 GetEnemyAnchor(EnemyInfo e)=>e.Anchor;
-    private Vector3 GetBossPosition()=>new Vector3(-70,0,0);
+    public Vector3 Boss=new Vector3(-70,0,0);
+    private Vector3 GetBossPosition()=>Boss;
+    private Dictionary<string,Vector3>? marksmanOrigins;
+    public float Aggression=0.4f;
+    private float GetAggression01()=>Aggression;
+    public bool Range(float from,float to,string id="target") =>
+        WithinMarksmanRange(id,new Vector3(from,0,0),new Vector3(to,0,0),Vector3.zero);
+    public bool Search(out Vector3 point,bool order=false,int pass=0) =>
+        TryFindSupportFiringPosition(botOwner.Memory.GoalEnemy,botOwner.Memory.GoalEnemy.Anchor,
+            !order,true,true,true,90f,out point,commandSupport:order,searchPass:pass);
     private void SetCoverTactic(BotsGroup.BotCurrentTactic t){}
     private bool TrySelectSupportFiringPositionMove(Vector3 enemy,Vector3 point,string reason,out BotLogicDecision action,out string moveReason){action=BotLogicDecision.goToPoint;moveReason=reason;return true;}
     private void AddBattlefieldFiringCandidates(List<Vector3> c,Vector3 a,Vector3 b,Vector3 e,Vector3 d,Vector3 s){}
     private bool IsBlockedTacticalPoint(Vector3 c)=>Blocked;
-    private bool IsMarksmanFiringPositionAllowed(EnemyInfo e,Vector3 c)=>!WrongPolicy;
+    private bool IsMarksmanFiringPositionAllowed(EnemyInfo e,Vector3 c)=>!WrongPolicy &&
+        WithinMarksmanRange(e.ProfileId,botOwner.Position,c,e.Anchor);
     private bool IsMarksmanFiringPositionAllowedForIntent(EnemyInfo e,Vector3 c,bool commandSupport=false)=>IsMarksmanFiringPositionAllowed(e,c);
     private bool IsMarksmanSupportSeparatedFromBoss(Vector3 c)=>Separated;
-    private bool IsSupportPositionBehindBossLine(Vector3 c,Vector3 b,Vector3 e)=>true;
     private bool IsSupportPositionSafeFromAlternateThreats(Vector3 c,string id,bool strict)=>!AlternateThreat;
     private bool IsBossFireLaneMovementRisk(Vector3 c,Vector3 e,bool includePath)=>false;
     private AICoreActionEnd EndTacticalPointIfStalled()=>new AICoreActionEnd("stalled",Stalled);
@@ -184,7 +200,39 @@ public static class MarksmanArrivalChecks {
     private static Decision Travel(bool auto=false)=>new Decision(auto?BotLogicDecision.goToPointTactical:BotLogicDecision.runToCover,auto?"sniper.closeSearch":"sniper.reposition.run");
     private static Decision SelectPrepared(ArrivalSniper h){var d=h.CombatCommon.Next!;h.DecisionChanged(null,d);return d;}
     private static Decision ReachAdjustment(ArrivalSniper h,Decision adjust){h.BotOwner.Position=h.BotOwner.GoToSomePointData.Point;h.End(adjust);return SelectPrepared(h);}
+    private static void RangeAndLaneChecks(){
+        foreach(var pair in new[]{(150f,125f,true),(80f,65f,true),(50f,40f,true),(40f,20f,false),(100f,30f,false),
+                                  (40f,30f,true),(40f,29.9f,false),(25f,28f,true),(25f,24f,false)})
+            Check(Fresh().CombatCommon.Range(pair.Item1,pair.Item2)==pair.Item3,"Range_"+pair.Item1+"_"+pair.Item2);
+        var c=Fresh().CombatCommon;
+        Check(c.Range(100,80)&&c.Range(80,68)&&!c.Range(68,60),"RepeatedMovesCannotWalkIntoEnemy");
+        Check(c.Range(68,60,"other")&&!c.Range(68,60),"SwitchingTargetsPreservesEachOrigin");
+        c.Aggression=0; Check(!c.Range(100,70),"LowAggressionRetainsMoreRange");
+        c.Aggression=1; Check(c.Range(100,70)&&!c.Range(100,30),"HighAggressionStillHasStandoff");
+
+        // Shoreline contact report and recorded positions. Only the player's marked lane is open.
+        c=Fresh().CombatCommon;
+        c.Boss=new Vector3(96.579765f,-31.186483f,-229.28331f);
+        c.botOwner.Position=new Vector3(83.8382f,-30.637133f,-229.96501f);
+        c.botOwner.Memory.GoalEnemy.Anchor=new Vector3(132.88986f,-37.800037f,-241.79726f);
+        Utils.Utils.OnlyLane=new Vector3(94.00253f,-30.193502f,-237.14789f);
+        NavMesh.PinnedPoint=null;
+        Check(c.Search(out var lane,true)&&c.Search(out _),"OrderedAndAutonomousFindShorelineLateralLane");
+        var delta=lane-Utils.Utils.OnlyLane.Value;delta.y=0;
+        Check(delta.sqrMagnitude<0.35f*0.35f,"LateralLaneWithin35cmHorizontally");
+        Utils.Utils.OnlyLane=new Vector3(99.416f,-31.186483f,-230.261f);
+        Check(c.Search(out _)&&c.Search(out _,true),"ShorelineRangeAllowsShortStepPastPlayer");
+        Utils.Utils.OnlyLane=new Vector3(102.252f,-31.186483f,-231.239f);
+        Check(!c.Search(out _)&&!c.Search(out _,true),"ShorelineRangeRejectsExcessiveClosure");
+        c=Fresh().CombatCommon;c.Boss=new Vector3(10,0,0);
+        Utils.Utils.OnlyLane=new Vector3(16,0,0);
+        Check(c.Search(out _)&&c.Search(out _,true),"ClearLaneBeyondPlayerAllowedForBoth");
+        Utils.Utils.OnlyLane=new Vector3(12,0,8);
+        Check(!c.Search(out _,true)&&c.Search(out _,true,1),"RetryFindsOffsetLane");
+        Utils.Utils.OnlyLane=null;
+    }
     public static int Run(){
+        RangeAndLaneChecks();
         var h=Fresh();Check(h.End(Travel()).Value,"RepositionArrival_PreparesSuccessor");var adjust=SelectPrepared(h);
         Check(adjust.Action==BotLogicDecision.goToPoint&&adjust.Reason=="sniper.position.arrival.adjust","RepositionArrival_OneWalkingCorrection");
         Check(NavMesh.Samples==32&&UnityEngine.Random.Calls==0,"Arrival_OneLocalSearchBeforeWait");

@@ -20,6 +20,7 @@ namespace pitTeam.BigBrain
         private float settleUntil;
         private float searchRetryUntil;
         private float retryScanUntil;
+        private int searchPass;
         private string? lockedSupportEnemyProfileId;
         private Vector3 lockedSupportPosition;
 
@@ -36,6 +37,7 @@ namespace pitTeam.BigBrain
             settleUntil = 0f;
             searchRetryUntil = 0f;
             retryScanUntil = 0f;
+            searchPass = 0;
             lockedSupportEnemyProfileId = null;
             lockedSupportPosition = Vector3.zero;
         }
@@ -171,7 +173,7 @@ namespace pitTeam.BigBrain
                     ReasonPrefix,
                     out string coverReason,
                     preferBackline: false,
-                    enforceMarksmanPositionPolicy: false))
+                    enforceMarksmanPositionPolicy: true))
             {
                 return CombatCommon.CreateMoveToCommittedCoverDecision(coverReason);
             }
@@ -187,13 +189,18 @@ namespace pitTeam.BigBrain
                     enforceMarksmanPositionPolicy: true,
                     allowForwardPositions: true,
                     allowBattlefieldPositions: true,
-                    maxNavDistance: 140f))
+                    maxNavDistance: 140f,
+                    searchPass: searchPass))
             {
                 return currentPositionDecision;
             }
 
             string? currentPositionReject = CombatCommon.LastSupportFiringPositionRejectReason;
-            if (CombatCommon.TryCreateSupportFiringPositionDecision(
+            // Realistic tracking often resolves both searches to the same contact report.
+            Vector3 tracked = FollowerCombatCommon.GetEnemyAnchor(supportEnemy);
+            if (!IsFinite(tracked)) tracked = supportPosition;
+            if ((!IsFinite(currentEnemyPosition) || (tracked - currentEnemyPosition).sqrMagnitude > 0.01f) &&
+                CombatCommon.TryCreateSupportFiringPositionDecision(
                     supportEnemy,
                     supportPosition,
                     $"{ReasonPrefix}.position",
@@ -425,6 +432,7 @@ namespace pitTeam.BigBrain
             }
 
             retryScanUntil = Time.time + SearchRetryScanSeconds;
+            searchPass++;
             CombatCommon.HoldFor(SearchRetryScanSeconds);
             BattleRecorder.RecordObjectiveDiagnostic(
                 BotOwner,

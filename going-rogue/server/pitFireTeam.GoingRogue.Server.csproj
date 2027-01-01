@@ -6,6 +6,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>pitFireTeam.GoingRogue.Server</AssemblyName>
     <Version>1.0.1</Version>
+    <SptReferenceRoot Condition="'$(SptReferenceRoot)' == '' and '$(SptGameRoot)' != ''">$(SptGameRoot)/SPT_Runtime</SptReferenceRoot>
+    <SptReferenceRoot Condition="'$(SptReferenceRoot)' == ''">$(MSBuildProjectDirectory)/../../server/refs/5.0.0</SptReferenceRoot>
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="Resources/traderKnight/**/*.json" />
@@ -18,9 +20,10 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../server/pitFireTeam.Server.csproj" Private="false" />
-    <Reference Include="SPTarkov.DI"><HintPath>../../server/refs/4.1.0/SPTarkov.DI.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="SPTarkov.Common"><HintPath>../../server/refs/4.1.0/SPTarkov.Common.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="SPTarkov.Server.Core"><HintPath>../../server/refs/4.1.0/SPTarkov.Server.Core.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="SemanticVersioning"><HintPath>../../server/refs/4.1.0/SemanticVersioning.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="0Harmony"><HintPath>$(SptReferenceRoot)/0Harmony.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="SPTarkov.DI"><HintPath>$(SptReferenceRoot)/SPTarkov.DI.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="SPTarkov.Common"><HintPath>$(SptReferenceRoot)/SPTarkov.Common.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="SPTarkov.Server.Core"><HintPath>$(SptReferenceRoot)/SPTarkov.Server.Core.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="SemanticVersioning"><HintPath>$(SptReferenceRoot)/SemanticVersioning.dll</HintPath><Private>false</Private></Reference>
   </ItemGroup>
 </Project>

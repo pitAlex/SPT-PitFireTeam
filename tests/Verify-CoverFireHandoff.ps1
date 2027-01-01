@@ -13,12 +13,12 @@ $methods = @('EndCoverMoveOrAttackMoving', 'TryPrepareCloseCoverFightHandoff', '
 $constant = [regex]::Match($common, '(?m)^        private const float StableVisibleImmediateFireSeconds[^\r\n]+').Value
 $harness = @"
 #nullable enable
-#pragma warning disable CS0649, CS8602
+#pragma warning disable CS0649, CS8602, CS8625
 using System;
 using Decision = AICoreActionResult<BotLogicDecision, CoreActionResultParams>;
 public enum BotLogicDecision { runToCover, shootFromPlace, dogFight, holdPosition }
 public class CoreActionResultParams {}
-public struct AICoreActionResult<T,U> { public T Action; public string Reason; public AICoreActionResult(T a,string r){Action=a;Reason=r;} }
+public class AICoreActionResult<T,U> { public T Action; public string Reason; public AICoreActionResult(T a,string r){Action=a;Reason=r;} }
 public struct AICoreActionEnd { public string Reason; public bool Value; public AICoreActionEnd(string r,bool v){Reason=r;Value=v;} }
 public static class Time { public static float time=100; }
 public class EnemyInfo { public bool IsVisible=true,CanShoot=true,Alive=true; public float PersonalSeenTime=99; public Enemy.EnemyDistance Band=Enemy.EnemyDistance.Close; }

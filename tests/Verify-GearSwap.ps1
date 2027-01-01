@@ -153,7 +153,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Gear Swap ammunition fixture failed' }
 $pockets = Get-Content -Raw (Join-Path $PSScriptRoot 'GearSwapPocketsFixture.cs')
 $pockets = $pockets.Replace('/* POCKETS PATCH */', (Get-Region $panel '    internal sealed class GearSwapPocketSpecialSlotsPatch' '    internal sealed class GearSwapArmorSlotPatch'))
 $containers = Get-Content -Raw (Join-Path $RepositoryRoot 'client/Patches/TeammateCorpseLootPatch.cs')
-$pockets = $pockets.Replace('/* PLAYER POCKETS */', (Get-Region $containers '        private static void PatchPostfix(ContainersPanel' '        private static void EnsurePlayerPouch('))
+$pockets = $pockets.Replace('/* PLAYER POCKETS */', (Get-Region $containers '        private static bool IsLivePlayerPanel(' '        private static void EnsurePlayerPouch('))
 $pocketsSource = Join-Path $temporary 'GearSwapPockets.cs'
 [IO.File]::WriteAllText($pocketsSource, $pockets)
 $pocketsExe = Join-Path $temporary 'GearSwapPockets.exe'

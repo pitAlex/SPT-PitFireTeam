@@ -66,14 +66,12 @@ namespace pitTeam.Patches
 
         private static readonly Dictionary<string, (string[] Accounts, Task<Dictionary<string, Profile>> Profiles)> FollowerCreationTasks =
             new Dictionary<string, (string[], Task<Dictionary<string, Profile>>)>(StringComparer.Ordinal);
-        public static Dictionary<string, Task<BotCreationData>> alliesCreationTask;
-        public static Dictionary<WildSpawnType, Task<BotCreationData>> bossCreationTask;
+        public static readonly Dictionary<string, Task<Profile[]>> alliesCreationTask = new();
+        public static readonly Dictionary<WildSpawnType, Task<Profile>> bossCreationTask = new();
 
         public BotsControllerPatch()
         {
             if (Instance == null) Instance = this;
-            alliesCreationTask = new Dictionary<string, Task<BotCreationData>>();
-            bossCreationTask = new Dictionary<WildSpawnType, Task<BotCreationData>>();
         }
 
         private static List<BotDetails> DeserializeFollowerDetails(string json)
@@ -289,6 +287,7 @@ namespace pitTeam.Patches
                     Retries = new Il2CppSystem.Nullable<byte>(SendRequest.DefaultRetries)
                 }).AsManaged();
 
+                await new UnityThread();
                 Modules.Logger.LogInfo("Follower Profile data received from backend");
             }
             catch (Exception ex)
@@ -307,6 +306,7 @@ namespace pitTeam.Patches
             // process backend result
             await LoadFollowerProfileBundles(profile);
 
+            await new UnityThread();
             Modules.Logger.LogInfo("Generated Follower Profile " + profile.Nickname + " with level " + profile.Info.Level);
 
             return profile;
@@ -367,6 +367,7 @@ namespace pitTeam.Patches
             }
 
             await Task.WhenAll(profileTasks);
+            await new UnityThread();
 
             // followers should use the same groupID as the player
             foreach (var item in profiles)
@@ -398,58 +399,44 @@ namespace pitTeam.Patches
 
         internal static void ClearPrefetchedFollowerProfiles() => FollowerCreationTasks.Clear();
 
-        public Task<BotCreationData> PreFetchBossProfiles(pitAIBossPlayer player, WildSpawnType? type = null)
+        // A quest reservation can only be consumed once. Prefetch and on-demand
+        // spawning share the same task and never request an unselected role.
+        private Task<Profile> GetBossProfile(pitAIBossPlayer player, WildSpawnType role)
         {
-            if (Controller == null) return null;
-
-            EPlayerSide side = player.Player().Side;
-
-            var botSpawnerClass = Controller.BotSpawner;
-
-            BotCreator botCreator = botSpawnerClass._botCreator as BotCreator;
-
-            WildSpawnType[] bosses = new WildSpawnType[] { WildSpawnType.bossKnight, WildSpawnType.followerBigPipe, WildSpawnType.followerBirdEye };
-
-            BotSpawnParams @params = new BotSpawnParams();
-            @params.ShallBeGroup = new ShallBeGroupParams(true, false, 4);
-
-            if (type.HasValue)
+            if (!bossCreationTask.TryGetValue(role, out var task))
             {
-                IProfileData botData = new IProfileData(side, type.Value, BotDifficulty.normal, 5f, @params);
-                BotCreationData botCreation = BotCreationData.CreateWithoutProfile(botData);
-
-                return FetchMemberProfile(null, botCreator, side, type.Value).ContinueWith(t =>
-                {
-                    botCreation.AddProfile(t.Result);
-                    return botCreation;
-                });
+                var creator = Controller.BotSpawner._botCreator as BotCreator;
+                task = FetchMemberProfile(null, creator, player.Player().Side, role);
+                bossCreationTask.Add(role, task);
             }
-
-
-            foreach (var boss in bosses)
-            {
-                IProfileData botData = new IProfileData(side, boss, BotDifficulty.normal, 0f, @params);
-                BotCreationData botCreation = BotCreationData.CreateWithoutProfile(botData);
-
-                bossCreationTask[boss] = FetchMemberProfile(null, botCreator, side, boss).ContinueWith(t =>
-                {
-                    botCreation.AddProfile(t.Result);
-                    return botCreation;
-                });
-            }
-
-            return null;
-
+            return task;
         }
 
-        private Task<BotCreationData> GetBossProfile(pitAIBossPlayer player, WildSpawnType boss)
+        private static WildSpawnType[] SelectedBossRoles() =>
+            Props.BossFollowersType.Where(SpawnHelper.spawnMemberIdsBoss.Contains).ToArray();
+
+        private void PreFetchBossProfiles(pitAIBossPlayer player)
         {
-            if (bossCreationTask.ContainsKey(boss))
+            foreach (var role in SelectedBossRoles())
+                _ = GetBossProfile(player, role);
+        }
+
+        private static BotCreationData CreateSpawnBatch(IProfileData data, Profile[] profiles, WildSpawnType[] roles = null)
+        {
+            MainThread.VerifyAccess();
+            // The backend returns an empty array for an unavailable profile.
+            // Never pass a null native pointer or a partial group to AddProfile.
+            if (profiles.Length == 0 || (roles != null && profiles.Length != roles.Length))
+                throw new InvalidOperationException("Incomplete follower profile batch");
+            for (int i = 0; i < profiles.Length; i++)
             {
-                return bossCreationTask[boss];
+                if (profiles[i] == null || (roles != null && profiles[i].Info?.Settings?.Role != roles[i]))
+                    throw new InvalidOperationException($"Missing or invalid follower profile for {roles?[i].ToString() ?? $"Scav {i + 1}"}");
             }
 
-            return PreFetchBossProfiles(player, boss);
+            var batch = BotCreationData.CreateWithoutProfile(data);
+            foreach (var profile in profiles) batch.AddProfile(profile);
+            return batch;
         }
 
         public void PreFetchScavProfiles(pitAIBossPlayer player)
@@ -459,56 +446,22 @@ namespace pitTeam.Patches
             var botSpawnerClass = Controller.BotSpawner;
             BotCreator botCreator = botSpawnerClass._botCreator as BotCreator;
 
-            int memberCount = Utils.SpawnHelper.spawnMemberIdsScav.Count > 0 ? Utils.SpawnHelper.spawnMemberIdsScav.Count : Utils.SpawnHelper.ScavSquadSize;
+            int memberCount = SpawnHelper.spawnMemberIdsScav.Count > 0 ? SpawnHelper.spawnMemberIdsScav.Count : SpawnHelper.ScavSquadSize;
 
-
-            BotSpawnParams @params = new BotSpawnParams();
-            @params.ShallBeGroup = new ShallBeGroupParams(true, false, memberCount + 1);
-
-            IProfileData data = new IProfileData(EPlayerSide.Savage, WildSpawnType.assault, BotDifficulty.hard, 5f, @params);
-
-            BotCreationData botCreation = BotCreationData.CreateWithoutProfile(data);
-
-            List<Task<Profile>> tasks = new List<Task<Profile>>();
-
+            var tasks = new List<Task<Profile>>();
             for (int i = 0; i < memberCount; i++)
             {
-                string aid = null;
-                try
-                {
-                    if (Utils.SpawnHelper.spawnMemberIdsScav.Count > 0)
-                    {
-                        aid = Utils.SpawnHelper.spawnMemberIdsScav[i];
-                    }
-                }
-                catch
-                {
-                }
+                string aid = SpawnHelper.spawnMemberIdsScav.Count > 0 ? SpawnHelper.spawnMemberIdsScav[i] : null;
                 tasks.Add(FetchMemberProfile(aid, botCreator, EPlayerSide.Savage, WildSpawnType.assault));
             }
 
-            alliesCreationTask[player.realPlayer.ProfileId] = Task.WhenAll(tasks).ContinueWith((task) =>
-            {
-                foreach (var item in task.Result)
-                {
-                    botCreation.AddProfile(item);
-                }
-
-                return botCreation;
-            });
+            alliesCreationTask[player.realPlayer.ProfileId] = Task.WhenAll(tasks);
         }
 
-        public Task<BotCreationData> GetScavProfiles(pitAIBossPlayer player)
+        private Task<Profile[]> GetScavProfiles(pitAIBossPlayer player)
         {
-            if (alliesCreationTask.ContainsKey(player.realPlayer.ProfileId))
-            {
-                return alliesCreationTask[player.realPlayer.ProfileId];
-            }
-            else
-            {
-                PreFetchScavProfiles(player);
-                return alliesCreationTask[player.realPlayer.ProfileId];
-            }
+            if (!alliesCreationTask.ContainsKey(player.realPlayer.ProfileId)) PreFetchScavProfiles(player);
+            return alliesCreationTask[player.realPlayer.ProfileId];
         }
 
         public async Task SpawnBossFollower(pitAIBossPlayer player, WildSpawnType boss = WildSpawnType.bossKnight, CancelToken cancelToken = null)
@@ -532,57 +485,16 @@ namespace pitTeam.Patches
                 BotSpawnParams @params = new BotSpawnParams();
                 @params.ShallBeGroup = new ShallBeGroupParams(true, false, 4);
 
-                IProfileData botData = new IProfileData(side, boss, BotDifficulty.hard, 0f, @params);
-                List<IProfileData> bossFollowers = new List<IProfileData> { };
-
-                BotCreationData bossAlly = null;
-
-                foreach (var type in Utils.Props.BossFollowersType)
-                {
-                    if (type == boss)
-                    {
-                        var ally = await GetBossProfile(player, type);
-                        if (bossAlly == null) bossAlly = ally;
-                        else bossAlly.AddProfiles(ally.Profiles);
-                        break;
-                    }
-
-                }
-
-                if (SpawnHelper.spawnMemberIdsBoss.Contains(WildSpawnType.bossKnight))
-                {
-                    if (bossAlly.Profiles.Find(prf => prf.Info.Settings.Role == WildSpawnType.bossKnight) == null)
-                    {
-                        var knight = await GetBossProfile(player, WildSpawnType.bossKnight);
-                        if (bossAlly == null) bossAlly = knight;
-                        else bossAlly.AddProfiles(knight.Profiles);
-                    }
-                }
-
-                if (SpawnHelper.spawnMemberIdsBoss.Contains(WildSpawnType.followerBigPipe))
-                {
-                    if (bossAlly.Profiles.Find(prf => prf.Info.Settings.Role == WildSpawnType.followerBigPipe) == null)
-                    {
-                        var bigPipe = await GetBossProfile(player, WildSpawnType.followerBigPipe);
-                        if (bossAlly == null) bossAlly = bigPipe;
-                        else bossAlly.AddProfiles(bigPipe.Profiles);
-                    }
-                }
-
-                if (SpawnHelper.spawnMemberIdsBoss.Contains(WildSpawnType.followerBirdEye))
-                {
-                    if (bossAlly.Profiles.Find(prf => prf.Info.Settings.Role == WildSpawnType.followerBirdEye) == null)
-                    {
-                        var birdEye = await GetBossProfile(player, WildSpawnType.followerBirdEye);
-                        if (bossAlly == null) bossAlly = birdEye;
-                        else bossAlly.AddProfiles(birdEye.Profiles);
-                    }
-                }
-
-                if (bossAlly == null) return;
-
-                if (!ReferenceEquals(Controller, raidController) ||
+                var roles = SelectedBossRoles();
+                bool prefetched = bossCreationTask.ContainsKey(boss);
+                var profiles = await Task.WhenAll(roles.Select(role => GetBossProfile(player, role)));
+                await new UnityThread();
+                if (token.GetCancelToken().IsCancellationRequested || !ReferenceEquals(Controller, raidController) ||
                     !ReferenceEquals(BossPlayers.GetBoss(player.realPlayer.ProfileId), player)) return;
+
+                var botData = new IProfileData(side, boss, BotDifficulty.normal, prefetched ? 0f : 5f, @params);
+                var bossAlly = CreateSpawnBatch(botData, profiles, roles);
+                Modules.Logger.LogInfo($"[FollowerSpawn] Prepared boss companions: {string.Join(", ", roles)}");
                 var closestCorePoint = GetClosestCorePoint(raidController, position);
                 bossAlly.AddPosition(position, closestCorePoint.Id);
 
@@ -669,6 +581,7 @@ namespace pitTeam.Patches
             }
             catch (Exception ex)
             {
+                await new UnityThread();
                 Modules.Logger.LogError("Failed to spawn boss follower");
                 Modules.Logger.LogError(ex);
                 ReportSpawnFailure(boss.ToString(), ex, player);
@@ -735,7 +648,21 @@ namespace pitTeam.Patches
             // scav players will have random followers that cannot be customized
             if (side == EPlayerSide.Savage)
             {
-                botsData = await GetScavProfiles(player);
+                try
+                {
+                    var profiles = await GetScavProfiles(player);
+                    await new UnityThread();
+                    if (!RaidValid()) return;
+                    var spawnParams = new BotSpawnParams { ShallBeGroup = new ShallBeGroupParams(true, false, profiles.Length + 1) };
+                    var scavData = new IProfileData(EPlayerSide.Savage, WildSpawnType.assault, BotDifficulty.hard, 5f, spawnParams);
+                    botsData = CreateSpawnBatch(scavData, profiles);
+                }
+                catch (Exception ex)
+                {
+                    await new UnityThread();
+                    if (RaidValid()) ReportSpawnFailure(WildSpawnType.assault.ToString(), ex, player);
+                    return;
+                }
                 double fenceStanding = player.realPlayer.Profile.FenceInfo.Standing;
                 string[] tactis = new string[] { "Default", "Guard", "Marksman", "Pusher", "Holder", "Assist" };
                 botsData.Profiles.ForEach(profile =>
@@ -762,6 +689,7 @@ namespace pitTeam.Patches
                 {
                     profileTask = CreateFollowerProfiles(player, selectedAccounts);
                     botsProfile = await profileTask;
+                    await new UnityThread();
                 }
                 catch (Exception ex)
                 {
@@ -775,6 +703,7 @@ namespace pitTeam.Patches
                     var missing = selectedAccounts.Where(id => !botsProfile.ContainsKey(id)).ToArray();
                     if (missing.Length > 0) throw new InvalidOperationException("Selected follower profiles missing: " + string.Join(",", missing));
                     savedSettings = await LoadSavedSpawnSettings(selectedAccounts, RaidValid);
+                    await new UnityThread();
                     foreach (var pair in botsProfile)
                         if (!string.Equals(savedSettings[pair.Key].Role, pair.Value.Info?.Settings?.Role.ToString(), StringComparison.OrdinalIgnoreCase))
                             throw new InvalidOperationException("Follower role does not match metadata: " + pair.Key);
@@ -787,6 +716,7 @@ namespace pitTeam.Patches
                 }
 
                 botsData = await BotCreationData.Create(data, botCreator, 0, botSpawnerClass);
+                await new UnityThread();
 
                 if (!RaidValid()) return;
                 if (FollowerCreationTasks.TryGetValue(player.realPlayer.ProfileId, out var cached) &&
@@ -1411,6 +1341,7 @@ namespace pitTeam.Patches
         private static async Task SpawnAfterInitialization(LocalGame game, Task initialization)
         {
             await initialization;
+            await new UnityThread();
             var controller = BotsControllerPatch.Controller;
             if (controller == null || controller.Pointer != game?.BotsController?.Pointer ||
                 BotsControllerPatch.LocalRaidLeader == null || squadSpawned) return;
@@ -1463,6 +1394,7 @@ namespace pitTeam.Patches
                     : SpawnHelper.spawnMemberIdsBoss.Contains(WildSpawnType.followerBigPipe) ? WildSpawnType.followerBigPipe
                     : WildSpawnType.followerBirdEye;
                 await spawns.SpawnBossFollower(leader, role);
+                await new UnityThread();
                 if (ReferenceEquals(BotsControllerPatch.Controller, controller)) BotsControllerPatch.bossCreationTask.Clear();
             }
         }

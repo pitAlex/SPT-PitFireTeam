@@ -280,7 +280,7 @@ Objective behavior:
 - If current cover can shoot, it shoots from cover.
 - It switches back to the marksman primary at support ranges so an earlier close-quarter secondary does not degrade ordered support.
 - Otherwise it finds a firing cover or firing position using the enemy's current position when possible.
-- It is allowed to use closer/forward/lateral firing positions than autonomous marksman support, because this is an explicit player support request.
+- Ordered and autonomous searches can fire from beside or ahead of the player. Need Sniper retries shift the lateral search row every 0.35 seconds for up to 2.5 seconds. When the current and tracked positions agree, one scan covers both.
 - On arrival, it arms a short committed `sniper.NeedSniper.positionHold` settle window before reassessing.
 - It completes when it reaches a valid shot, movement ends for stable immediate fire, settles without a lane, the enemy disappears, or a stronger interruption takes over.
 - If it cannot build a lane, the battle recorder emits `objectiveDiagnostic` entries with support-cover rejection, current-position rejection, support-position rejection, and boss direct/path/vertical separation context.
@@ -447,7 +447,7 @@ If the follower is in cover and only under fire, the hold is extended instead of
 
 Hold-facing in Realistic tracking uses the same eligible reported contact as pursuit, including native hearing reports. It does not expire that look solely because the short attack-movement steering freshness window elapsed. Visible enemies retain visible-body targeting; expired/searched/dead contacts and already-visited remembered points cannot regain hold-facing without new evidence. Command looks, target handoff and urgent threat priorities remain above this look. This changes orientation only, preserving arrival-hold duration, posture and permission to fire.
 
-Generic combat point movement owns route-facing after the native movement update, including the walking slowdown before arrival. It uses the shared movement-or-level look helper so native hearing/cover looks cannot turn an advancing follower away from travel when sprint steering releases. Active native door-facing and the native close visible-enemy look remain authoritative. Destinations, path calculation, sprint slowdown and the subsequent arrival hold retain their existing owners. See [point-movement facing validation](validation/Combat-Point-Facing.md).
+Knight and Big Pipe face their route during marked `.walkToPoint` and `.runToPoint` approaches only when the current target has no personal contact record. A shared report alone can guide movement. Once `Enemy.HasPersonalContactRecord` is true, EFT controls facing even after sight is lost, so a follower can watch the last sighting while moving diagonally. Active door handling also retains native facing. The correction runs after the native movement update and leaves other point actions, destinations, sprint decisions and arrival holds unchanged. See [point-movement facing validation](validation/Combat-Point-Facing.md).
 
 Recorded examples and qualification are in hold-facing validation (historical notes retained in Git).
 
@@ -692,7 +692,15 @@ Marksman aggression is tactic-relative:
 - `0%` blocks proactive automatic close-search/auto-search behavior, but does not block defensive automatic secondary use in close-quarter danger.
 - Proactive automatic-search enemy range uses a continuous base curve: with aggression `a` clamped to `0..1`, the enemy must be closer than `(100a + 20a^2) * threatRangeMultiplier` metres. The neutral curve gives `10.2m` at 10%, `20.8m` at 20%, `31.8m` at 30%, `43.2m` at 40%, `55m` at 50%, `67.2m` at 60%, `79.8m` at 70%, `92.8m` at 80%, `106.2m` at 90% and `120m` at 100%, without distance-band jumps. The final distance uses the same low/ordinary/high threat multipliers as Rifleman. Core reads its existing living-group count within `35m`, caching the threat factor for `0.5s` and invalidating on enemy or anchor change. SAINShooter shares the pure curve and threat policy with its own known-contact count. Existing positive-aggression, loaded automatic weapon, contact, threat and enemy-count conditions remain. Automatic destination routes retain their separate `90m` maximum.
 - Higher values can make marksman use automatic-weapon offensive search more like Rifleman in distance and threat tolerance.
-- Aggression affects proactive marksman automatic search/pressure only; normal marksman firing-position selection, support cover, and defensive secondary switching remain marksman policy.
+- Aggression also adjusts how much range a sniper can give up to find a shot. Defensive secondary switching keeps its own distance check.
+
+### Marksman firing positions
+
+The sniper prefers rear or lateral firing lanes when travel costs are similar. A point more than 1.5 m past the player along the target direction costs two extra metres in support scoring. A clear lane past the player can still win. The search includes positions 4, 8 and 12 m to either side of the player and a short forward row at 3 m.
+
+For each enemy, the planner remembers where the sniper first evaluated a firing position until combat resets. It measures the current and original positions against the same tracked enemy location. A move that closes distance must retain at least `75% - 20% × aggression` of the greater of those ranges, using aggression from 0 to 1. It must also leave at least the map's close-quarter distance plus 5 m. This keeps successive moves from spending the same allowance again. A move that increases range can still help a sniper already inside that minimum.
+
+The same range rule applies to Need Sniper, ordinary marksman repositioning and shooting support cover. Automatic close search retains its separate eligibility and distance rules. Manual movement orders keep their existing behavior.
 
 Marksman behavior:
 

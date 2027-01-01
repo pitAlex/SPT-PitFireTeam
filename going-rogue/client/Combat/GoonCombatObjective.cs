@@ -78,10 +78,10 @@ namespace pitTeam.GoingRogue.Combat
             CombatCommon.ValidateCommittedCover();
             if (CombatCommon.TryGetReloadRetreatDecision(enemy, out var reload)) return reload;
             var immediate = CombatCommon.TryGetDogFightDecision();
-            if (immediate.HasValue) return immediate.Value;
+            if (immediate != null) return immediate;
             if (CombatCommon.TryGetCommittedGrenadeDecision(out var grenade)) return grenade;
             var medical = CombatCommon.TryGetNeedHealDecision();
-            if (medical.HasValue) return medical.Value;
+            if (medical != null) return medical;
             if (CombatCommon.ShouldHoldForHealRetry())
                 return Hold(FollowerCombatCommon.HealRetryHoldReason);
             if (CombatCommon.TryGetCombatLongGunPreparationDecision(enemy, orderedPush: false, out var weaponPreparation))
@@ -91,7 +91,7 @@ namespace pitTeam.GoingRogue.Combat
                 supportPhase.Clear();
                 coverArrivedAt = -1f;
             }
-            if (preparedSupport.HasValue && TrySupport(out var prepared)) return prepared;
+            if (preparedSupport != null && TrySupport(out var prepared)) return prepared;
 
             // These commitments include immediate medical arrival; they are evaluated before
             // optional assistance or native cover selection can overwrite the destination.
@@ -153,7 +153,7 @@ namespace pitTeam.GoingRogue.Combat
                 enemy.IsVisible || enemy.CanShoot || CombatCommon.IsTemporaryHoldPositionAggressionActive() ||
                 BotOwner.WeaponManager.Reload?.Reloading == true || !BotOwner.WeaponManager.IsWeaponReady ||
                 BotOwner.WeaponManager.Selector?.IsChanging == true ||
-                (BotOwner.WeaponManager.ShootController as Player.FirearmController)?.IsInReloadOperation() == true)
+                (BotOwner.WeaponManager.ShootController?.TryCast<Player.FirearmController>())?.IsInReloadOperation() == true)
                 return false;
             var follower = BossPlayers.Instance?.GetFollower(BotOwner);
             if (follower == null || follower.HasOrderedPushTargetLock || follower.TryPeekActiveCommand(out _, out _, out _))
@@ -177,7 +177,7 @@ namespace pitTeam.GoingRogue.Combat
             decision = default;
             if (!GoonAssaultPolicy.HasPlayerHelp(BotOwner) || Time.time < helpRetryAt || BotOwner.Memory.IsUnderFire ||
                 (enemy.IsVisible && enemy.CanShoot) ||
-                BotOwner.BotFollower?.BossToFollow is not pitAIBossPlayer boss ||
+                BossPlayers.Instance?.GetFollower(BotOwner)?.GetBoss() is not { } boss ||
                 boss.GetBossLogic()?.IsHitted != true) return false;
             var attacker = BossPlayers.Instance?.GetFollower(BotOwner) is { } member &&
                 member.TryGetTeamSplitHelpEnemy(out var requested) ? requested : boss.ClosestEnemy();
@@ -186,7 +186,7 @@ namespace pitTeam.GoingRogue.Combat
                 !CombatCommon.HasActiveCombatEnemy(threat)) return false;
             helpRetryAt = Time.time + 1f;
             var fire = CombatCommon.TryGetImmediateShootDecision(prefix + "needHelpFire");
-            if (fire.HasValue) { decision = fire.Value; return true; }
+            if (fire != null) { decision = fire; return true; }
             if (CombatCommon.TryCreateSuppressFromPlaceDecision(threat, "protectBossSuppress", out decision,
                     allowSoftObstructedSuppression: true)) return true;
             if (CombatCommon.TryCommitSupportFiringCover(threat, helpCoverReason, out var reason,
@@ -222,9 +222,9 @@ namespace pitTeam.GoingRogue.Combat
         {
             decision = default;
             if (!CanSupport()) { preparedSupport = null; return false; }
-            if (preparedSupport.HasValue)
+            if (preparedSupport != null)
             {
-                var prepared = preparedSupport.Value;
+                var prepared = preparedSupport;
                 preparedSupport = null;
                 if (string.Equals(preparedEnemy, BotOwner.Memory.GoalEnemy?.ProfileId, StringComparison.Ordinal))
                 { decision = prepared; return true; }
@@ -286,7 +286,7 @@ namespace pitTeam.GoingRogue.Combat
                 {
                     coverBreakRetryAt = Time.time + 0.25f;
                     var fire = CombatCommon.TryGetImmediateShootDecision(prefix + "coverArrivalFire");
-                    if (fire.HasValue && CombatCommon.TryPrepareDecisionTransition(current, prefix + "coverFireReady", fire.Value))
+                    if (fire != null && CombatCommon.TryPrepareDecisionTransition(current, prefix + "coverFireReady", fire))
                         return new AICoreActionEnd(prefix + "coverFireReady", true);
                     if (BotOwner.Memory.IsUnderFire && enemy != null && CombatCommon.HasActiveCombatEnemy(enemy))
                     {
@@ -336,8 +336,8 @@ namespace pitTeam.GoingRogue.Combat
             if (CombatCommon.IsActivelyUsingMedical || retryDue)
             {
                 var medical = CombatCommon.TryGetNeedHealDecision();
-                if (medical.HasValue)
-                    return CombatCommon.TryPrepareDecisionTransition(current, "medicalRetryReady", medical.Value)
+                if (medical != null)
+                    return CombatCommon.TryPrepareDecisionTransition(current, "medicalRetryReady", medical)
                         ? new AICoreActionEnd("medicalRetryReady", true) : FollowerCombatCommon.Continue();
                 if (CombatCommon.IsActivelyUsingMedical) return FollowerCombatCommon.Continue();
             }
@@ -349,7 +349,7 @@ namespace pitTeam.GoingRogue.Combat
             if (CombatCommon.HasReachedSafeHealPosition(enemy)) return FollowerCombatCommon.Continue();
 
             var fight = CombatCommon.TryGetImmediateShootDecision(prefix + "medicalRetryFire");
-            if (fight.HasValue && CombatCommon.TryPrepareDecisionTransition(current, "medicalRetryImmediateFight", fight.Value))
+            if (fight != null && CombatCommon.TryPrepareDecisionTransition(current, "medicalRetryImmediateFight", fight))
                 return new AICoreActionEnd("medicalRetryImmediateFight", true);
 
             // A failed medical-cover search is not a reason to stand exposed forever.

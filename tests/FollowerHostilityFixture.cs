@@ -246,7 +246,7 @@ namespace pitTeam.Modules {
         public static pitAIBossPlayer GetBossByGroup(int id) => Boss.bossGroup.Id == id ? Boss : null;
     }
     public static class FactionHostility {
-        public static bool IsScavFaction(Player p) => p.Side==EPlayerSide.Savage &&
+        public static bool RequiresScavHostileIntent(Player p) => p.Side==EPlayerSide.Savage &&
             (p.Profile.Info.Settings.Role == WildSpawnType.assault || p.Profile.Info.Settings.Role == WildSpawnType.marksman);
         __NEUTRAL_METHOD__
     }

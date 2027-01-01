@@ -30,7 +30,7 @@ internal static class RogueEnemyReports
                     rogue.Profile?.Info?.Settings?.Role != WildSpawnType.exUsec || BossPlayers.IsFollower(rogue) ||
                     group == null || group.IsEnemy(world.MainPlayer) ||
                     (rogue.Position - goon.Position).sqrMagnitude > Range * Range || !groups.Add(group) || group.IsEnemy(enemy)) continue;
-                group.AddEnemy(enemy, EBotEnemyCause.addCauseGroup);
+                group.AddEnemy(enemy, GroupEnemyReason.SquadShare);
             }
         }
     }

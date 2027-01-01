@@ -18,11 +18,16 @@ enum EquipmentSlot { Pockets }
 enum EPlayerSide { Usec, Savage }
 class InventoryEquipment : Native
 {
+    public ItemAddress CurrentAddress;
     public Slot Pockets = new Slot();
     public Slot GetSlot(EquipmentSlot slot) => Pockets;
 }
+class ItemAddress { public Native Container; }
 class InventoryController : Native
 {
+    public string ID = "local";
+    public InventoryEquipment RootItem => Equipment;
+    public ItemAddress CreateItemAddress() => new ItemAddress { Container = this };
     public InventoryController Inventory => this;
     public InventoryEquipment Equipment = new InventoryEquipment();
 }
@@ -31,6 +36,10 @@ class GamePlayerOwner
     public static GamePlayerOwner MyPlayer = new GamePlayerOwner();
     public EPlayerSide Side;
     public InventoryController InventoryController = new InventoryController();
+    public GamePlayerOwner HealthController => this;
+    public bool IsAlive = true;
+    public GamePlayerOwner Profile => this;
+    public InventoryController Inventory => InventoryController;
 }
 class ContainersPanel
 {
@@ -46,6 +55,7 @@ class TeammateCorpseLootGuard
 }
 class Logger
 {
+    public static void LogWarning(string message) { }
     public static void LogInfo(string message) { }
     public static void LogError(string message) => throw new Exception(message);
 }
@@ -85,6 +95,7 @@ class TeammateGearSwap
 }
 abstract class ModulePatch { protected abstract MethodBase GetTargetMethod(); }
 class PatchPrefix : Attribute { }
+class PatchPostfix : Attribute { }
 static class AccessTools
 {
     internal static MethodInfo Method(Type type, string name) => type.GetMethod(name);
@@ -121,6 +132,38 @@ static class GearSwapPocketsFixture
         var player = GamePlayerOwner.MyPlayer;
         var controller = player.InventoryController;
         var equipment = controller.Equipment;
+        var old = new InventoryController { Equipment = equipment };
+        var stale = equipment.CurrentAddress = old.CreateItemAddress();
+        void Bind() => PatchPrefix(equipment, controller, true);
+        PatchPrefix(equipment, controller, false);
+        Check(equipment.CurrentAddress == stale, "menu owner unchanged");
+        PatchPrefix(equipment, old, true);
+        Check(equipment.CurrentAddress == stale, "foreign panel controller unchanged");
+        player.IsAlive = false;
+        Bind();
+        Check(equipment.CurrentAddress == stale, "dead player unchanged");
+        player.IsAlive = true;
+        player.Side = EPlayerSide.Savage;
+        Bind();
+        Check(equipment.CurrentAddress == stale, "Scav owner unchanged");
+        player.Side = EPlayerSide.Usec;
+        TeammateGearSwap.Current = new TeammateGearSwap();
+        Bind();
+        Check(equipment.CurrentAddress == stale, "exchange owner unchanged");
+        TeammateGearSwap.Current = null;
+        old.ID = "other";
+        Bind();
+        Check(equipment.CurrentAddress == stale, "different profile unchanged");
+        old.ID = controller.ID;
+        old.Equipment = new InventoryEquipment();
+        Bind();
+        Check(equipment.CurrentAddress == stale, "different equipment unchanged");
+        old.Equipment = equipment;
+        Bind();
+        var restored = equipment.CurrentAddress;
+        Check(restored.Container == controller, "stale controller replaced on live player root");
+        Bind();
+        Check(equipment.CurrentAddress == restored, "correct owner never rebound");
         var panel = new ContainersPanel();
         var live = new SearchableSlotView { Slot = equipment.Pockets };
         panel._slotViews[EquipmentSlot.Pockets] = live;

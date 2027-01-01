@@ -6,7 +6,7 @@
 
 Starting at level 20, earn Knight's trust through jobs that bring you into the squad's affairs. Fight alongside them, help secure their foothold, recover stolen equipment and hunt their enemies. Progress through the questline to unlock Knight, Big Pipe and Birdeye as permanent roster members.
 
-Going Rogue **1.0.0** requires **pitFireTeam 1.1.1 or later** and operates within **Allegiance**.
+Going Rogue **1.0.1** requires **SPT 5.x** and **pitFireTeam 1.2.0 or later** and operates within **Allegiance**.
 
 **Back up your SPT profile before installing.** Going Rogue makes persistent profile changes, including Knight's trader, quests and custom items. Removing the addon files does not undo those changes and is not a supported rollback. Restore a pre-installation profile backup if you want to return to a profile without Going Rogue.
 
@@ -22,7 +22,7 @@ The Goons deploy with freshly generated boss equipment and retain their skill pr
 
 Goon customization is limited to Proficiency. Recruited Rogues also keep their assigned combat role, aggression and Self-Determination settings.
 
-Hand in Knight's first quest to make Rogues friendly, including when you raid without the Goons. Active quests that require killing Rogues or Goons suspend that friendship and prevent these allies from joining your raid until the conflicting task is handed in or failed.
+Knight, Big Pipe and Birdeye become friendly to you and your squad as soon as you accept *Who let the dogs out?* Bring any one of them and regular Rogues will be friendly for that raid. Once you hand in the quest, regular Rogues are friendly even when you raid without the Goons. Active quests that require killing Rogues or Goons suspend these friendships and prevent these allies from joining your raid until the conflicting task is handed in or failed.
 
 Complete Knight's questline and maintain at least **1.0 Knight standing** to recruit Rogues. Bring a Goon with you and eligible Rogues will accept. Without one, their base acceptance chance rises from **50% at standing 1.0** to **70% at standing 2.0**. Rogues assigned to stationary weapons will refuse recruitment—they have a job to do.
 
@@ -41,4 +41,4 @@ The split remains armed between fights. It is discarded if the commander changes
 
 ## Installation
 
-Install **pitFireTeam 1.1.1 or later** and its required **BigBrain** dependency, then extract Going Rogue's `BepInEx` and `SPT_Runtime` folders into your SPT game folder. Both the client plugin and server mod are required. Select **Allegiance** in pitFireTeam.
+Install **pitFireTeam 1.2.0 or later** and **BigBrain 2.0.0**, then extract Going Rogue's `BepInEx` and `SPT_Runtime` folders into your SPT game folder. Both the client plugin and server mod are required. Select **Allegiance** in pitFireTeam.

@@ -179,8 +179,16 @@ namespace pitTeam.Modules
             return Faction.None;
         }
 
-        internal static bool IsScavFaction(IPlayer player)
+        // EFT marks these roles as bosses but handles gate access and RUAF aggression separately.
+        private static bool UsesTerminalRelations(WildSpawnType role) =>
+            role == WildSpawnType.sentry || role == WildSpawnType.civilian || role.IsVSRF();
+
+        internal static bool RequiresScavHostileIntent(IPlayer player)
         {
+            // Keep the squad's first-shot safeguard even when EFT owns the relationship.
+            if (player?.Profile?.Info?.Settings?.Role is WildSpawnType role && UsesTerminalRelations(role))
+                return true;
+
             return GetFaction(player) == Faction.Scav;
         }
 
@@ -191,11 +199,8 @@ namespace pitTeam.Modules
                 return true;
             }
 
-            // EFT classifies Lighthouse Rogues and the Goons together through IsExUsec(),
-            // but Partisan has dedicated karma/zone/proximity hostility logic under his own
-            // boss role. Keep all of them, plus existing non-combat/quest-protected roles,
-            // outside the Scav faction hostility policy.
-            if (role == WildSpawnType.bossPartisan ||
+            if (UsesTerminalRelations(role) ||
+                role == WildSpawnType.bossPartisan ||
                 role.IsExUsec() ||
                 role.IsSectant() ||
                 Props.friendlyBotTypes.Contains(role))

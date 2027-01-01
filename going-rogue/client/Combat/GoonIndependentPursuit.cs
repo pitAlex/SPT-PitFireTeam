@@ -40,7 +40,7 @@ internal sealed class GoonIndependentPursuit(BotOwner owner, FollowerCombatCommo
             FollowerCombatCommon.WasHitRecently(owner, 1.5f) || common.IsFollowerCriticallyWounded() || common.IsTemporaryHoldPositionAggressionActive() ||
             owner.WeaponManager.Reload?.Reloading == true || !owner.WeaponManager.IsWeaponReady || !owner.WeaponManager.HaveBullets ||
             owner.WeaponManager.Selector?.IsChanging == true ||
-            (owner.WeaponManager.ShootController as Player.FirearmController)?.IsInReloadOperation() == true ||
+            (owner.WeaponManager.ShootController?.TryCast<Player.FirearmController>())?.IsInReloadOperation() == true ||
             owner.WeaponManager.Grenades?.ThrowindNow == true || owner.WeaponManager.Grenades?.ReadyToThrow == true)
             return false;
         var follower = BossPlayers.Instance?.GetFollower(owner);

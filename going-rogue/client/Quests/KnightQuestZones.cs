@@ -5,7 +5,8 @@ using EFT;
 using EFT.Interactive;
 using EFT.Quests;
 using HarmonyLib;
-using Newtonsoft.Json;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using pitTeam.Modules;
 using UnityEngine;
 using Object = UnityEngine.Object;
@@ -25,7 +26,7 @@ internal static class KnightQuestZones
             !string.Equals(player.Location, "shoreline", StringComparison.OrdinalIgnoreCase) ||
             player.Profile?.QuestsData?.Any(q => q.Id == KnightQuestPolicy.OffLimits &&
                 (q.Status == EQuestStatus.Started || q.Status == EQuestStatus.AvailableForFinish)) != true) return;
-        if (ReferenceEquals(owner, world) && ownedZone != null) return;
+        if (owner == world && ownedZone != null) return;
         Reset();
         // A map or another plugin may already supply this native zone. Reuse it
         // without claiming ownership or destroying it during addon cleanup.
@@ -41,7 +42,8 @@ internal static class KnightQuestZones
             "pitFireTeam.GoingRogue.Resources.quests.FriendlyPMC_Zones.json")
             ?? throw new InvalidDataException("Missing embedded Knight quest zones");
         using var reader = new StreamReader(stream);
-        var definition = JsonConvert.DeserializeObject<ZoneDefinition[]>(reader.ReadToEnd())
+        var definition = JsonSerializer.Deserialize<ZoneDefinition[]>(reader.ReadToEnd(),
+            new JsonSerializerOptions { NumberHandling = JsonNumberHandling.AllowReadingFromString })
             .Single(zone => zone.ZoneId == KnightQuestPolicy.PierZone && zone.ZoneType == "botkillzone" &&
                 string.Equals(zone.ZoneLocation, player.Location, StringComparison.OrdinalIgnoreCase));
         owner = world;
@@ -67,7 +69,7 @@ internal static class KnightQuestZones
 
     internal static void Reset(GameWorld world = null)
     {
-        if (!ReferenceEquals(world, null) && !ReferenceEquals(owner, world)) return;
+        if (!ReferenceEquals(world, null) && owner != world) return;
         if (ownedZone != null)
         {
             ownedZone.SetActive(false);

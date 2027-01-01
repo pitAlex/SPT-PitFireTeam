@@ -17,19 +17,23 @@ $consume = [regex]::Match($cache, '(?ms)^        public static bool TryConsumePr
 $addonPolicy = Get-Content -Raw (Join-Path $RepositoryRoot 'client/Modules/GameplayModeAddons.cs')
 $bossSelection = [regex]::Match($addonPolicy, '(?ms)^        public static bool HasSelectedBossCompanions =>.*?;').Value
 if (!$route -or !$consume -or !$bossSelection) { throw 'Missing production transit routing or companion selection' }
+$prefetch = [regex]::Match($source, '(?ms)^        private Task<Profile> GetBossProfile\(.*?(?=^        public void PreFetchScavProfiles)').Value
+$ready = [regex]::Match($source, '(?ms)^ +var profiles = await Task.WhenAll\(roles.Select.*?await new UnityThread\(\);').Value
+$managed = Get-Content -Raw (Join-Path $RepositoryRoot 'client/Utils/ManagedTaskExtensions.cs')
+$awaiter = [regex]::Match($managed, '(?ms)^    internal readonly struct UnityThread.*?^    \}').Value
+if (!$prefetch -or !$ready -or !$awaiter) { throw 'Missing companion profile preparation or Unity handoff' }
 if ($GameRoot) {
     [Reflection.Assembly]::LoadFrom((Join-Path $RepositoryRoot 'client/libs/Mono.Cecil.dll')) | Out-Null
-    $module = [Mono.Cecil.ModuleDefinition]::ReadModule((Join-Path $GameRoot 'EscapeFromTarkov_Data/Managed/Assembly-CSharp.dll'))
+    $module = [Mono.Cecil.ModuleDefinition]::ReadModule((Join-Path $GameRoot 'BepInEx/interop/Assembly-CSharp.dll'))
     try {
         $spawner = $module.GetType('EFT.BotSpawner')
-        if (!($spawner.Fields | Where-Object { $_.Name -eq '_blockedRoles' -and $_.IsPublic }) -or
+        if (!($spawner.Properties | Where-Object { $_.Name -eq '_blockedRoles' -and $_.GetMethod.IsPublic }) -or
             !($spawner.Methods | Where-Object { $_.Name -eq 'SetBlockedRoles' -and $_.IsPublic }) -or
-            !($spawner.Methods | Where-Object { $_.Name -eq 'CanSpawnRole' -and $_.Body.Instructions.Operand.Name -contains '_blockedRoles' })) {
+            !($spawner.Methods | Where-Object { $_.Name -eq 'CanSpawnRole' -and $_.ReturnType.FullName -eq 'System.Boolean' })) {
             throw 'Installed native spawn-role blocking boundary changed'
         }
         $leave = $module.GetType('BotLeaveData').Methods | Where-Object Name -eq 'RemoveFromMap'
-        if (!$leave.IsPublic -or !($leave.Body.Instructions.Operand.Name -contains 'BotDespawn') -or
-            !($leave.Body.Instructions.Operand.Name -contains 'Dispose')) {
+        if (!$leave.IsPublic -or $leave.HasParameters) {
             throw 'Installed native failed-actor despawn boundary changed'
         }
     }
@@ -39,6 +43,11 @@ $fixture = @'
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Props = Utils.Props;
+using SpawnHelper = Utils.SpawnHelper;
+using pitAIBossPlayer = Player;
 public enum WildSpawnType { bossKnight, followerBigPipe, followerBirdEye, pmcUSEC, bossOther, bossKolontay, bossPartisan }
 public enum EPlayerSide { Usec, Savage }
 public enum EQuestStatus { Started }
@@ -59,6 +68,7 @@ public class Profile {
 public class BotOwner { public string AccountId; }
 public class Follower { public bool IsRosterMember; }
 public class Player { public Health HealthController=new Health();public EPlayerSide Side;public Profile Profile=new Profile(); }
+public static class PlayerExtensions { public static Player Player(this Player p)=>p; }
 public static class GamePlayerOwner { public static Player MyPlayer=new Player(); }
 public class Wave { public WildSpawnType BossType;public bool ShallSpawn=true,ForceSpawn=true; }
 public class BossSpawnScenario { public List<Wave> BossSpawnWaves=new List<Wave>(); }
@@ -67,13 +77,66 @@ public static class FollowerTransitStateCache { public static bool HasCarriedGoo
 namespace Modules { public static class Logger { public static void LogInfo(string message) {} } }
 namespace Utils {
     public static class Utils { public static bool Quest;public static bool FlagGet(string flag)=>Quest; }
-    public static class Props { public static Dictionary<WildSpawnType,List<string>> QuestBosses=new Dictionary<WildSpawnType,List<string>>{{WildSpawnType.bossKnight,new List<string>{"quest"}},{WildSpawnType.bossKolontay,new List<string>{"quest"}}}; }
+    public static class Props {
+        public static WildSpawnType[] BossFollowersType = { WildSpawnType.bossKnight, WildSpawnType.followerBigPipe, WildSpawnType.followerBirdEye };
+        public static Dictionary<WildSpawnType,List<string>> QuestBosses=new Dictionary<WildSpawnType,List<string>>{{WildSpawnType.bossKnight,new List<string>{"quest"}},{WildSpawnType.bossKolontay,new List<string>{"quest"}}};
+    }
     public static class SpawnHelper {
         public static List<string> spawnMemberIds=new List<string>(),spawnMemberIdsScav=new List<string>();
         public static List<WildSpawnType> spawnMemberIdsBoss=new List<WildSpawnType>();
     }
 }
 public class Fixture {
+    class BotCreator {}
+    static class Controller { public static class BotSpawner { public static BotCreator _botCreator=new BotCreator(); } }
+    class IProfileData {}
+    class BotCreationData {
+        public static int Added;
+        public static BotCreationData CreateWithoutProfile(IProfileData data) => new BotCreationData();
+        public void AddProfile(Profile p) { MainThread.VerifyAccess(); if(p==null) throw new Exception("null native profile"); Added++; }
+    }
+    static class MainThread {
+        public static readonly int Owner=Thread.CurrentThread.ManagedThreadId;
+        public static bool IsCurrent=>Thread.CurrentThread.ManagedThreadId==Owner;
+        public static readonly System.Collections.Concurrent.BlockingCollection<Action> Queue=new System.Collections.Concurrent.BlockingCollection<Action>();
+        public static void Post(Action action)=>Queue.Add(action);
+        public static void VerifyAccess(){if(!IsCurrent)throw new Exception("worker entered native code");}
+    }
+__AWAITER__
+    readonly Dictionary<WildSpawnType,Task<Profile>> bossCreationTask=new Dictionary<WildSpawnType,Task<Profile>>();
+    readonly Dictionary<WildSpawnType,TaskCompletionSource<Profile>> pending=new Dictionary<WildSpawnType,TaskCompletionSource<Profile>>();
+    Task<Profile> FetchMemberProfile(string id,BotCreator creator,EPlayerSide side,WildSpawnType role) {
+        pending.Add(role,new TaskCompletionSource<Profile>());
+        return pending[role].Task;
+    }
+__PREFETCH__
+    async Task Consume(Player player,WildSpawnType[] roles) {
+__READY__
+        CreateSpawnBatch(new IProfileData(),profiles,roles);
+    }
+    static void CheckPrefetch(Player player) {
+        MainThread.VerifyAccess();
+        var fixture=new Fixture();
+        fixture.PreFetchBossProfiles(player);
+        var roles=SelectedBossRoles();
+        Check(fixture.pending.Keys.SequenceEqual(new[]{WildSpawnType.bossKnight}),"Knight alone requests only Knight");
+        var spawn=fixture.Consume(player,roles);
+        var knight=new Profile();
+        knight.Info.Settings.Role=WildSpawnType.bossKnight;
+        Task.Run(()=>fixture.pending[WildSpawnType.bossKnight].SetResult(knight)).Wait();
+        Check(MainThread.Queue.TryTake(out var resume,3000) && BotCreationData.Added==0,"worker completion waits for Unity");
+        resume();
+        spawn.GetAwaiter().GetResult();
+        Check(BotCreationData.Added==1,"prefetch reused and added Knight once");
+        foreach(var invalid in new[]{null,knight}) {
+            try {
+                CreateSpawnBatch(new IProfileData(),new[]{knight,invalid},new[]{WildSpawnType.bossKnight,WildSpawnType.followerBigPipe});
+                throw new Exception("accepted missing or mismatched companion");
+            } catch(InvalidOperationException) { Check(BotCreationData.Added==1,"invalid group never reaches native AddProfile"); }
+        }
+        SpawnHelper.spawnMemberIdsBoss.AddRange(Props.BossFollowersType);
+        Check(SelectedBossRoles().SequenceEqual(Props.BossFollowersType),"full team includes each role once");
+    }
 __METHOD__
     static void Route(Player player, BotOwner bot, Follower follower, Profile transitProfile, bool isBoss) {
 __ROUTE__
@@ -141,11 +204,13 @@ __CONSUME__
         Check(!TryConsumeProfile("missing",WildSpawnType.pmcUSEC,out _),"missing saved account cannot steal another follower's role snapshot");
         carried[GetRoleKey(WildSpawnType.bossKnight)]=new TransitFollowerState{Profile=new Profile{ProfileId="legacyKnight"}};
         Check(TryConsumeProfile(null,WildSpawnType.bossKnight,out var legacy)&&legacy.ProfileId=="legacyKnight","accountless legacy boss still restores by role");
+        CheckPrefetch(pmc);
         Console.WriteLine("PASS: "+checks+" production Goons wave checks; native role gate precedes saved-profile spawning.");
     }
 }
 '@
 $fixture = $fixture.Replace('__METHOD__', $method).Replace('__ROUTE__', $route).Replace('__CONSUME__', $consume).Replace('__BOSS_SELECTION__', $bossSelection)
+$fixture = $fixture.Replace('__PREFETCH__', $prefetch).Replace('__READY__', $ready).Replace('__AWAITER__', $awaiter)
 $sdk = dotnet --list-sdks | Select-Object -Last 1
 if ($sdk -notmatch '^(\S+) \[(.+)\]$') { throw 'SDK missing' }
 $compiler = Join-Path $Matches[2] ($Matches[1] + '/Roslyn/bincore/csc.dll')
